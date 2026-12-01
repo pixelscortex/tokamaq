@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod folder;
 mod quit;
 mod runner;
 mod sign_in_return;
@@ -7,7 +8,7 @@ mod sign_in_return;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // Windows draws a menu bar inside the window. The shell is the title bar
     // there, so the app has no menu; closing the window still asks first.
     #[cfg(not(windows))]
@@ -34,6 +35,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            folder::choose_project_folder,
             runner::tokamaq_endpoint,
             runner::tokamaq_set_remote_runner,
             runner::tokamaq_wait_remote_runner,

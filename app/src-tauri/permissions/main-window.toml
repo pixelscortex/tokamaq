@@ -20,3 +20,8 @@ commands.allow = ["sign_in_return_listen", "sign_in_return_cancel", "sign_in_ope
 identifier = "allow-reveal-plugins-folder"
 description = "Open the Runner's plugins folder in the system file manager."
 commands.allow = ["reveal_plugins_folder"]
+
+[[permission]]
+identifier = "allow-choose-project-folder"
+description = "Choose one project folder in the native directory dialog."
+commands.allow = ["choose_project_folder"]

@@ -752,6 +752,13 @@ for deadlines, limits, and recovery.
 
 ## Web client entries
 
+Desktop windows can offer the system folder picker from a button click.
+Feature-detect `window.tokamaqChooseProjectFolder`: when present, calling it
+returns a promise for the selected local directory path, or `null` on cancel.
+Browsers and older desktop builds omit it. Choosing a folder does not clone a
+repository or grant the plugin new permissions.
+
+
 `@tokamaq/sdk` keeps the portable transport, function references, and plugin API.
 `@tokamaq/sdk/solid` supplies `useQuery`, `ClientContext`, and `useClient` for
 Solid 2. Provide the connected client with `<ClientContext value={client}>`.
