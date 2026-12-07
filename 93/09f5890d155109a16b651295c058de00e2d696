@@ -1,0 +1,33 @@
+Cargo.lock
+  s_6dd412d914dabe::t_28618ca3717dfe 4343,5413-5438,7474-7531,7762
+app/src-tauri/Cargo.toml
+  s_6dd412d914dabe::t_c574928873dfe3 13
+app/src-tauri/permissions/main-window.toml
+  s_6dd412d914dabe::t_b424054522d7f4 23-27
+app/src-tauri/src/folder.rs
+  s_6dd412d914dabe::t_9274e33110085a 1-25
+app/src-tauri/src/main.rs
+  s_6dd412d914dabe::t_28f1d1481613e1 3,11,38
+app/src-tauri/tauri.conf.json
+  s_6dd412d914dabe::t_45a75534191fd7 36-37
+app/src/main.tsx
+  s_6dd412d914dabe::t_fd1dc5acc6a92a 3,5-11
+packages/sdk/README.md
+  s_6dd412d914dabe::t_120211e573af5a 755-761
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9309f5890d155109a16b651295c058de00e2d696",
+  "prompts": {},
+  "sessions": {
+    "s_6dd412d914dabe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d80-360e-7433-b6a4-4405c424088d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
