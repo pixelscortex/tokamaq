@@ -1,0 +1,32 @@
+app/src/host/folder.ts
+  s_88d9149c82130b::t_167b4df8a78ff9 5
+app/src-tauri/src/folder.rs
+  s_88d9149c82130b::t_167b4df8a78ff9 75
+  s_88d9149c82130b::t_045acbe47f39cb 1-2,8,10-25,27-30,34-74,76-85
+app/tests/folder.test.ts
+  s_88d9149c82130b::t_045acbe47f39cb 34-42
+app/src-tauri/Cargo.toml
+  s_88d9149c82130b::t_045acbe47f39cb 13
+design/shell.md
+  s_88d9149c82130b::t_770a83c35f95ab 40-45
+app/src-tauri/src/main.rs
+  s_88d9149c82130b::t_045acbe47f39cb 11
+Cargo.lock
+  s_88d9149c82130b::t_a02f2422db30e1 7700
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2172b527b0cfbfe1e12c6834e85672ace2604d94",
+  "prompts": {},
+  "sessions": {
+    "s_88d9149c82130b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2527b-06ab-76f2-a6cb-2027397525ba",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
