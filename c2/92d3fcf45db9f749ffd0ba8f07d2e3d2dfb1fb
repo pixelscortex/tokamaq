@@ -1,0 +1,28 @@
+packages/sdk/client.tsx
+  s_bc0c745e072197::t_95c1ae4d7a9521 47-53
+app/src/main.tsx
+  s_bc0c745e072197::t_95c1ae4d7a9521 2,6
+app/src/host/folder.ts
+  s_bc0c745e072197::t_95c1ae4d7a9521 1-9
+app/tests/folder.test.ts
+  s_bc0c745e072197::t_1adf27a7f442ba 7-9
+  s_bc0c745e072197::t_95c1ae4d7a9521 1-6,10-41
+packages/sdk/README.md
+  s_bc0c745e072197::t_95c1ae4d7a9521 755-760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c292d3fcf45db9f749ffd0ba8f07d2e3d2dfb1fb",
+  "prompts": {},
+  "sessions": {
+    "s_bc0c745e072197": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2526e-56dc-78e3-a623-312909395f5d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
