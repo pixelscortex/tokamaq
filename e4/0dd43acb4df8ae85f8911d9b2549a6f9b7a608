@@ -1,0 +1,54 @@
+app/tests/switching.test.ts
+  s_326d32c0df4f3c::t_1bc66bb70e41a0 200
+  s_326d32c0df4f3c::t_a849a3efd79a3a 6-7,55,61,164,177-178,180-181,186,189-190,195-199,201-238
+app/src/shell/session.ts
+  s_326d32c0df4f3c::t_8ac11ad6700df7 6,47-48,80-83,105-108,155,157,164,171-172,174-181,183,252
+  s_326d32c0df4f3c::t_a849a3efd79a3a 9,51-52,66-67,89-90,100,195,202-204,208,212-215,220-223,229,235-238
+  s_326d32c0df4f3c::t_1bc66bb70e41a0 162-163,165-170,225-227
+  s_326d32c0df4f3c::t_72a1adda753edd 173,182
+packages/sdk/window-state-host.ts
+  s_326d32c0df4f3c::t_8ac11ad6700df7 23-50,52-55,99,143-153,155,176,200,202-203,205-208,215-221,232
+  s_326d32c0df4f3c::t_7c46209ac1244a 199
+  s_326d32c0df4f3c::t_8cfd2ebc20fc38 51,154
+app/tests/identity.test.ts
+  s_326d32c0df4f3c::t_008b46e5ef2d6e 1
+  s_326d32c0df4f3c::t_1bc66bb70e41a0 2,30-38
+  s_326d32c0df4f3c::t_7c46209ac1244a 4
+  s_326d32c0df4f3c::t_f738e785f61c25 3
+app/tests/session.test.ts
+  s_326d32c0df4f3c::t_dd749b40471ff2 119-134,136-150,153-180,182-202
+  s_326d32c0df4f3c::t_408da1bdd03698 36-41,135,151,181
+  s_326d32c0df4f3c::t_c4f1271ae4e656 152
+packages/sdk/tests/web/window-state.test.tsx
+  s_326d32c0df4f3c::t_f8518ef695b654 77-113
+  s_326d32c0df4f3c::t_34dcb0bf09ad52 3,72-76,114-115
+app/tests/fixtures/integration/src/client/api.tsx
+  s_326d32c0df4f3c::t_037dd64ecd079f 100-127
+  s_326d32c0df4f3c::t_77d1bb030ef43b 99
+design/shell.md
+  s_326d32c0df4f3c::t_8ac11ad6700df7 129-140
+app/src/plugins/views.tsx
+  s_326d32c0df4f3c::t_8ac11ad6700df7 17,63,74
+app/src/host/identity.ts
+  s_326d32c0df4f3c::t_a849a3efd79a3a 4-9,16,26
+app/src/plugins/web-host.ts
+  s_326d32c0df4f3c::t_8ac11ad6700df7 6,41,180-183
+e2e/browser/app.spec.ts
+  s_326d32c0df4f3c::t_33f05a3ee273ea 222,236-238,250-256,258,262-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e40dd43acb4df8ae85f8911d9b2549a6f9b7a608",
+  "prompts": {},
+  "sessions": {
+    "s_326d32c0df4f3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25288-ae0f-71f3-b856-b840f537d9ad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
