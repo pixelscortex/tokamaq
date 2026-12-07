@@ -1,0 +1,96 @@
+packages/build/src/plugin.ts
+  s_2dc6408362b6d7::t_ea39a68f66cce5 1-16,18-126,135-160,162-198,200-201,203,206,208-241,246-256,259-266,268-273,275-343
+  s_2dc6408362b6d7::t_0ab68e51ac8a55 257,267
+  s_2dc6408362b6d7::t_6d1f56533c81a4 127-134,161
+  s_2dc6408362b6d7::t_1dc97b9b56a7cf 242-245,258,274
+  s_2dc6408362b6d7::t_4d4a3210915f30 17,199,202,204-205,207
+packages/server/src/plugins/mod.rs
+  s_2dc6408362b6d7::t_c06874ececc3e9 23
+packages/server/src/plugins/loading.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 589
+packages/build/tests/local-load.test.mjs
+  s_2dc6408362b6d7::t_7444b043f0666f 137
+  s_2dc6408362b6d7::t_a6909e4e0de06b 1-136,138-164
+packages/server/src/service/mod.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 232-237,326
+packages/server/PLUGINS.md
+  s_2dc6408362b6d7::t_20c46fcdbe544d 174-181,235,306
+  s_2dc6408362b6d7::t_565e6be9392fae 120-173
+packages/server/src/plugins/install.rs
+  s_2dc6408362b6d7::t_c06874ececc3e9 149,179-206,208,212-218,222-223,225-232,234-239,294,305,321-329,359-365,370-380,392-401,424,438,446-464,468-480,495,534-542,626-628
+  s_2dc6408362b6d7::t_354b239805d4fb 207,209-211,219-221,224,233,465-467
+packages/server/src/plugins/grants.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 10-38,122-128,130-131,133-134,136-149,151,153-156,158-167,169-175,177-187,193-194,197
+  s_2dc6408362b6d7::t_5ac0d5d34a600b 150,152,176
+packages/server/src/service/server.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 83-91,93-105,107-110
+  s_2dc6408362b6d7::t_00c29a1e1d409d 92,106
+packages/sdk/tools/bundle.mjs
+  s_2dc6408362b6d7::t_7444b043f0666f 423-436
+packages/server/src/plugins/catalog.rs
+  s_2dc6408362b6d7::t_c06874ececc3e9 6,127-141,143-161
+  s_2dc6408362b6d7::t_4ff5c191eb191d 142,162-163,169,431-451,480
+packages/build/package.json
+  s_2dc6408362b6d7::t_ea39a68f66cce5 12-13,29
+packages/sdk/src/transport.ts
+  s_2dc6408362b6d7::t_6d1f56533c81a4 51-62,188,198-202,204-205
+  s_2dc6408362b6d7::t_ed38dc02efaa04 38,42,207
+packages/server/src/plugins/artifact.rs
+  s_2dc6408362b6d7::t_c06874ececc3e9 103-122
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 11
+packages/server/src/service/startup.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 208
+packages/sdk/tests/catalog.test.mjs
+  s_2dc6408362b6d7::t_1dc97b9b56a7cf 132-156
+packages/server/src/service/plugin_control.rs
+  s_2dc6408362b6d7::t_6c5c1caad81f0e 2-3,5-30,38,44-46,49-55,71,148-156,289-299,301-307,317-341,343-344,346-348,351-352,354-366,369,376,378-392,394-397,428,496-505,531-532,534-535,541-554
+  s_2dc6408362b6d7::t_b83e0dced0f4dd 125-132,349,368,398-427
+  s_2dc6408362b6d7::t_0632b270ce4cdf 4,300,308-316,342,345,350,353,367,370-375,377,393,429,555
+packages/build/src/build.ts
+  s_2dc6408362b6d7::t_ea39a68f66cce5 74
+packages/server/src/websocket.rs
+  s_2dc6408362b6d7::t_b83e0dced0f4dd 465-467,534-545
+  s_2dc6408362b6d7::t_6b8ad9d4eb6db3 374-376,460-461,546-562,620-621
+.ci/check.sh
+  s_2dc6408362b6d7::t_dd0b2b352f3077 94
+bun.lock
+  s_79b2c012e1b524::t_7dcbfb86c6fd00 49
+packages/build/README.md
+  s_2dc6408362b6d7::t_6437134c3a819d 9-46
+packages/build/moon.yml
+  s_2dc6408362b6d7::t_5bdd41cb21e84a 1,18-23
+packages/runtime/js/plugins.ts
+  s_2dc6408362b6d7::t_cddbcf1ae14ace 39,175-177
+packages/server/src/websocket/plugin_releases.rs
+  s_2dc6408362b6d7::t_7f1bbd0310b8af 26-92
+packages/server/tests/plugins.rs
+  s_2dc6408362b6d7::t_6cba0481f78fb4 1724-1727
+packages/server/tests/support/local_plugin_load.rs
+  s_2dc6408362b6d7::t_08f3b593470403 1-401
+skills/develop-tokamaq-plugin/SKILL.md
+  s_2dc6408362b6d7::t_08f7115fd160e1 3,6-7,11-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8b46b199c2d1aba674ff5f7326dc76f5864455cb",
+  "prompts": {},
+  "sessions": {
+    "s_2dc6408362b6d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a252c9-b822-7d40-8366-a9cd43e5a8b5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    },
+    "s_79b2c012e1b524": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a252be-5e5a-7d23-868c-d1ab9b6a9e53",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
