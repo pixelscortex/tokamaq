@@ -1,0 +1,36 @@
+app/src/shell/shell.tsx
+  s_a97f71ab38c0d3::t_d3d485a5ae85ce 47-53
+design/shell.md
+  s_a97f71ab38c0d3::t_47047a6b2ca204 127-135
+e2e/browser/app.spec.ts
+  s_a97f71ab38c0d3::t_47047a6b2ca204 1,195,215,217-266
+app/src/shell/session.ts
+  s_a97f71ab38c0d3::t_1cff8fd8e3e7fa 4,102,108,117,186
+  s_a97f71ab38c0d3::t_d3d485a5ae85ce 44,46-50,57-63,69-74,76-77,79-80,82-101,103,113,123-124,126,139,141,143,145-146,149-156,158-178,183,185,195-199
+  s_a97f71ab38c0d3::t_47047a6b2ca204 106-107,109,114-116,118-122
+app/tests/screen.test.tsx
+  s_a97f71ab38c0d3::t_1cff8fd8e3e7fa 4,43,49-51,54-56,59
+app/tests/session.test.ts
+  s_a97f71ab38c0d3::t_fbc345dde559d7 2,24,26,42-66,72,74,83-157,162-184
+  s_a97f71ab38c0d3::t_47047a6b2ca204 158,160-161
+  s_a97f71ab38c0d3::t_e35a022df241a3 30-41,67,71,73,75-77,80
+  s_a97f71ab38c0d3::t_47fc3a3995f508 159
+app/tests/switching.test.ts
+  s_a97f71ab38c0d3::t_1cff8fd8e3e7fa 133,150-152,186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "43c0080d955b505468c7c4e76d22ae28993615c7",
+  "prompts": {},
+  "sessions": {
+    "s_a97f71ab38c0d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25271-2b70-7771-9470-0f89b1ddb458",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
