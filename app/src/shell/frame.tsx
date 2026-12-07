@@ -155,7 +155,9 @@ function Footer(): JSX.Element {
   const shell = useShell();
   const unsaved = () => {
     const connection = shell.session.connection();
-    return connection.state === "connected" && connection.plugins.host.hasUnsavedWindowState();
+    return connection.state === "connected"
+      ? connection.plugins.host.hasUnsavedWindowState()
+      : connection.unsavedWindowState;
   };
   const host = () => {
     const connection = shell.session.connection();

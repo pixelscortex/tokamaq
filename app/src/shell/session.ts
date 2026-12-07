@@ -3,7 +3,6 @@ import { LocalFunctions } from "../../../packages/runtime/js/local";
 import { launchLocalWorker } from "../host/local";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { TokamaqClient, WebSocketTransport } from "@tokamaq/sdk";
-import { WindowStateRecovery } from "@tokamaq/sdk/window-state-host";
 import { socketProtocols } from "../host/auth";
 import { endpoint, setRemoteRunner, waitRemoteRunner } from "../host/endpoint";
 import { AuthenticationRejected, syncDisplayName } from "../host/identity";
@@ -14,10 +13,10 @@ import { createPluginShell, type PluginRouting, type PluginShell } from "../plug
 const DEVICE_SIGNED_OUT = 4001;
 
 export type Connection =
-  | { state: "connecting" }
+  | { state: "connecting"; unsavedWindowState?: true }
   | { state: "connected"; client: TokamaqClient; plugins: PluginShell; endpoint: ServerEndpoint }
   /** `token`: the server wants a (new) access token before it lets this window in. */
-  | { state: "failed"; reason: string; needs?: "token" };
+  | { state: "failed"; reason: string; needs?: "token"; unsavedWindowState?: true };
 
 export interface Session {
   connection: Accessor<Connection>;
@@ -44,8 +43,7 @@ export function createSession(options: SessionOptions): Session {
   let attempt = 0;
   let disposed = false;
   let close = () => {};
-  let stateRecovery = new WindowStateRecovery();
-  let stateEndpoint: ServerEndpoint | undefined;
+  let unsavedWindowState: true | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let checkingAccess = false;
@@ -73,19 +71,22 @@ export function createSession(options: SessionOptions): Session {
   const clearRemote = () => {
     if (desktop) void setRemoteRunner(null).catch(() => {});
   };
+  const connecting = () => setConnection({ state: "connecting", unsavedWindowState });
   const fail = (reason: string, needs?: "token") => {
     disconnect();
-    setConnection({ state: "failed", reason: detail ? `${reason} ${detail}` : reason, needs });
+    setConnection({
+      state: "failed",
+      reason: detail ? `${reason} ${detail}` : reason,
+      needs,
+      unsavedWindowState,
+    });
     resetBackoff();
-    if (needs) {
-      stateRecovery = new WindowStateRecovery();
-      clearRemote();
-    }
+    if (needs) clearRemote();
   };
 
   async function connect() {
     const current = attempt;
-    setConnection({ state: "connecting" });
+    connecting();
     const workspaceKey = options.server?.();
     const localDesktop = desktop && workspaceKey === "local";
     let supplied: ServerEndpoint | undefined;
@@ -101,10 +102,6 @@ export function createSession(options: SessionOptions): Session {
         fail("This server needs an access token.", "token");
         return;
       }
-
-      if (!localDesktop && (stateEndpoint?.http !== supplied.http || stateEndpoint.token !== supplied.token))
-        stateRecovery = new WindowStateRecovery();
-      stateEndpoint = supplied;
 
       const url = new URL(supplied.ws);
       const socket = new window.WebSocket(url, socketProtocols(supplied.token));
@@ -152,9 +149,7 @@ export function createSession(options: SessionOptions): Session {
           )
         : undefined;
       const client = new TokamaqClient(transport, local);
-      const recovery = new AbortController();
       const closeTransport = () => {
-        recovery.abort();
         void local?.close();
         transport.close();
       };
@@ -168,19 +163,7 @@ export function createSession(options: SessionOptions): Session {
         fail(reason);
         return;
       }
-      await Promise.race([
-        stateRecovery.restore(workspaceKey ?? supplied.http, transport, recovery.signal),
-        lost,
-      ]);
-      if (current !== attempt) return;
-      const plugins = createPluginShell(
-        client,
-        supplied,
-        transport,
-        options.routing,
-        workspaceKey,
-        stateRecovery,
-      );
+      const plugins = createPluginShell(client, supplied, transport, options.routing, workspaceKey);
       close = () => {
         plugins.dispose();
         closeTransport();
@@ -189,6 +172,7 @@ export function createSession(options: SessionOptions): Session {
       if (current !== attempt) return;
 
       resetBackoff();
+      unsavedWindowState = undefined;
       setConnection({ state: "connected", client, plugins, endpoint: supplied });
       await lost;
     } catch (cause) {
@@ -204,6 +188,9 @@ export function createSession(options: SessionOptions): Session {
     localDesktop: boolean,
   ) {
     if (current !== attempt) return;
+    const previous = connection();
+    if (previous.state === "connected" && previous.plugins.host.hasUnsavedWindowState())
+      unsavedWindowState = true;
     if (closed) detail = `(WebSocket code ${closed.code}, wasClean: ${closed.wasClean}.)`;
     if (!localDesktop && closed?.code === DEVICE_SIGNED_OUT) {
       fail("This device was signed out.", "token");
@@ -215,7 +202,7 @@ export function createSession(options: SessionOptions): Session {
     }
     disconnect();
     const pending = attempt;
-    setConnection({ state: "connecting" });
+    connecting();
     reason = message(cause);
     deadline ??= setTimeout(() => {
       expired = true;
@@ -249,7 +236,7 @@ export function createSession(options: SessionOptions): Session {
   const reconcile = () => {
     // Native can outlive the webview. Clear first even if the next socket never opens.
     clearRemote();
-    stateRecovery = new WindowStateRecovery();
+    unsavedWindowState = undefined;
     retry();
   };
   if (options.server) createEffect(options.server, reconcile);

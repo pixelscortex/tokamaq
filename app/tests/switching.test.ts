@@ -15,7 +15,12 @@ vi.mock("../src/plugins/views", () => ({
   createPluginShell: (_client: unknown, endpoint: { http: string }) => {
     const shell = { server: endpoint.http, disposed: false };
     shells.push(shell);
-    return { connect: async () => {}, dispose: () => (shell.disposed = true), views: () => [] };
+    return {
+      connect: async () => {},
+      dispose: () => (shell.disposed = true),
+      views: () => [],
+      host: { hasUnsavedWindowState: () => false },
+    };
   },
 }));
 

@@ -14,7 +14,7 @@ import {
 import type { JSX } from "@solidjs/web";
 import { createRoute, type AnyRoute, type AnyRouter } from "@tanstack/solid-router";
 import type { TokamaqClient } from "@tokamaq/sdk";
-import type { WindowStateRecovery, WindowStateTransport } from "@tokamaq/sdk/window-state-host";
+import type { WindowStateTransport } from "@tokamaq/sdk/window-state-host";
 import { ClientContext } from "@tokamaq/sdk/solid";
 import { ExtensionProvider, ShortcutContext, viewRoute, __bindUploadOrigin } from "@tokamaq/sdk/client";
 import {
@@ -60,7 +60,6 @@ export function createPluginShell(
   source: (CatalogSource & WindowStateTransport) | undefined,
   routing: PluginRouting,
   workspaceKey?: string,
-  stateRecovery?: WindowStateRecovery,
 ): PluginShell {
   let stop!: () => void;
   return createRoot((dispose) => {
@@ -71,7 +70,6 @@ export function createPluginShell(
       () => loader.metadata().plugins,
       source,
       workspaceKey,
-      stateRecovery,
     );
     const loader: PluginLoader = createPluginLoader(host, serverAssets(endpoint, source));
     const navigation = routerFacade(routing.router);

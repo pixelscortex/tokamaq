@@ -1,6 +1,6 @@
 import { flush } from "solid-js";
 import { expect, test, vi } from "vitest";
-import { createWindowState, WindowStateRecovery, windowStateStorage } from "../../window-state-host";
+import { createWindowState, windowStateStorage } from "../../window-state-host";
 import type { JsonValue } from "../../src/index";
 
 test("edits made before kept state loads are saved on top of the stored value", async () => {
@@ -71,17 +71,18 @@ test("unsaved edits survive a failed load and stay marked until the retry saves 
 });
 
 test.each(["waiting for its initial read", "sent without an acknowledgement"] as const)(
-  "a member edit %s is recovered after the old state scope is disposed",
+  "a member edit %s fails when disconnected and is not sent again",
   async (phase) => {
-    const recovery = new WindowStateRecovery();
     let finishRead!: (value: JsonValue) => void;
+    let acknowledge!: (value: JsonValue) => void;
     const read = new Promise<JsonValue>((resolve) => (finishRead = resolve));
-    const old = {
-      query: () => read,
-      mutation: vi.fn(() => new Promise<JsonValue>(() => {})),
-    };
-    const storage = windowStateStorage("notes", "workspace", old);
-    const scope = createWindowState(storage, recovery.edits("notes"));
+    const save = new Promise<JsonValue>((resolve) => (acknowledge = resolve));
+    const mutation = vi.fn(() => save);
+    const report = vi.fn();
+    const scope = createWindowState({
+      ...windowStateStorage("notes", "workspace", { query: () => read, mutation }),
+      report,
+    });
     const pins = scope.state<string[]>("pins", [], { keep: "me" });
     if (phase === "sent without an acknowledgement") {
       finishRead({ value: ["saved"] });
@@ -92,24 +93,32 @@ test.each(["waiting for its initial read", "sent without an acknowledgement"] as
     }
     pins.set((previous) => [...previous, "pending"]);
     flush();
-    expect(old.mutation).toHaveBeenCalledTimes(phase === "waiting for its initial read" ? 0 : 1);
+    const sent = phase === "sent without an acknowledgement" ? 1 : 0;
+    expect(mutation).toHaveBeenCalledTimes(sent);
     scope.dispose();
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/window state.*not confirmed/i),
+      }),
+    );
+    expect(scope.hasUnsavedChanges()).toBe(true);
 
     const next = {
-      // If the original write reached the server, replay must not apply the updater twice.
-      query: vi.fn(async () => ({
-        value: phase === "waiting for its initial read" ? ["saved"] : ["saved", "pending"],
-      })),
+      query: vi.fn(async () => ({ value: ["saved in another window"] })),
       mutation: vi.fn(async () => null),
     };
-    const controller = new AbortController();
-    await recovery.restore("workspace", next, controller.signal);
-    await recovery.restore("workspace", next, controller.signal);
-    expect(next.mutation).toHaveBeenCalledExactlyOnceWith(
-      expect.any(String),
-      expect.objectContaining({ plugin: "notes", value: ["saved", "pending"] }),
-    );
-    expect(next.query).toHaveBeenCalledTimes(phase === "waiting for its initial read" ? 1 : 0);
-    finishRead(null);
+    const reconnected = createWindowState(windowStateStorage("notes", "workspace", next));
+    const restored = reconnected.state<string[]>("pins", [], { keep: "me" });
+    finishRead({ value: ["saved"] });
+    acknowledge(null);
+    await vi.waitFor(() => {
+      flush();
+      expect(restored()).toEqual(["saved in another window"]);
+    });
+    expect(mutation).toHaveBeenCalledTimes(sent);
+    expect(next.mutation).not.toHaveBeenCalled();
+    expect(scope.hasUnsavedChanges()).toBe(true);
+    expect(reconnected.hasUnsavedChanges()).toBe(false);
+    reconnected.dispose();
   },
 );

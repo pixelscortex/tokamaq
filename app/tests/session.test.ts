@@ -2,11 +2,16 @@ import { expect, test, vi } from "vitest";
 import { createRoot, createSignal, flush } from "solid-js";
 import { waitFor } from "@testing-library/dom";
 
-const shell = vi.hoisted(() => ({ loaded: () => {}, dispose: vi.fn() }));
+const shell = vi.hoisted(() => ({
+  loaded: () => {},
+  dispose: vi.fn(),
+  hasUnsavedWindowState: vi.fn(() => false),
+}));
 vi.mock("../src/plugins/views", () => ({
   createPluginShell: () => ({
     connect: () => new Promise<void>((resolve) => (shell.loaded = resolve)),
     dispose: shell.dispose,
+    host: { hasUnsavedWindowState: shell.hasUnsavedWindowState },
   }),
 }));
 
@@ -63,6 +68,30 @@ test("a close during catalog load reconnects and discovers the new endpoint", as
     shell.loaded();
     await tick();
     expect(session.connection()).toMatchObject({ state: "connected", endpoint: endpointAt(1234) });
+  });
+});
+
+test("a dropped save stays marked until the view reconnects", async () => {
+  await withSession({ getEndpoint: () => endpointAt(1233) }, async (session) => {
+    FakeSocket.last.dispatchEvent(new Event("open"));
+    await tick();
+    shell.loaded();
+    await tick();
+    expect(session.connection().state).toBe("connected");
+
+    shell.hasUnsavedWindowState.mockReturnValueOnce(true);
+    FakeSocket.last.close(1012);
+    await tick();
+    expect(session.connection()).toMatchObject({ state: "connecting", unsavedWindowState: true });
+
+    await tick(250);
+    FakeSocket.last.dispatchEvent(new Event("open"));
+    await tick();
+    expect(session.connection()).toMatchObject({ state: "connecting", unsavedWindowState: true });
+    shell.loaded();
+    await tick();
+    expect(session.connection().state).toBe("connected");
+    expect(session.connection()).not.toHaveProperty("unsavedWindowState");
   });
 });
 

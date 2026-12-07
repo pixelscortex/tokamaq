@@ -135,9 +135,10 @@ fails. If attempts run out, the Unreachable band offers Retry. The reason line
 includes the last WebSocket close code and `wasClean` value only if a socket closed.
 
 The open plugin page remounts on recovery. Scroll, focus, and in-memory state
-are reset; only device-kept and saved server state survive the remount. Pending
-member state saves are replayed when the connection to the same server and
-member returns.
+are reset; device-kept state and state already saved on the server survive.
+Account-kept edits made while disconnected are not saved, and pending saves
+are not retried. The footer keeps showing the existing unsaved status for a
+dropped edit until the view remounts.
 
 ### Plugin change notices
 

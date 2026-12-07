@@ -20,39 +20,6 @@ export interface WindowStateStorage {
   report(error: unknown): void;
 }
 
-type PendingEdit = (storage: WindowStateStorage) => JsonValue | Promise<JsonValue>;
-type PendingEdits = Map<string, PendingEdit>;
-
-export class WindowStateRecovery {
-  private plugins = new Map<string, PendingEdits>();
-
-  edits(plugin: string): PendingEdits {
-    let pending = this.plugins.get(plugin);
-    if (!pending) this.plugins.set(plugin, (pending = new Map()));
-    return pending;
-  }
-
-  async restore(workspace: string, transport: WindowStateTransport, signal: AbortSignal) {
-    await Promise.all(
-      [...this.plugins].flatMap(([plugin, pending]) => {
-        const storage = windowStateStorage(plugin, workspace, transport);
-        return [...pending].map(async ([key, edit]) => {
-          try {
-            const value = await edit(storage);
-            if (signal.aborted) return;
-            const snapshot = () => value;
-            pending.set(key, snapshot);
-            await storage.me.write(key, value);
-            if (!signal.aborted && pending.get(key) === snapshot) pending.delete(key);
-          } catch (error) {
-            if (!signal.aborted) storage.report(error);
-          }
-        });
-      }),
-    );
-  }
-}
-
 /** The workspace key separates device storage for different server connections. */
 export function windowStateStorage(
   plugin: string,
@@ -96,7 +63,7 @@ export function windowStateStorage(
 }
 
 /** One scope per plugin in the window. Generated modules receive it as a capability. */
-export function createWindowState(storage?: WindowStateStorage, pending: PendingEdits = new Map()) {
+export function createWindowState(storage?: WindowStateStorage) {
   const cells = new Map<string, unknown>();
   const mounted = new Map<string, Set<number>>();
   const controller = new AbortController();
@@ -106,7 +73,12 @@ export function createWindowState(storage?: WindowStateStorage, pending: Pending
 
   return {
     hasUnsavedChanges,
-    dispose: () => controller.abort(),
+    dispose() {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      if (unsaved.size)
+        storage?.report(new Error("Window state save was not confirmed before disconnecting."));
+    },
     at<T>(key: string, render: () => T): T {
       const previous = site;
       site = key;
@@ -140,19 +112,11 @@ export function createWindowState(storage?: WindowStateStorage, pending: Pending
       const existing = cells.get(key) as WindowState<T> | undefined;
       if (existing) return existing;
       const cell = options?.keep
-        ? storedState(
-            key,
-            initial,
-            options.keep,
-            storage,
-            controller.signal,
-            (pending) => {
-              if (pending) unsaved.add(key);
-              else unsaved.delete(key);
-              setHasUnsavedChanges(unsaved.size > 0);
-            },
-            pending,
-          )
+        ? storedState(key, initial, options.keep, storage, controller.signal, (pending) => {
+            if (pending) unsaved.add(key);
+            else unsaved.delete(key);
+            setHasUnsavedChanges(unsaved.size > 0);
+          })
         : makeState(initial).state;
       cells.set(key, cell);
       return cell;
@@ -173,7 +137,6 @@ function storedState<T>(
   storage: WindowStateStorage | undefined,
   signal: AbortSignal,
   markUnsaved: (pending: boolean) => void,
-  pending: PendingEdits,
 ): WindowState<T> {
   if (!storage) throw new Error("Persistent state requires window storage");
   jsonSnapshot(initial, "state");
@@ -196,40 +159,40 @@ function storedState<T>(
   }
 
   let edits: ((previous: T) => T)[] | undefined = [];
-  const mergeEdits = (saved: Saved | undefined, queued: ((previous: T) => T)[]) =>
-    queued.reduce((previous, apply) => apply(previous), saved ? (saved.value as T) : initial);
+  const discardEdits = () => {
+    edits = undefined;
+  };
+  signal.addEventListener("abort", discardEdits, { once: true });
+  let latestSave = 0;
   const save = (snapshot: JsonValue) => {
-    const edit = () => snapshot;
-    pending.set(key, edit);
-    void storage.me.write(key, snapshot).then(() => {
-      if (!signal.aborted && pending.get(key) === edit) {
-        pending.delete(key);
-        markUnsaved(false);
-      }
-    }, storage.report);
+    const version = ++latestSave;
+    void storage.me.write(key, snapshot).then(
+      () => {
+        if (!signal.aborted && version === latestSave) markUnsaved(false);
+      },
+      (error) => {
+        if (!signal.aborted) storage.report(error);
+      },
+    );
   };
   const cell = makeState(initial, (next, apply) => {
     const snapshot = jsonSnapshot(next, "state");
     if (signal.aborted) return;
     markUnsaved(true);
-    if (edits) {
-      const queued = edits;
-      queued.push(apply);
-      pending.set(key, async (nextStorage) =>
-        jsonSnapshot(mergeEdits(await nextStorage.me.read(key), queued), "state"),
-      );
-    } else save(snapshot);
+    if (edits) edits.push(apply);
+    else save(snapshot);
   });
   void readWithRetry(storage, key, signal)
     .then((saved) => {
       if (signal.aborted || !edits) return;
       const queued = edits;
-      edits = undefined;
+      discardEdits();
+      signal.removeEventListener("abort", discardEdits);
       let value = saved ? (saved.value as T) : initial;
       if (queued.length) {
         try {
           // Replay updater functions so early edits build on the saved state.
-          const updated = mergeEdits(saved, queued);
+          const updated = queued.reduce((previous, apply) => apply(previous), value);
           save(jsonSnapshot(updated, "state"));
           value = updated;
         } catch (error) {
