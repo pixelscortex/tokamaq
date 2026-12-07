@@ -15,6 +15,25 @@ export function assetURL(endpoint: ServerEndpoint, path: string): string {
   return url.href;
 }
 
+type PluginProblems = NonNullable<PluginCatalog["problems"]>;
+export type PluginProblem = PluginProblems[string];
+
+export function readPluginProblems(value: unknown): PluginProblems {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([id, item]): [string, PluginProblem][] => {
+      if (!item || typeof item !== "object") return [];
+      const { phase, message, at } = item as Record<string, unknown>;
+      return (phase === "build" || phase === "load") &&
+        typeof message === "string" &&
+        typeof at === "number" &&
+        Number.isFinite(new Date(at).getTime())
+        ? [[id, { phase, message, at }]]
+        : [];
+    }),
+  );
+}
+
 // Only this adapter understands the server's catalog and asset URL spelling.
 export function adaptCatalog(value: JsonValue): PluginCatalog {
   const raw = value as unknown as PluginCatalog;
@@ -23,6 +42,7 @@ export function adaptCatalog(value: JsonValue): PluginCatalog {
   return {
     revision: raw.revision,
     ...(raw.skipped && { skipped: raw.skipped }),
+    ...(raw.problems && { problems: readPluginProblems(raw.problems) }),
     plugins: raw.plugins.map((item) => {
       const p = item as PluginManifest & {
         id?: string;

@@ -1,4 +1,5 @@
 import { type PluginSource, readSource } from "../host/plugin-releases";
+import { type PluginProblem, readPluginProblems } from "../plugins/adapter";
 
 /** One row of Settings → Plugins: a loaded plugin or a folder the server skipped. */
 export type InstalledPlugin =
@@ -20,12 +21,14 @@ export interface InstalledPlugins {
   /** Absolute path of the folder the server scans for plugin builds. */
   folder: string;
   plugins: InstalledPlugin[];
+  problems: ReadonlyMap<string, PluginProblem>;
 }
 
 /**
  * Reads what this page needs from `GET /plugins` (packages/server/PLUGINS.md):
  * `pluginsFolder`, each plugin's `folder`, and the `skipped` reasons with their
- * `skippedFolders`, and `source` when a release install recorded one. Loaded plugins come first in catalog order, then skipped ones by key.
+ * `skippedFolders`, `source` when a release install recorded one, and the latest
+ * `problems`. Loaded plugins come first in catalog order, then skipped ones by key.
  */
 export function readInstalled(value: unknown): InstalledPlugins {
   const catalog = (value ?? {}) as {
@@ -33,6 +36,7 @@ export function readInstalled(value: unknown): InstalledPlugins {
     plugins?: unknown;
     skipped?: unknown;
     skippedFolders?: unknown;
+    problems?: unknown;
   };
   const text = (item: unknown) => (typeof item === "string" ? item : "");
   const record = (item: unknown) =>
@@ -66,5 +70,9 @@ export function readInstalled(value: unknown): InstalledPlugins {
       reason: text(reason),
       folder: text(folders[key]),
     }));
-  return { folder: text(catalog.pluginsFolder), plugins: [...loaded, ...failed] };
+  return {
+    folder: text(catalog.pluginsFolder),
+    plugins: [...loaded, ...failed],
+    problems: new Map(Object.entries(readPluginProblems(catalog.problems))),
+  };
 }

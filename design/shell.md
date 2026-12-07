@@ -69,7 +69,8 @@ shell; the operating system draws this dialog.
 
 `plugins.tsx`, at `/settings/plugins`, opened from the Settings menu ("Plugins",
 shown on every server, under Members and Devices) and from the "No plugins
-installed" notice's "Open Settings → Plugins" button. It belongs to the shell,
+installed" notice's "Open Settings → Plugins" button or a build or load
+notice's "Open Plugins" button. It belongs to the shell,
 so it works when every plugin has failed. Everyone sees the list; only the
 server's owner (`GET /account` role `owner`) sees Remove, Updates and Install
 from GitHub. The page never names an install script or a repository of its
@@ -77,7 +78,7 @@ own: a repository is typed by the owner or comes from a plugin's recorded
 `source`.
 
 - It reads `GET /plugins` (`pluginsFolder`, each plugin's `folder` and
-  `source`, `skipped` and `skippedFolders`, see `packages/server/PLUGINS.md`)
+  `source`, `skipped`, `skippedFolders` and `problems`, see `packages/server/PLUGINS.md`)
   and reads it again whenever the window's plugin catalog changes (the
   plugin-changed event after a reload), and right after an install or remove.
 - Layout: the Devices column (`max-w-read`, `px-6 py-8`), an intro line, then
@@ -97,6 +98,13 @@ own: a repository is typed by the owner or comes from a plugin's recorded
   quiet `text-label`: "Loaded" in `ink-3`, "Failed" in `removed`; for the owner a
   small ghost "Remove" follows it on loaded rows. Loaded
   plugins come first in catalog order, then skipped ones by key.
+- Only the owner sees the Runner's latest problem under its plugin.
+  "Last build failed" or "Last load failed" appears with the local date and
+  time, followed by the full message in a selectable monospace block capped
+  at 64 px with scroll. A loaded row keeps "Loaded" while its previous build
+  runs. If there is no catalog row yet, show the plugin id and the problem
+  after the other rows, without a trailing status. The next good local load
+  removes the details; the catalog's skipped folders remain separate.
 - Remove opens the standard dialog: "Remove <name>", the line "<name> stops
   loading and its build leaves the plugins folder. Its table data stays on this
   server; its window state, stored files and plugin machines are cleared.",
@@ -169,6 +177,14 @@ because signing in installs nothing on the machine. There is one such notice
 per kind of problem: a later one replaces it. The notice sits over the stage
 or panel and does not change their layout.
 
+The connected server's owner also sees one sticky notice per plugin with a
+recorded build or load problem, including on first connect. It says
+"<plugin name> did not build" or "<plugin name> did not load" (using the id
+when the catalog has no name), with a short first line of the message below
+and an **Open Plugins** action. A newer problem replaces the same plugin's
+notice. Notices survive a dropped connection, clear on the next catalog
+without that problem, and leave the screen when switching servers.
+
 ## Parts it offers
 
 Plugins place content with regions from `@tokamaq/sdk/client`, inside a `view`:
@@ -227,8 +243,11 @@ edges (4 px when the panel is open).
   including chat's composer (`pb-4`).
 - `Unreachable` (a band, not a wall): Members, Devices and Plugins reuse it.
 - The catalog fields the Plugins page reads (`pluginsFolder`, `folder`,
-  `skipped`, `skippedFolders`): `readInstalled` in `plugins.tsx` and
+  `skipped`, `skippedFolders`, `problems`): `readInstalled` in `installed.ts` and
   `app/tests/plugins-page.test.ts`.
+- Problem-only catalog notifications: check the owner notice in
+  `plugin-notices.tsx` and the inline details in Plugins settings, including
+  a catalog reload with the same asset revision.
 - `NoPlugins` in `states.tsx`: its button opens the Plugins page;
   `e2e/browser/plugins-page.spec.ts` follows it.
 - Device rows in `devices.tsx` (icon, name, label line, `LastSeen`): the plugin

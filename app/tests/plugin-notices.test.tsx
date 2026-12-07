@@ -1,12 +1,13 @@
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { render } from "@solidjs/web";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { Toast } from "@tokamaq/ui";
 import { expect, test, vi } from "vitest";
 import type { PluginCatalog, PluginManifest } from "../../packages/runtime/js/plugins";
 import type { BatchOutcome } from "../src/host/plugin-releases";
 import { ownPluginEdit } from "../src/shell/plugin-edits";
-import { observePluginNotices } from "../src/shell/plugin-notices";
+import { adaptCatalog } from "../src/plugins/adapter";
+import { observePluginNotices, trackPluginProblems } from "../src/shell/plugin-notices";
 
 const chat = plugin("chat", "Chat");
 const notes = plugin("notes", "Notes");
@@ -17,23 +18,49 @@ function plugin(id: string, name: string): PluginManifest {
 const upgraded = (old: PluginManifest) => ({ ...old, hashes: { "index.js": "v2" } });
 const catalog = (revision: string, ...plugins: PluginManifest[]): PluginCatalog => ({ revision, plugins });
 
-function mount(initial: PluginCatalog, options?: { local?: PluginCatalog }) {
+function mount(initial: PluginCatalog, options?: { local?: PluginCatalog; role?: string }) {
   const toast = Toast.createToaster();
   const [metadata, setMetadata] = createSignal(initial, { ownedWrite: true });
+  const [connected, setConnected] = createSignal(true, { ownedWrite: true });
   const endpoint = { http: "http://localhost", ws: "ws://localhost/ws", token: null };
   const openPlugins = vi.fn();
+  if (options?.role)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ role: options.role })),
+    );
   const root = document.body.appendChild(document.createElement("div"));
   const dispose = render(() => {
-    observePluginNotices({
-      catalog: metadata,
-      endpoint,
-      toast,
-      openPlugins,
-      remoteRunner: options?.local ? async () => options.local : undefined,
-    });
-    return <Toast.Region toaster={toast} />;
+    const syncProblems = options?.role ? trackPluginProblems(toast, openPlugins) : undefined;
+    return (
+      <>
+        <Show keyed when={connected() ? endpoint : undefined}>
+          {(current) => {
+            observePluginNotices({
+              catalog: metadata,
+              endpoint: current,
+              toast,
+              openPlugins,
+              remoteRunner: options?.local ? async () => options.local : undefined,
+              syncProblems,
+            });
+            return undefined;
+          }}
+        </Show>
+        <Toast.Region toaster={toast} />
+      </>
+    );
   }, root);
-  return { endpoint, setMetadata, dispose, openPlugins };
+  return {
+    endpoint,
+    setMetadata,
+    setConnected,
+    openPlugins,
+    dispose: () => {
+      dispose();
+      if (options?.role) vi.unstubAllGlobals();
+    },
+  };
 }
 
 test("the first catalog is quiet; a batch of same-version rebuilds becomes one notice", async () => {
@@ -109,6 +136,64 @@ test("a machine without the server's builds is told so on connect", async () => 
     expect(await screen.findByText("Chat can’t run on this machine")).toBeTruthy();
     expect(screen.getAllByText("Install this server’s build in Plugins settings.").length).toBeGreaterThan(0);
     expect(screen.queryByText("Chat was added")).toBeNull();
+  } finally {
+    view.dispose();
+  }
+});
+
+const buildProblem = {
+  phase: "build",
+  at: 1_767_000_000_000,
+  message: "Compiler error\nFull output",
+} as const;
+const loadProblem = { phase: "load", at: buildProblem.at + 1, message: "Schema change refused" } as const;
+
+test("a problem-only update opens one sticky notice, replaces it in place, and clears it on a good load", async () => {
+  const view = mount(catalog("same", chat), { role: "owner" });
+  try {
+    const wire = Response.json({ ...catalog("same", chat), problems: { chat: buildProblem } });
+    view.setMetadata(adaptCatalog(await wire.json()));
+    const region = within(await screen.findByRole("region", { name: "Notifications" }));
+    expect(await region.findByText("Chat did not build")).toBeTruthy();
+    expect(region.getByText("Compiler error")).toBeTruthy();
+    expect(region.queryByText(/Full output/)).toBeNull();
+    fireEvent.click(region.getByRole("button", { name: "Open Plugins" }));
+    expect(view.openPlugins).toHaveBeenCalledOnce();
+    expect(region.getByText("Chat did not build")).toBeTruthy();
+
+    view.setMetadata({ ...catalog("same", chat), problems: { chat: loadProblem } });
+    expect(await region.findByText("Chat did not load")).toBeTruthy();
+    expect(region.queryByText("Chat did not build")).toBeNull();
+    expect(region.getAllByRole("button", { name: "Open Plugins" })).toHaveLength(1);
+
+    view.setMetadata({ ...catalog("same", chat), problems: {} });
+    await waitFor(() => expect(region.queryByText("Chat did not load")).toBeNull());
+  } finally {
+    view.dispose();
+  }
+});
+
+test("an existing problem is shown on connect and persists until the catalog catches up after a drop", async () => {
+  const view = mount({ ...catalog("first"), problems: { chat: buildProblem } }, { role: "owner" });
+  try {
+    const region = within(await screen.findByRole("region", { name: "Notifications" }));
+    expect(region.getByText("chat did not build")).toBeTruthy();
+    view.setConnected(false);
+    await waitFor(() => expect(region.getByText("chat did not build")).toBeTruthy());
+    view.setMetadata(catalog("next", chat));
+    view.setConnected(true);
+    await waitFor(() => expect(region.queryByText("chat did not build")).toBeNull());
+  } finally {
+    view.dispose();
+  }
+});
+
+test("a member of the connected server does not see a problem notice", async () => {
+  const view = mount({ ...catalog("first", chat), problems: { chat: buildProblem } }, { role: "member" });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("region", { name: "Notifications" })).toBeNull();
   } finally {
     view.dispose();
   }

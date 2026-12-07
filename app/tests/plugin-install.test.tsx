@@ -2,6 +2,7 @@ import { render } from "@solidjs/web";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import type { Endpoint } from "../src/host/endpoint";
 import { normalizeRepo } from "../src/host/plugin-releases";
 import type { PluginShell } from "../src/plugins/views";
@@ -85,10 +86,12 @@ function stubServer(routes: Record<string, Handler>) {
 
 const shell = { loader: { metadata: () => ({}) } } as unknown as PluginShell;
 
-function show(options: { thisMachine?: () => Promise<Endpoint> } = {}) {
+function show(options: { thisMachine?: () => Promise<Endpoint>; plugins?: PluginShell } = {}) {
   const root = document.body.appendChild(document.createElement("div"));
   const dispose = render(
-    () => <PluginsList endpoint={server} plugins={shell} thisMachine={options.thisMachine} />,
+    () => (
+      <PluginsList endpoint={server} plugins={options.plugins ?? shell} thisMachine={options.thisMachine} />
+    ),
     root,
   );
   return dispose;
@@ -264,11 +267,51 @@ test("remove asks first, says the data stays, and shows the server's refusal", a
   }
 });
 
-test("a member sees the list read-only: no remove, install or update actions", async () => {
+const problemCatalog = {
+  ...catalog([{ id: "notes", name: "Notes", version: "1.0.0", source }]),
+  problems: {
+    notes: { phase: "load", at: 1_767_000_000_000, message: "Schema change refused\nLast revision kept" },
+    draft: { phase: "build", at: 1_767_000_000_001, message: "Missing entry point" },
+  },
+};
+
+test("the owner sees the full problem and its date without losing the Loaded status", async () => {
+  let problems: Record<string, unknown> = problemCatalog.problems;
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () => json({ ...problemCatalog, problems }),
+  });
+  const [metadata, setMetadata] = createSignal({ revision: "r1" }, { ownedWrite: true });
+  const dispose = show({ plugins: { loader: { metadata } } as unknown as PluginShell });
+  try {
+    const row = within(await screen.findByRole("listitem", { name: "Notes" }));
+    const failure = await row.findByText(/Last load failed/);
+    expect(row.getByText("Loaded")).toBeTruthy();
+    expect(failure.querySelector("time")?.dateTime).toBe(
+      new Date(problemCatalog.problems.notes.at).toISOString(),
+    );
+    const output = row.getByRole("region", { name: /Last load failed/ });
+    expect(output.textContent).toBe(problemCatalog.problems.notes.message);
+    expect(output.tabIndex).toBe(0);
+    const draft = within(screen.getByRole("listitem", { name: "draft" }));
+    expect(draft.getByText(/Last build failed/)).toBeTruthy();
+    expect(draft.getByText("Missing entry point")).toBeTruthy();
+    expect(draft.queryByText("Loaded")).toBeNull();
+
+    problems = {};
+    setMetadata({ revision: "r1" });
+    await waitFor(() => expect(screen.queryByText(/Last load failed/)).toBeNull());
+    expect(within(screen.getByRole("listitem", { name: "Notes" })).getByText("Loaded")).toBeTruthy();
+    expect(screen.queryByRole("listitem", { name: "draft" })).toBeNull();
+  } finally {
+    dispose();
+  }
+});
+
+test("a member sees the list read-only and cannot see build or load problems", async () => {
   stubServer({
     "GET https://server.test/account": () => json({ role: "member" }),
-    "GET https://server.test/plugins": () =>
-      json(catalog([{ id: "notes", name: "Notes", version: "1.0.0", source }])),
+    "GET https://server.test/plugins": () => json(problemCatalog),
   });
   const dispose = show();
   try {
@@ -278,6 +321,9 @@ test("a member sees the list read-only: no remove, install or update actions", a
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByText("Install from GitHub")).toBeNull();
     expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    expect(screen.queryByText(/Last (build|load) failed/)).toBeNull();
+    expect(screen.queryByText(/Schema change refused/)).toBeNull();
+    expect(screen.queryByRole("listitem", { name: "draft" })).toBeNull();
   } finally {
     dispose();
   }
