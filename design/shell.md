@@ -124,6 +124,15 @@ own: a repository is typed by the owner or comes from a plugin's recorded
   band, and a red line for any failed read, install, remove or reveal,
   in the server's words when it sent some.
 
+### Connection recovery
+
+After a lost connection, the shell reuses the Connecting state while it looks up
+the selected server's current endpoint and retries for up to a minute. It restores
+the open plugin page when the server returns. If the attempts run out, the
+Unreachable band offers Retry and includes the last WebSocket close code and
+`wasClean` value on its reason line. A server that asks the member to sign in
+goes directly to the sign-in state.
+
 ### Plugin change notices
 
 The shell mounts one `Toast.Region` beside its dialogs so notices are available on

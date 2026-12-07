@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { cp, readFile, writeFile } from "node:fs/promises";
 
@@ -192,6 +192,7 @@ test("server refuses a disallowed browser origin", async ({ page, request }) => 
   });
   expect(response.status()).toBe(403);
   expect(response.headers()["access-control-allow-origin"]).toBeUndefined();
+  await page.clock.install();
   await page.goto("http://127.0.0.1:1421");
   const accepted = await page.evaluate(
     (token) =>
@@ -211,9 +212,58 @@ test("server refuses a disallowed browser origin", async ({ page, request }) => 
     process.env.VITE_TOKAMAQ_TOKEN,
   );
   expect(accepted).toBe(false);
+  await page.clock.runFor(75_000);
   const unreachable = page.getByRole("alert", { name: "Server unreachable" });
-  await expect(unreachable).toBeVisible();
-  await expect(unreachable.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(unreachable).toContainText("WebSocket code 1006, wasClean: false");
+  await unreachable.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("status", { name: "Connecting", exact: true })).toBeVisible();
+});
+
+test("the window reconnects, keeps a device draft and reads current query data", async ({
+  page,
+  context,
+}) => {
+  let socket!: WebSocketRoute;
+  let offline = false;
+  await page.routeWebSocket("ws://127.0.0.1:43123/ws", (route) => {
+    if (offline) {
+      void route.close({ code: 1012, reason: "Server restarting" });
+      return;
+    }
+    socket = route;
+    route.connectToServer();
+  });
+
+  await page.goto(windowStateRoute);
+  await connected(page);
+  const draft = crypto.randomUUID();
+  await saveDraft(page, draft);
+  await expect(page.getByText(`Personal draft: ${draft}`)).toBeVisible();
+
+  offline = true;
+  await socket.close({ code: 1012, reason: "Server restarting" });
+  await expect(page.getByRole("status", { name: "Connecting", exact: true })).toBeVisible();
+
+  const other = await context.newPage();
+  try {
+    await other.goto(fixtureHome);
+    const count = other.getByRole("status", { name: "Fixture thread count" });
+    await expect(count).toHaveText(/Fixture live threads: \d+/);
+    const initial = Number((await count.innerText()).split(": ")[1]);
+    await other.getByRole("textbox", { name: "New thread title" }).fill(`Reconnect ${draft}`);
+    await other.getByRole("button", { name: "New fixture thread", exact: true }).click();
+    await expect(count).toHaveText(`Fixture live threads: ${initial + 1}`);
+
+    offline = false;
+    await expect(page.getByText("Window draft: empty")).toBeVisible();
+    await expect(page.getByText(`Device draft: ${draft}`)).toBeVisible();
+    await rail(page).getByRole("link", { name: "FixtureView", exact: true }).click();
+    await expect(page.getByRole("status", { name: "Fixture thread count" })).toHaveText(
+      `Fixture live threads: ${initial + 1}`,
+    );
+  } finally {
+    await other.close();
+  }
 });
 
 test("window state survives according to its keep option", async ({ page, browser }) => {

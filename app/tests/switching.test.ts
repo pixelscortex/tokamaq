@@ -130,7 +130,7 @@ test("a server with no saved token fails at once and asks for one, without a soc
   });
 });
 
-test("the desktop clears an inherited target at startup and clears again on switching after a failed connection", async () => {
+test("the desktop clears an inherited target at startup and clears again on switching during backoff", async () => {
   vi.stubGlobal("WebSocket", FakeSocket);
   native.desktop = true;
   native.setRemote.mockResolvedValue(1);
@@ -147,10 +147,9 @@ test("the desktop clears an inherited target at startup and clears again on swit
     await waitFor(() => expect(latest().url.host).toBe("a.test"));
     expect(native.setRemote.mock.calls).toEqual([[null]]);
     latest().close(1006);
-    await waitFor(() => {
-      flush();
-      expect(session.connection().state).toBe("failed");
-    });
+    await tick();
+    flush();
+    expect(session.connection().state).toBe("connecting");
     setServer("local");
     flush();
     await waitFor(() => expect(latest().url.host).toBe("local.test"));
@@ -182,10 +181,9 @@ test("a transient window close keeps the desktop attached, while sign-out clears
     await ready(1);
     latest().close(1006);
     expect(native.setRemote.mock.calls).toEqual([[null], [{ origin: "http://a.test", key }]]);
-    session.retry();
     await ready(2);
     latest().close(4001);
-    expect(native.setRemote).toHaveBeenCalledTimes(4);
+    await waitFor(() => expect(native.setRemote).toHaveBeenCalledTimes(4));
     expect(native.setRemote).toHaveBeenLastCalledWith(null);
     dispose();
   });

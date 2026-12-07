@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { render } from "@solidjs/web";
 import { createRoot, createSignal, flush } from "solid-js";
-import { screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createApi, type FunctionReference, type SubscriptionEvent, type TokamaqClient } from "@tokamaq/sdk";
 import { useQuery } from "@tokamaq/sdk/solid";
@@ -40,19 +40,23 @@ test("query variant changes subscriptions and disposes them", () => {
 });
 
 test("an unreachable server gets its own state with a working Retry", async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers();
   const getEndpoint = vi.fn(() => Promise.reject(new Error("No answer from 127.0.0.1:43123.")));
   const root = document.body.appendChild(document.createElement("div"));
   const dispose = render(() => <ClientRouter getEndpoint={getEndpoint} />, root);
   try {
     await router.navigate({ to: "/" });
-    const alert = await screen.findByRole("alert", { name: "Server unreachable" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    flush();
+    const alert = screen.getByRole("alert", { name: "Server unreachable" });
     expect(alert.textContent).toContain("No answer from 127.0.0.1:43123.");
     expect(screen.getAllByRole("img", { name: "Not connected" })).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(getEndpoint).toHaveBeenCalledTimes(2));
+    const attempts = getEndpoint.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(getEndpoint).toHaveBeenCalledTimes(attempts + 1);
   } finally {
     dispose();
+    vi.useRealTimers();
   }
 });
 
