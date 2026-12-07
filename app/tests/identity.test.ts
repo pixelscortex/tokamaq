@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
-import { syncDisplayName } from "../src/host/identity";
+import { expect, test, vi } from "vitest";
+import { AuthenticationRejected, syncDisplayName } from "../src/host/identity";
+
+const endpoint = { http: "https://example.test", ws: "wss://example.test/ws", token: "invite" };
 
 test("connect synchronizes a saved name only when it differs", async () => {
   const calls: { url: string; method?: string; body?: BodyInit | null; authorization: string | null }[] = [];
@@ -12,7 +14,6 @@ test("connect synchronizes a saved name only when it differs", async () => {
     });
     return Response.json({ id: "alice", name: "Alice", role: "member" });
   }) as typeof fetch;
-  const endpoint = { http: "https://example.test", ws: "wss://example.test/ws", token: "invite" };
   await syncDisplayName(endpoint, undefined, request);
   expect(calls).toHaveLength(0);
   await syncDisplayName(endpoint, "Alice", request);
@@ -26,5 +27,13 @@ test("connect synchronizes a saved name only when it differs", async () => {
   });
   await expect(
     syncDisplayName(endpoint, "Alice", (async () => new Response("", { status: 401 })) as typeof fetch),
-  ).rejects.toThrow("identity");
+  ).rejects.toThrow(AuthenticationRejected);
+});
+
+test("the server can reject the key between reading and updating the name", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ name: "Alice" }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await expect(syncDisplayName(endpoint, "Alicia", request)).rejects.toThrow(AuthenticationRejected);
 });

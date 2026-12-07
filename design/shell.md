@@ -130,6 +130,22 @@ own: a repository is typed by the owner or comes from a plugin's recorded
   band, and a red line for any failed read, install, remove or reveal,
   in the server's words when it sent some.
 
+### Connection recovery
+
+After a lost connection, the shell shows Connecting while it looks up the
+selected server's endpoint and retries for up to a minute. Remote and hosted
+servers that reject the device's key go to Sign in. An access check already in
+progress can finish after the retry window ends. In the desktop app, This Mac
+uses the Runner's current endpoint and keeps reconnecting even if an old one
+fails. If attempts run out, the Unreachable band offers Retry. The reason line
+includes the last WebSocket close code and `wasClean` value only if a socket closed.
+
+The open plugin page remounts on recovery. Scroll, focus, and in-memory state
+are reset; device-kept state and state already saved on the server survive.
+Account-kept edits made while disconnected are not saved, and pending saves
+are not retried. The footer keeps showing the existing unsaved status for a
+dropped edit until the view remounts.
+
 ### Plugin change notices
 
 The shell mounts one `Toast.Region` beside its dialogs so notices are available on

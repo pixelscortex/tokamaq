@@ -73,7 +73,12 @@ export function createWindowState(storage?: WindowStateStorage) {
 
   return {
     hasUnsavedChanges,
-    dispose: () => controller.abort(),
+    dispose() {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      if (unsaved.size)
+        storage?.report(new Error("Window state save was not confirmed before disconnecting."));
+    },
     at<T>(key: string, render: () => T): T {
       const previous = site;
       site = key;
@@ -154,12 +159,21 @@ function storedState<T>(
   }
 
   let edits: ((previous: T) => T)[] | undefined = [];
+  const discardEdits = () => {
+    edits = undefined;
+  };
+  signal.addEventListener("abort", discardEdits, { once: true });
   let latestSave = 0;
   const save = (snapshot: JsonValue) => {
     const version = ++latestSave;
-    void storage.me.write(key, snapshot).then(() => {
-      if (!signal.aborted && version === latestSave) markUnsaved(false);
-    }, storage.report);
+    void storage.me.write(key, snapshot).then(
+      () => {
+        if (!signal.aborted && version === latestSave) markUnsaved(false);
+      },
+      (error) => {
+        if (!signal.aborted) storage.report(error);
+      },
+    );
   };
   const cell = makeState(initial, (next, apply) => {
     const snapshot = jsonSnapshot(next, "state");
@@ -172,7 +186,8 @@ function storedState<T>(
     .then((saved) => {
       if (signal.aborted || !edits) return;
       const queued = edits;
-      edits = undefined;
+      discardEdits();
+      signal.removeEventListener("abort", discardEdits);
       let value = saved ? (saved.value as T) : initial;
       if (queued.length) {
         try {

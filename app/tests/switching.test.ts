@@ -3,8 +3,8 @@ import { createRoot, createSignal, flush } from "solid-js";
 import { waitFor } from "@testing-library/dom";
 
 // Each plugin shell stands for one server's plugin UI: its routes, views and loader.
-const native = vi.hoisted(() => ({ desktop: false, setRemote: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => native.desktop }));
+const native = vi.hoisted(() => ({ desktop: false, setRemote: vi.fn(), invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => native.desktop, invoke: native.invoke }));
 vi.mock("../src/host/endpoint", async (original) => ({
   ...(await original<typeof import("../src/host/endpoint")>()),
   setRemoteRunner: native.setRemote,
@@ -15,7 +15,12 @@ vi.mock("../src/plugins/views", () => ({
   createPluginShell: (_client: unknown, endpoint: { http: string }) => {
     const shell = { server: endpoint.http, disposed: false };
     shells.push(shell);
-    return { connect: async () => {}, dispose: () => (shell.disposed = true), views: () => [] };
+    return {
+      connect: async () => {},
+      dispose: () => (shell.disposed = true),
+      views: () => [],
+      host: { hasUnsavedWindowState: () => false },
+    };
   },
 }));
 
@@ -52,11 +57,13 @@ const endpointFor = (server: string) => ({
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   FakeSocket.all = [];
   shells.length = 0;
   native.desktop = false;
   native.setRemote.mockReset();
+  native.invoke.mockReset();
 });
 
 test("switching servers back and forth keeps one socket and retires the old plugin UI", async () => {
@@ -130,7 +137,7 @@ test("a server with no saved token fails at once and asks for one, without a soc
   });
 });
 
-test("the desktop clears an inherited target at startup and clears again on switching after a failed connection", async () => {
+test("the desktop clears an inherited target at startup and clears again on switching during backoff", async () => {
   vi.stubGlobal("WebSocket", FakeSocket);
   native.desktop = true;
   native.setRemote.mockResolvedValue(1);
@@ -147,10 +154,9 @@ test("the desktop clears an inherited target at startup and clears again on swit
     await waitFor(() => expect(latest().url.host).toBe("a.test"));
     expect(native.setRemote.mock.calls).toEqual([[null]]);
     latest().close(1006);
-    await waitFor(() => {
-      flush();
-      expect(session.connection().state).toBe("failed");
-    });
+    await tick();
+    flush();
+    expect(session.connection().state).toBe("connecting");
     setServer("local");
     flush();
     await waitFor(() => expect(latest().url.host).toBe("local.test"));
@@ -160,6 +166,7 @@ test("the desktop clears an inherited target at startup and clears again on swit
 });
 
 test("a transient window close keeps the desktop attached, while sign-out clears the target", async () => {
+  vi.useFakeTimers();
   vi.stubGlobal("WebSocket", FakeSocket);
   native.desktop = true;
   native.setRemote.mockResolvedValue(1);
@@ -172,21 +179,65 @@ test("a transient window close keeps the desktop attached, while sign-out clears
     });
     const latest = () => FakeSocket.all.at(-1)!;
     const ready = async (count: number) => {
-      await waitFor(() => expect(FakeSocket.all).toHaveLength(count));
+      await advance();
+      expect(FakeSocket.all).toHaveLength(count);
       latest().open();
-      await waitFor(() => {
-        flush();
-        expect(session.connection().state).toBe("connected");
-      });
+      await advance();
+      expect(session.connection().state).toBe("connected");
     };
     await ready(1);
     latest().close(1006);
     expect(native.setRemote.mock.calls).toEqual([[null], [{ origin: "http://a.test", key }]]);
-    session.retry();
+    await advance(250);
     await ready(2);
     latest().close(4001);
+    await advance();
     expect(native.setRemote).toHaveBeenCalledTimes(4);
     expect(native.setRemote).toHaveBeenLastCalledWith(null);
     dispose();
   });
 });
+
+test("This Mac discovers a new Runner port and token after the stale handshake fails", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  native.desktop = true;
+  native.setRemote.mockResolvedValue(null);
+  const before = endpointFor("old");
+  const after = { ...endpointFor("new"), http: "http://new.test:4141", ws: "ws://new.test:4141/ws" };
+  native.invoke.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValue(after);
+  const explain = vi.fn().mockResolvedValue({ reason: "Stale key rejected.", needs: "token" });
+
+  await createRoot(async (dispose) => {
+    try {
+      const session = createSession({ routing: {} as never, server: () => "local", explain });
+      await advance();
+      FakeSocket.all[0]!.open();
+      await advance();
+      expect(session.connection()).toMatchObject({ state: "connected", endpoint: before });
+
+      FakeSocket.all[0]!.close(1012);
+      await advance(250);
+      expect(FakeSocket.all[1]!.protocols).toContain("tokamaq.bearer.old-token");
+      FakeSocket.all[1]!.close(1006);
+      await advance(500);
+      const replacement = FakeSocket.all[2]!;
+      expect(replacement.url.port).toBe("4141");
+      expect(replacement.protocols).toContain("tokamaq.bearer.new-token");
+      replacement.open();
+      await advance();
+
+      expect(session.connection()).toMatchObject({ state: "connected", endpoint: after });
+      expect(explain).not.toHaveBeenCalled();
+      expect(native.invoke.mock.calls).toEqual(Array.from({ length: 3 }, () => ["tokamaq_endpoint"]));
+    } finally {
+      dispose();
+    }
+  });
+});
+
+async function advance(ms = 0) {
+  flush();
+  await vi.advanceTimersByTimeAsync(ms);
+  flush();
+}

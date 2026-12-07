@@ -44,12 +44,13 @@ function Body(props: ShellProps): JSX.Element {
       return server.kind === "local" ? undefined : server.displayName;
     },
     explain: async (endpoint) => {
-      if (untrack(servers.current).kind === "local") return undefined;
-      const answer = await reach(endpoint.http, { timeout: 5_000 });
-      if (!answer.ok)
-        return answer.kind === "no-answer"
-          ? { reason: "Not answering." }
-          : { reason: "Something answered, but it isn't a Tokamaq server." };
+      if (untrack(servers.current).kind !== "local") {
+        const answer = await reach(endpoint.http, { timeout: 5_000 });
+        if (!answer.ok)
+          return answer.kind === "no-answer"
+            ? { reason: "Not answering." }
+            : { reason: "Something answered, but it isn't a Tokamaq server." };
+      }
       if ((await checkAccess(endpoint.http, endpoint.token ?? "", { timeout: 5_000 })) === "rejected")
         return { reason: "The server no longer accepts this device’s key.", needs: "token" };
       return undefined;
