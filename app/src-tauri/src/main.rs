@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod folder;
 mod quit;
 mod runner;
 mod sign_in_return;
@@ -34,6 +35,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            folder::choose_project_folder,
             runner::tokamaq_endpoint,
             runner::tokamaq_set_remote_runner,
             runner::tokamaq_wait_remote_runner,

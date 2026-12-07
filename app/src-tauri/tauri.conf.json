@@ -33,7 +33,8 @@
             "core:window:allow-start-dragging",
             "allow-runner-and-quit",
             "allow-sign-in-return",
-            "allow-reveal-plugins-folder"
+            "allow-reveal-plugins-folder",
+            "allow-choose-project-folder"
           ]
         },
         {
