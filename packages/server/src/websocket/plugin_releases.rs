@@ -23,6 +23,73 @@ use tokio::sync::OwnedMutexGuard;
 pub(super) const AVAILABLE: &str = "/plugins/available";
 pub(super) const INSTALL: &str = "/plugins/install";
 pub(super) const REMOVE: &str = "/plugins/remove";
+pub(super) const LOCAL: &str = "/plugins/local";
+pub(super) const PROBLEMS: &str = "/plugins/problems";
+
+pub(super) fn local_routes() -> Router<Adapter> {
+    Router::new()
+        .route(LOCAL, post(load_local))
+        .route(PROBLEMS, post(report_problem))
+}
+
+pub(super) fn matches_local_path(path: Option<&str>) -> bool {
+    matches!(path, Some(LOCAL | PROBLEMS))
+}
+
+#[derive(Deserialize)]
+struct LocalInput {
+    folder: std::path::PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ReportPhase {
+    Build,
+}
+
+#[derive(Deserialize)]
+struct ProblemInput {
+    id: String,
+    #[serde(rename = "phase")]
+    _phase: ReportPhase,
+    message: String,
+}
+
+async fn load_local(
+    State(adapter): State<Adapter>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    respond(
+        async {
+            let input: LocalInput = parse(body)?;
+            adapter
+                .server
+                .load_local_plugin(input.folder, edit_guard(&adapter)?)
+                .await
+        }
+        .await,
+    )
+}
+
+async fn report_problem(
+    State(adapter): State<Adapter>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    respond(
+        async {
+            let input: ProblemInput = parse(body)?;
+            validate_ids(std::slice::from_ref(&input.id))?;
+            adapter
+                .server
+                .report_plugin_build_problem(input.id, input.message)
+                .await
+                .map_err(Failure::local)?;
+            Ok(json!({}))
+        }
+        .await,
+    )
+}
+
 const REMOVE_NOTE: &str = "Plugin table rows are kept.";
 
 pub(super) fn routes() -> Router<Adapter> {

@@ -205,6 +205,7 @@ impl Server {
             space,
             plugins,
             plugin_root,
+            plugin_problems: Default::default(),
             changes,
             action_process,
             legacy_action_source,

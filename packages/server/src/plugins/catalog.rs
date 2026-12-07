@@ -3,6 +3,7 @@ use super::*;
 
 const INSTALL_ORDER_FILE: &str = "plugin-install-order.json";
 
+#[derive(Clone)]
 pub(super) struct ScanSkip {
     reason: String,
     folder: PathBuf,
@@ -123,26 +124,49 @@ impl Catalog {
         Ok(catalog)
     }
 
+    pub(crate) fn with_local_build(
+        &self,
+        artifact: Arc<Artifact>,
+        skipped: &BTreeMap<String, String>,
+    ) -> Result<Self, Error> {
+        let id = artifact.manifest.plugin.id.clone();
+        let target = self.plugins_folder.join(&id);
+        let mut next = self.clone();
+        for (other, reason) in skipped {
+            if let Some(folder) = next.folders.get(other) {
+                next.skipped.insert(
+                    other.clone(),
+                    ScanSkip {
+                        reason: reason.clone(),
+                        folder: folder.clone(),
+                    },
+                );
+            }
+        }
+        next.skipped
+            .retain(|key, skip| key != &id && skip.folder != target);
+        next.sources.remove(&id);
+        next.folders.insert(id.clone(), target);
+        next.plugins.insert(id.clone(), artifact);
+        let (order, failures) = resolve(&next.plugins, &next.skipped.keys().cloned().collect());
+        if let Some((plugin, failure)) = failures.into_iter().next() {
+            return Err(failure.reload_error(&plugin));
+        }
+        next.order = order;
+        if !next.install_order.contains(&id) {
+            next.install_order.push(id);
+        }
+        next.removed_plugins.clear();
+        next.update_metadata()?;
+        Ok(next)
+    }
+
     pub(crate) fn scan_skip_reason(&self, id: &str) -> Option<&str> {
         self.skipped.get(id).map(|skip| skip.reason.as_str())
     }
 
     pub(crate) fn persist_install_order(&self, directory: Option<&Path>) -> Result<(), Error> {
-        let Some(directory) = directory else {
-            return Ok(());
-        };
-        if read_install_order(Some(directory))? == self.install_order {
-            return Ok(());
-        }
-        let failure = |error: &dyn std::fmt::Display| {
-            invalid(format!("Save plugin installation order: {error}"))
-        };
-        let file = tempfile::NamedTempFile::new_in(directory).map_err(|error| failure(&error))?;
-        serde_json::to_writer(&file, &self.install_order).map_err(|error| failure(&error))?;
-        file.as_file().sync_all().map_err(|error| failure(&error))?;
-        file.persist(directory.join(INSTALL_ORDER_FILE))
-            .map_err(|error| failure(&error))?;
-        Ok(())
+        persist_install_order(directory, &self.install_order)
     }
 
     pub(super) fn update_metadata(&mut self) -> Result<(), Error> {
@@ -404,7 +428,27 @@ pub(super) fn plugin_folders(root: &Path, was_single_build: bool) -> Result<Vec<
     Ok(children)
 }
 
-fn read_install_order(directory: Option<&Path>) -> Result<Vec<String>, Error> {
+pub(super) fn persist_install_order(
+    directory: Option<&Path>,
+    order: &[String],
+) -> Result<(), Error> {
+    let Some(directory) = directory else {
+        return Ok(());
+    };
+    if read_install_order(Some(directory))? == order {
+        return Ok(());
+    }
+    let failure =
+        |error: &dyn std::fmt::Display| invalid(format!("Save plugin installation order: {error}"));
+    let file = tempfile::NamedTempFile::new_in(directory).map_err(|error| failure(&error))?;
+    serde_json::to_writer(&file, order).map_err(|error| failure(&error))?;
+    file.as_file().sync_all().map_err(|error| failure(&error))?;
+    file.persist(directory.join(INSTALL_ORDER_FILE))
+        .map_err(|error| failure(&error))?;
+    Ok(())
+}
+
+pub(super) fn read_install_order(directory: Option<&Path>) -> Result<Vec<String>, Error> {
     let Some(directory) = directory else {
         return Ok(Vec::new());
     };
@@ -433,7 +477,7 @@ fn available_key(key: String, suffix: &str, occupied: &mut BTreeSet<String>) -> 
     candidate
 }
 
-fn read_identity(directory: &Path) -> Option<String> {
+pub(super) fn read_identity(directory: &Path) -> Option<String> {
     #[derive(Deserialize)]
     struct Identity {
         id: String,

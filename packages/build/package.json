@@ -9,7 +9,8 @@
     "directory": "packages/build"
   },
   "bin": {
-    "tokamaq-build": "./src/build.ts"
+    "tokamaq-build": "./src/build.ts",
+    "tokamaq-plugin": "./src/plugin.ts"
   },
   "files": [
     "src/artifact-bundle.ts",
@@ -25,6 +26,7 @@
     "src/hook-targets.ts",
     "src/part-props.ts",
     "src/plugin-boundary.ts",
+    "src/plugin.ts",
     "src/ui-build-config.ts",
     "src/vite.ts",
     "src/window-state.ts",

@@ -7,6 +7,35 @@ struct Grant {
     count: usize,
 }
 
+pub(crate) struct LocalGrants {
+    tx: Transaction,
+    granted: Vec<Grant>,
+}
+
+impl LocalGrants {
+    pub(crate) async fn commit(self) -> Result<(), Error> {
+        Box::pin(self.tx.commit())
+            .await
+            .map_err(|e| invalid(e.to_string()))?;
+        log_grants(self.granted);
+        Ok(())
+    }
+
+    pub(crate) async fn rollback(self) -> Result<(), Error> {
+        Box::pin(self.tx.rollback())
+            .await
+            .map_err(|e| invalid(e.to_string()))
+    }
+}
+
+fn log_grants(granted: Vec<Grant>) {
+    for Grant { id, version, count } in granted {
+        eprintln!(
+            "Auto-granted {count} declared capabilities to {id}@{version} (trusted local plugins)"
+        );
+    }
+}
+
 struct InstallFailure {
     plugin: Option<String>,
     error: Error,
@@ -87,76 +116,85 @@ impl Loaded {
         previous: Option<&Self>,
         ids: &[String],
     ) -> Result<Vec<(String, String)>, InstallFailure> {
+        let mut tx = Box::pin(database.begin())
+            .await
+            .map_err(|e| invalid(e.to_string()))?;
+        match Box::pin(self.stage_grants(&mut tx, previous, ids)).await {
+            Ok((granted, resets)) => {
+                LocalGrants { tx, granted }.commit().await?;
+                Ok(resets)
+            }
+            Err(error) => {
+                Box::pin(tx.rollback())
+                    .await
+                    .map_err(|e| invalid(format!("{}; grant rollback failed: {e}", error.error)))?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Check schema changes and historical grants in an uncommitted transaction
+    /// before touching the installed folder. Unlike general reload, a local
+    /// load cannot recover by skipping a plugin on a failed index backfill.
+    pub(crate) async fn stage_local_grants(
+        &self,
+        database: &crate::data::Database,
+        previous: &Self,
+    ) -> Result<LocalGrants, Error> {
+        let mut tx = Box::pin(database.begin())
+            .await
+            .map_err(|e| invalid(e.to_string()))?;
+        match Box::pin(self.stage_grants(&mut tx, Some(previous), &self.catalog.order)).await {
+            Ok((granted, _)) => Ok(LocalGrants { tx, granted }),
+            Err(failure) => {
+                Box::pin(tx.rollback()).await.map_err(|e| {
+                    invalid(format!("{}; grant rollback failed: {e}", failure.error))
+                })?;
+                Err(failure.error)
+            }
+        }
+    }
+
+    async fn stage_grants(
+        &self,
+        tx: &mut Transaction,
+        previous: Option<&Self>,
+        ids: &[String],
+    ) -> Result<(Vec<Grant>, Vec<(String, String)>), InstallFailure> {
         let table = DataSpace::plugin("tokamaq.host")
             .map_err(|e| invalid(e.to_string()))?
             .table(&Table::new("grants").map_err(|e| invalid(e.to_string()))?)
             .map_err(|e| invalid(e.to_string()))?;
 
-        let mut tx = Box::pin(database.begin())
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
-
-        let result: Result<_, InstallFailure> = async {
-            // Schemas and grants commit together for the candidate generation.
-            self.clear_removed_references(&mut tx, previous)?;
-            let mut resets = Vec::new();
-            for id in ids {
-                if let Some(reason) = Box::pin(self.stage_schema(&mut tx, id, previous.is_none()))
+        self.clear_removed_references(tx, previous)?;
+        let mut resets = Vec::new();
+        for id in ids {
+            if let Some(reason) = Box::pin(self.stage_schema(tx, id, previous.is_none()))
+                .await
+                .map_err(|error| InstallFailure {
+                    plugin: Some(id.clone()),
+                    error,
+                })?
+            {
+                resets.push((id.clone(), reason));
+            }
+        }
+        let mut granted = Vec::new();
+        for id in ids {
+            let definition = &self.catalog.plugins[id].manifest.plugin;
+            let old = previous.and_then(|old| old.catalog.plugins.get(id));
+            if let Some(grant) =
+                stage_grant(tx, &table, id, definition, old)
                     .await
                     .map_err(|error| InstallFailure {
                         plugin: Some(id.clone()),
                         error,
                     })?
-                {
-                    resets.push((id.clone(), reason));
-                }
-            }
-
-            let mut granted = Vec::new();
-
-            for id in ids {
-                let definition = &self.catalog.plugins[id].manifest.plugin;
-
-                let old = previous.and_then(|old| old.catalog.plugins.get(id));
-
-                if let Some(grant) = stage_grant(&mut tx, &table, id, definition, old)
-                    .await
-                    .map_err(|error| InstallFailure {
-                        plugin: Some(id.clone()),
-                        error,
-                    })?
-                {
-                    granted.push(grant);
-                }
-            }
-
-            Ok((granted, resets))
-        }
-        .await;
-
-        match result {
-            Ok((granted, resets)) => {
-                Box::pin(tx.commit())
-                    .await
-                    .map_err(|e| invalid(e.to_string()))?;
-
-                for Grant { id, version, count } in granted {
-                    eprintln!(
-                        "Auto-granted {count} declared capabilities to {id}@{version} (trusted local plugins)"
-                    );
-                }
-
-                Ok(resets)
-            }
-
-            Err(error) => {
-                Box::pin(tx.rollback())
-                    .await
-                    .map_err(|e| invalid(format!("{}; grant rollback failed: {e}", error.error)))?;
-
-                Err(error)
+            {
+                granted.push(grant);
             }
         }
+        Ok((granted, resets))
     }
 
     fn clear_removed_references(

@@ -6,6 +6,44 @@ Build a plugin artifact by passing its folder to the builder:
 proto run bun -- packages/build/src/build.ts /path/to/plugin-source
 ```
 
+## Load into the running app
+
+Create a source folder anywhere, then build and load it with the CLI from
+`@tokamaq/build`. For example:
+
+```sh
+tokamaq-server plugin create /path/to/abc
+tokamaq-plugin load /path/to/abc
+```
+
+From a Tokamaq checkout with its dependencies installed, invoke the same
+command with `proto run bun -- packages/build/src/plugin.ts load /path/to/abc`.
+From a project where the build package is installed, use
+`bun run tokamaq-plugin load /path/to/abc`.
+
+The CLI finds the running Runner using `runner.json` and `runner.control`.
+Set `TOKAMAQ_SERVER_DIR` to the Runner's private data folder to select a
+specific instance. The CLI prints the selected Runner and build diagnostics
+to stderr. Its final stdout line is `loaded <id> <revision>`, `failed build`
+or `failed load`. Failures exit nonzero and leave the working build in
+place. Read stderr, fix the reported error, then run the same command again.
+A successful load clears the problem in the Runner catalog.
+
+A scaffold outside any workspace builds without installing dependencies
+in its source folder: when it has no `node_modules`, the command resolves
+the SDK, UI, Solid, Vite and Tailwind from the builder's installation.
+Install any extra packages your plugin imports in its own project. See
+the [local load HTTP contract](../server/PLUGINS.md#loading-a-local-build-into-the-runner).
+
+Add `--watch` to load once, then rebuild and load on source changes.
+The CLI debounces edits and keeps watching after a failure. Press Ctrl+C
+to stop. Loading `ai`, `claude`, `codex`, `chat`, or `code` can interrupt an
+active turn; the CLI warns before requesting the load.
+
+Run the CLI integration against a disposable Runner with
+`moon run build:test-local-load`. It builds the Runner and scaffolder first
+unless `TOKAMAQ_LOCAL_LOAD_TEST_BIN_DIR` points to matching binaries.
+
 ## Building outside the checkout
 
 Install the development packages with Bun:

@@ -371,6 +371,9 @@ fn routes(adapter: Adapter, worker: Option<axum::routing::MethodRouter>) -> Rout
             get(list_uploads).post(remove_uploads),
         );
     }
+    if !adapter.hosted && adapter.runner_control.is_some() {
+        app = app.merge(plugin_releases::local_routes());
+    }
     #[cfg(not(feature = "local-runtime"))]
     {
         app = app.route(RUNNER_WORKER_PATH, get(refuse_local_worker));
@@ -454,10 +457,14 @@ async fn authorize(
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
     let members_route = adapter.hosted && members::matches_path(path);
-    let release_route = plugin_releases::matches_path(path);
+    let local_edit = plugin_releases::matches_local_path(path);
+    let release_route = local_edit || plugin_releases::matches_path(path);
     let worker_route = path == Some(RUNNER_WORKER_PATH);
     let storage_route = matches!(path, Some(storage_http::UPLOAD | storage_http::FILE));
     let origin = headers.get("origin");
+    if local_edit && let Some(error) = refuse_nonlocal_control(&request) {
+        return error;
+    }
     if let Some(origin) = origin
         && !allows_request_origin(&adapter, path, request.uri().path(), &headers, origin)
     {
@@ -524,6 +531,35 @@ async fn authorize(
     with_origin(next.run(request).await, origin)
 }
 
+fn refuse_nonlocal_control(request: &axum::extract::Request) -> Option<Response> {
+    let origin = request.headers().contains_key("origin");
+    let peer = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<PeerAddr>>();
+    (!local_control_peer(origin, peer.map(|peer| peer.0.0))).then(|| {
+        auth_error(
+            true,
+            StatusCode::FORBIDDEN,
+            "This route requires a local Runner caller",
+        )
+    })
+}
+
+fn local_control_peer(has_origin: bool, peer: Option<SocketAddr>) -> bool {
+    !has_origin && peer.is_some_and(|peer| peer.ip().to_canonical().is_loopback())
+}
+
+#[cfg(test)]
+#[test]
+fn local_plugin_control_requires_a_loopback_peer_without_origin() {
+    let local = "127.0.0.1:123".parse().unwrap();
+    let remote = "203.0.113.1:123".parse().unwrap();
+    assert!(local_control_peer(false, Some(local)));
+    assert!(!local_control_peer(true, Some(local)));
+    assert!(!local_control_peer(false, Some(remote)));
+    assert!(!local_control_peer(false, None));
+}
+
 fn role_allowed(role: Role, path: &str, release_route: bool, members_route: bool) -> bool {
     let owner_only = release_route
         || path == "/shutdown"
@@ -581,6 +617,8 @@ fn runner_control_authorized(
             path,
             Some(
                 "/plugins/{id}/reload"
+                    | plugin_releases::LOCAL
+                    | plugin_releases::PROBLEMS
                     | plugin_releases::INSTALL
                     | plugin_releases::REMOVE
                     | storage_http::CONTROL

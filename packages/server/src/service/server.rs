@@ -80,6 +80,34 @@ impl Server {
         wait.await.map_err(|_| Failure::local(Error::Closed))?
     }
 
+    pub(crate) async fn load_local_plugin(
+        &self,
+        folder: std::path::PathBuf,
+        guard: tokio::sync::OwnedMutexGuard<()>,
+    ) -> Result<Json, crate::plugins::release::Failure> {
+        use crate::plugins::release::Failure;
+        let (reply, wait) = oneshot::channel();
+        admit(
+            &self.commands,
+            Command::LoadLocalPlugin(folder, guard, reply),
+        )
+        .map_err(Failure::local)?;
+        wait.await.map_err(|_| Failure::local(Error::Closed))?
+    }
+
+    pub(crate) async fn report_plugin_build_problem(
+        &self,
+        id: String,
+        message: String,
+    ) -> Result<(), Error> {
+        let (reply, wait) = oneshot::channel();
+        admit(
+            &self.commands,
+            Command::PluginBuildProblem(id, message, reply),
+        )?;
+        wait.await.map_err(|_| Error::Closed)?
+    }
+
     pub async fn plugin_asset(
         &self,
         id: String,

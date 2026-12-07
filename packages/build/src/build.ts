@@ -71,3 +71,4 @@ for (const file of files) {
   changed++;
 }
 console.log(`Plugin artifact: ${changed} changed, ${unchanged} unchanged`);
+if (process.env.TOKAMAQ_BUILD_PRINT_DIRECTORY === "1") console.log(JSON.stringify(directory));

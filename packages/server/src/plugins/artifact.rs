@@ -8,7 +8,7 @@ impl Artifact {
         Self::read_reusing(directory, Manifest::read(directory)?, None)
     }
 
-    pub(super) fn read_reusing(
+    pub(crate) fn read_reusing(
         directory: &Path,
         manifest: Manifest,
         previous: Option<&Artifact>,
@@ -98,6 +98,26 @@ impl Artifact {
             permissions,
             http_slots: Arc::default(),
         })
+    }
+
+    pub(crate) fn write_local_build(&self, directory: &Path) -> Result<(), Error> {
+        let save = |error: std::io::Error| invalid(format!("Stage local build: {error}"));
+        // Install the very bytes that passed validation, even if a build in
+        // the source folder publishes new files while the request is running.
+        for (name, asset) in &self.assets {
+            let path = directory.join(super::assets::relative_asset_path(name)?);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(save)?;
+            }
+            std::fs::copy(asset.path(), &path).map_err(save)?;
+            File::open(path)
+                .and_then(|file| file.sync_all())
+                .map_err(save)?;
+        }
+        let manifest = File::create(directory.join("manifest.json")).map_err(save)?;
+        serde_json::to_writer(&manifest, &self.manifest)
+            .map_err(|error| invalid(format!("Stage local manifest: {error}")))?;
+        manifest.sync_all().map_err(save)
     }
 
     pub(super) async fn transactions(&self) -> Result<Option<Arc<Bundle>>, Error> {

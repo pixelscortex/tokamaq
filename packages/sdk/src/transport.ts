@@ -35,16 +35,29 @@ class CatalogRevisionChanged extends Error {
 function isCatalogPage(
   value: { [key: string]: JsonValue },
   offset: number,
-): value is { text: string; revision: string; done: boolean; next: number } {
+): value is { text: string; revision: string; snapshot?: string; done: boolean; next: number } {
   return (
     typeof value.text === "string" &&
     typeof value.revision === "string" &&
+    (value.snapshot === undefined || typeof value.snapshot === "string") &&
     typeof value.done === "boolean" &&
     typeof value.next === "number" &&
     Number.isSafeInteger(value.next) &&
     value.next >= offset &&
     (value.done || value.next !== offset)
   );
+}
+
+function assembleCatalog(chunks: string[], revision: string): JsonValue {
+  const assembled = JSON.parse(chunks.join("")) as JsonValue;
+  if (
+    !assembled ||
+    typeof assembled !== "object" ||
+    Array.isArray(assembled) ||
+    assembled.revision !== revision
+  )
+    throw new CatalogRevisionChanged();
+  return assembled;
 }
 
 export class InProcessTransport implements ClientTransport {
@@ -172,6 +185,7 @@ export class InProcessTransport implements ClientTransport {
     const chunks: string[] = [];
     let offset = 0;
     let revision: string | undefined;
+    let snapshot: string | undefined;
     for (;;) {
       if (!value || typeof value !== "object" || Array.isArray(value))
         throw new Error("Invalid catalog page");
@@ -181,22 +195,16 @@ export class InProcessTransport implements ClientTransport {
         return value;
       }
       if (!isCatalogPage(value, offset)) throw new Error("Invalid catalog page");
-      if (revision === undefined) revision = value.revision;
-      else if (value.revision !== revision) throw new CatalogRevisionChanged();
-      chunks.push(value.text);
-      if (value.done) {
-        const assembled = JSON.parse(chunks.join("")) as JsonValue;
-        if (
-          !assembled ||
-          typeof assembled !== "object" ||
-          Array.isArray(assembled) ||
-          assembled.revision !== revision
-        )
-          throw new CatalogRevisionChanged();
-        return assembled;
+      if (revision === undefined) {
+        revision = value.revision;
+        snapshot = value.snapshot ?? revision;
+      } else if (value.revision !== revision || (value.snapshot ?? value.revision) !== snapshot) {
+        throw new CatalogRevisionChanged();
       }
+      chunks.push(value.text);
+      if (value.done) return assembleCatalog(chunks, revision);
       offset = value.next;
-      const pinned = revision;
+      const pinned = snapshot ?? revision;
       value = await this.control((id) => ({ type: "pluginspage", id, revision: pinned, offset }));
     }
   }

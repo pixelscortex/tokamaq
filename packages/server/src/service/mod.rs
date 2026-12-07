@@ -229,6 +229,12 @@ pub(crate) enum Command {
         guard: tokio::sync::OwnedMutexGuard<()>,
         reply: oneshot::Sender<Result<(), crate::plugins::release::Failure>>,
     },
+    LoadLocalPlugin(
+        std::path::PathBuf,
+        tokio::sync::OwnedMutexGuard<()>,
+        oneshot::Sender<Result<Json, crate::plugins::release::Failure>>,
+    ),
+    PluginBuildProblem(String, String, oneshot::Sender<Result<(), Error>>),
     RunFunction(crate::actions::NestedCall),
     CurrentPlugins(oneshot::Sender<Option<Arc<crate::plugins::Loaded>>>),
     HttpAction(
@@ -317,6 +323,7 @@ struct Coordinator {
     space: DataSpace,
     plugins: Option<Arc<crate::plugins::Loaded>>,
     plugin_root: Option<std::path::PathBuf>,
+    plugin_problems: plugin_control::Problems,
     changes: broadcast::Receiver<ChangeEvent>,
     action_process: Option<Arc<crate::host::action_process::Supervisor>>,
     runner: Arc<crate::actions::Machines>,

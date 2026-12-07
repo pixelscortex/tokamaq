@@ -146,23 +146,7 @@ impl Change {
             Self::Install(builds) => {
                 for (id, build) in builds {
                     let target = root.join(id);
-                    let target_exists = exists(&target)?;
-                    let other_folder = folders
-                        .get(id)
-                        .is_some_and(|paths| paths.iter().any(|path| path != &target));
-                    if other_folder
-                        || (target_exists
-                            && (!target.symlink_metadata().is_ok_and(|m| m.is_dir())
-                                || exists(&target.join("package.json"))?
-                                || catalog::artifact_directory(&target).as_ref() != Some(&target)
-                                || !Artifact::read(&target)
-                                    .is_ok_and(|artifact| artifact.manifest.plugin.id == *id)))
-                    {
-                        return Err(invalid(format!(
-                            "{id} is installed from a project folder; remove it by hand first"
-                        )));
-                    }
-                    if target_exists {
+                    if check_target(&target, id, &folders, false)? {
                         plan.backups.insert(target.clone());
                     }
                     plan.builds.push((target, &build.stage));
@@ -190,6 +174,67 @@ impl Change {
         }
         Ok(plan)
     }
+}
+
+fn check_target(
+    target: &Path,
+    id: &str,
+    folders: &BTreeMap<String, BTreeSet<PathBuf>>,
+    local: bool,
+) -> Result<bool, Error> {
+    let target_exists = exists(target)?;
+    let other_folder = folders
+        .get(id)
+        .is_some_and(|paths| paths.iter().any(|path| path != target));
+    if other_folder
+        || (target_exists
+            && (!target.symlink_metadata().is_ok_and(|m| m.is_dir())
+                || exists(&target.join("package.json"))?
+                || catalog::artifact_directory(target).as_deref() != Some(target)
+                || if local {
+                    !Manifest::read(target).is_ok_and(|manifest| manifest.plugin.id == id)
+                } else {
+                    !Artifact::read(target).is_ok_and(|artifact| artifact.manifest.plugin.id == id)
+                }))
+    {
+        return Err(invalid(format!(
+            "{id} is installed from a project folder; remove it by hand first"
+        )));
+    }
+    Ok(target_exists)
+}
+
+pub(crate) fn local_manifest(folder: &Path) -> Result<Manifest, (Option<String>, Error)> {
+    if !folder.is_absolute() {
+        return Err((
+            None,
+            invalid("Expected an absolute path to the built plugin folder"),
+        ));
+    }
+    if !folder
+        .join("manifest.json")
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file())
+    {
+        return Err((
+            None,
+            invalid("The built plugin folder must contain manifest.json"),
+        ));
+    }
+    Manifest::read(folder).map_err(|error| (catalog::read_identity(folder), error))
+}
+
+pub(crate) fn check_local_target(catalog: &Catalog, id: &str) -> Result<bool, Error> {
+    let root = &catalog.plugins_folder;
+    if catalog::artifact_directory(root).is_some()
+        || catalog.folders.values().any(|folder| folder == root)
+    {
+        return Err(invalid(
+            "Plugin management requires a folder of plugin builds",
+        ));
+    }
+    let installed = Installed::read(root, catalog)?;
+    check_target(&root.join(id), id, &installed.folders, true)
 }
 
 struct Installed {
@@ -246,7 +291,7 @@ pub(crate) struct Plan<'a> {
 
 impl Plan<'_> {
     pub fn apply(self, transaction: &mut Folders) -> io::Result<()> {
-        transaction.record(&self.backups)?;
+        transaction.record(&self.backups, None)?;
         for folder in self.backups {
             transaction.back_up(folder)?;
         }
@@ -257,7 +302,7 @@ impl Plan<'_> {
     }
 }
 
-pub(super) fn stage(root: &Path) -> io::Result<tempfile::TempDir> {
+pub(crate) fn stage(root: &Path) -> io::Result<tempfile::TempDir> {
     temp_folder(root, STAGE_PREFIX)
 }
 
@@ -273,6 +318,15 @@ struct Journal {
     root: PathBuf,
     backup: PathBuf,
     originals: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local: Option<LocalSwap>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct LocalSwap {
+    id: String,
+    source: Option<Source>,
+    order: Vec<String>,
 }
 
 fn journal_path(root: &Path, directory: Option<&Path>) -> PathBuf {
@@ -302,10 +356,28 @@ pub(crate) fn recover(root: &Path, directory: Option<&Path>) -> io::Result<()> {
                     .to_str()
                     .is_some_and(|name| is_temp_name(name, BACKUP_PREFIX))
                 || !journal.originals.iter().all(|name| is_child(name))
+                || journal.local.as_ref().is_some_and(|local| {
+                    !super::release::valid_id(&local.id)
+                        || super::release::built_in(&local.id)
+                        || !is_child(Path::new(&local.id))
+                        || (!journal.originals.is_empty()
+                            && journal.originals != [PathBuf::from(&local.id)])
+                })
             {
                 return Err(io::Error::other("Invalid plugin swap journal"));
             }
             let backup = root.join(journal.backup);
+            if let Some(local) = &journal.local {
+                let target = root.join(&local.id);
+                // Once the old folder is backed up, the live path (if any)
+                // holds the uncommitted candidate. A retry after restoring the
+                // old folder sees no backup and leaves that folder alone.
+                if (journal.originals.is_empty() || path_exists(&backup.join("old-0"))?)
+                    && path_exists(&target)?
+                {
+                    fs::rename(target, backup.join("aborted-local"))?;
+                }
+            }
             for (index, original) in journal.originals.iter().enumerate() {
                 let target = root.join(original);
                 let saved = backup.join(format!("old-{index}"));
@@ -317,6 +389,16 @@ pub(crate) fn recover(root: &Path, directory: Option<&Path>) -> io::Result<()> {
                 sync_dir(&backup)?;
             }
             sync_dir(&root)?;
+            if let Some(local) = &journal.local {
+                let mut sources = read_sources(directory).map_err(io::Error::other)?;
+                match &local.source {
+                    Some(source) => sources.insert(local.id.clone(), source.clone()),
+                    None => sources.remove(&local.id),
+                };
+                persist_sources(directory, &sources).map_err(io::Error::other)?;
+                catalog::persist_install_order(directory, &local.order)
+                    .map_err(io::Error::other)?;
+            }
             clear_journal(&path)?;
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -339,6 +421,7 @@ pub(crate) fn recover(root: &Path, directory: Option<&Path>) -> io::Result<()> {
 pub(crate) struct Folders {
     root: PathBuf,
     journal: PathBuf,
+    metadata: Option<PathBuf>,
     backup: PathBuf,
     recorded: bool,
     old: Vec<(PathBuf, PathBuf)>,
@@ -352,6 +435,7 @@ impl Folders {
         Ok(Self {
             root: root.to_owned(),
             journal: journal_path(root, directory),
+            metadata: directory.map(Path::to_owned),
             backup,
             recorded: false,
             old: Vec::new(),
@@ -359,7 +443,41 @@ impl Folders {
         })
     }
 
-    fn record(&mut self, originals: &BTreeSet<PathBuf>) -> io::Result<()> {
+    pub fn place_local(
+        &mut self,
+        id: &str,
+        replacing: bool,
+        source: Option<Source>,
+        stage: &Path,
+    ) -> io::Result<()> {
+        let target = self.root.join(id);
+        let originals = if replacing {
+            BTreeSet::from([target.clone()])
+        } else {
+            BTreeSet::new()
+        };
+        let order =
+            catalog::read_install_order(self.metadata.as_deref()).map_err(io::Error::other)?;
+        self.record(
+            &originals,
+            Some(LocalSwap {
+                id: id.into(),
+                source,
+                order,
+            }),
+        )?;
+        if replacing {
+            self.back_up(target.clone())?;
+        }
+        self.place(stage, target)?;
+        self.sync()
+    }
+
+    fn record(
+        &mut self,
+        originals: &BTreeSet<PathBuf>,
+        local: Option<LocalSwap>,
+    ) -> io::Result<()> {
         let child_name = |path: &Path| {
             path.strip_prefix(&self.root)
                 .ok()
@@ -374,6 +492,7 @@ impl Folders {
                 .iter()
                 .map(|path| child_name(path))
                 .collect::<io::Result<_>>()?,
+            local,
         };
         sync_dir(&self.root)?;
         let directory = parent(&self.journal);
@@ -410,6 +529,15 @@ impl Folders {
             eprintln!("Could not clear plugin swap journal: {error}");
         }
         self.recorded = false;
+    }
+
+    pub fn commit_local(&mut self) -> io::Result<()> {
+        fs::remove_file(&self.journal)?;
+        self.recorded = false;
+        if let Err(error) = sync_dir(parent(&self.journal)) {
+            eprintln!("Could not sync local plugin swap journal directory: {error}");
+        }
+        Ok(())
     }
 
     pub fn finish(self) {
@@ -495,7 +623,9 @@ mod tests {
         fs::write(old.join("marker"), "previous build").unwrap();
 
         let mut transaction = Folders::new(plugins.path(), Some(private.path())).unwrap();
-        transaction.record(&BTreeSet::from([old.clone()])).unwrap();
+        transaction
+            .record(&BTreeSet::from([old.clone()]), None)
+            .unwrap();
         transaction.back_up(old.clone()).unwrap();
         drop(transaction);
 

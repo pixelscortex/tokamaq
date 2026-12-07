@@ -36,6 +36,7 @@ export interface PluginCatalog {
   revision: string;
   plugins: readonly PluginManifest[];
   skipped?: Readonly<Record<string, string>>;
+  problems?: Readonly<Record<string, { phase: "build" | "load"; message: string; at: number }>>;
   changedPlugins?: readonly string[];
 }
 export interface PluginAssets {
@@ -171,7 +172,9 @@ export function createPluginLoader(registry: PluginModuleHost, assets: PluginAss
         if (JSON.stringify(previous) !== JSON.stringify(nextManifests.get(id))) invalidations.add(id);
       }
       for (const id of nextManifests.keys()) if (!manifests().has(id)) invalidations.add(id);
-      invalidate([...invalidations], { ...parsed, changedPlugins: [...reportedChanges] });
+      const updated = { ...parsed, changedPlugins: [...reportedChanges] };
+      if (invalidations.size === 0 && metadata().revision === parsed.revision) setMetadata(updated);
+      else invalidate([...invalidations], updated);
       invalidations.clear();
       reportedChanges.clear();
     };
