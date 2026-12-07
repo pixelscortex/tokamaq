@@ -31,6 +31,15 @@ test("the desktop folder operation returns null on cancel", async () => {
   expect(await window.tokamaqChooseProjectFolder?.()).toBeNull();
 });
 
+test("installing the desktop folder operation twice keeps the original operation", () => {
+  vi.mocked(isTauri).mockReturnValue(true);
+  installProjectFolderChooser();
+  const original = window.tokamaqChooseProjectFolder;
+
+  expect(installProjectFolderChooser).not.toThrow();
+  expect(window.tokamaqChooseProjectFolder).toBe(original);
+});
+
 test("a plugin in the browser sees no folder operation", () => {
   vi.mocked(isTauri).mockReturnValue(false);
 

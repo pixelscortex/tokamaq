@@ -37,6 +37,12 @@ the plugins page in the browser build (no "Reveal in Finder"), the remove
 dialog, install results, loading or with
 a failed read.
 
+### Native project folder picker
+
+When a plugin asks the desktop shell to choose a project folder, the main window
+opens the system folder dialog titled “Choose a project folder”. Paper shows the
+shell; the operating system draws this dialog.
+
 ### Devices
 
 `devices.tsx` follows two live lists, each a server-sent-events stream read with

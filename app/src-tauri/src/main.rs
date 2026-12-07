@@ -8,7 +8,7 @@ mod sign_in_return;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default();
     // Windows draws a menu bar inside the window. The shell is the title bar
     // there, so the app has no menu; closing the window still asks first.
     #[cfg(not(windows))]
