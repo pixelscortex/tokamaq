@@ -44,6 +44,13 @@ export { onQuit, quitBlockers, type QuitBlocker, type QuitCheck } from "./quit";
 export { state, derived, type StateOptions, type WindowDerived, type WindowState } from "./window-state";
 export { view, viewRoute, type ViewOptions } from "./view";
 
+declare global {
+  interface Window {
+    /** Opens the desktop folder picker. Returns an absolute local path, or null on cancel. */
+    readonly tokamaqChooseProjectFolder?: () => Promise<string | null>;
+  }
+}
+
 export interface ExtensionContribution {
   plugin: string;
   id: string;
