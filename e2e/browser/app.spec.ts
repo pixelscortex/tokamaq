@@ -219,10 +219,7 @@ test("server refuses a disallowed browser origin", async ({ page, request }) => 
   await expect(page.getByRole("status", { name: "Connecting", exact: true })).toBeVisible();
 });
 
-test("the window reconnects, keeps a device draft and reads current query data", async ({
-  page,
-  context,
-}) => {
+test("the window reconnects, keeps a device draft and resumes a live query", async ({ page, context }) => {
   let socket!: WebSocketRoute;
   let offline = false;
   await page.routeWebSocket("ws://127.0.0.1:43123/ws", (route) => {
@@ -236,6 +233,9 @@ test("the window reconnects, keeps a device draft and reads current query data",
 
   await page.goto(windowStateRoute);
   await connected(page);
+  const count = page.getByRole("status", { name: "Fixture thread count" });
+  await expect(count).toHaveText(/Fixture live threads: \d+/);
+  const initial = Number((await count.innerText()).split(": ")[1]);
   const draft = crypto.randomUUID();
   await saveDraft(page, draft);
   await expect(page.getByText(`Personal draft: ${draft}`)).toBeVisible();
@@ -247,20 +247,24 @@ test("the window reconnects, keeps a device draft and reads current query data",
   const other = await context.newPage();
   try {
     await other.goto(fixtureHome);
-    const count = other.getByRole("status", { name: "Fixture thread count" });
-    await expect(count).toHaveText(/Fixture live threads: \d+/);
-    const initial = Number((await count.innerText()).split(": ")[1]);
-    await other.getByRole("textbox", { name: "New thread title" }).fill(`Reconnect ${draft}`);
-    await other.getByRole("button", { name: "New fixture thread", exact: true }).click();
-    await expect(count).toHaveText(`Fixture live threads: ${initial + 1}`);
+    const otherCount = other.getByRole("status", { name: "Fixture thread count" });
+    await expect(otherCount).toHaveText(`Fixture live threads: ${initial}`);
+    const addThread = async (label: string, expectedCount: number) => {
+      await other.getByRole("textbox", { name: "New thread title" }).fill(`${label} ${draft}`);
+      await other.getByRole("button", { name: "New fixture thread", exact: true }).click();
+      await expect(otherCount).toHaveText(`Fixture live threads: ${expectedCount}`);
+    };
 
+    await addThread("While offline", initial + 1);
     offline = false;
     await expect(page.getByText("Window draft: empty")).toBeVisible();
     await expect(page.getByText(`Device draft: ${draft}`)).toBeVisible();
-    await rail(page).getByRole("link", { name: "FixtureView", exact: true }).click();
-    await expect(page.getByRole("status", { name: "Fixture thread count" })).toHaveText(
-      `Fixture live threads: ${initial + 1}`,
-    );
+    await expect(page.getByText(`Personal draft: ${draft}`)).toBeVisible();
+    await expect(count).toHaveText(`Fixture live threads: ${initial + 1}`);
+
+    await addThread("After reconnect", initial + 2);
+    await expect(count).toHaveText(`Fixture live threads: ${initial + 2}`);
+    await expect(page).toHaveURL(new RegExp(`${windowStateRoute}$`));
   } finally {
     await other.close();
   }

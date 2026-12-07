@@ -3,6 +3,7 @@ import {
   offerWindowState,
   windowStateModule,
   windowStateStorage,
+  type WindowStateRecovery,
   type WindowStateTransport,
 } from "@tokamaq/sdk/window-state-host";
 import { createSignal } from "solid-js";
@@ -37,6 +38,7 @@ export class WebPluginHost implements PluginModuleHost {
     private manifests: () => readonly PluginManifest[],
     private stateTransport?: WindowStateTransport,
     private workspaceKey = endpoint.http,
+    private stateRecovery?: WindowStateRecovery,
   ) {}
   hasUnsavedWindowState(): boolean {
     return [...this.stateScopes[0]().values()].some((scope) => scope.hasUnsavedChanges());
@@ -175,7 +177,10 @@ export class WebPluginHost implements PluginModuleHost {
     const [scopes, setScopes] = this.stateScopes;
     let scope = scopes().get(plugin);
     if (!scope) {
-      scope = createWindowState(windowStateStorage(plugin, this.workspaceKey, this.stateTransport));
+      scope = createWindowState(
+        windowStateStorage(plugin, this.workspaceKey, this.stateTransport),
+        this.stateRecovery?.edits(plugin),
+      );
       setScopes(new Map(scopes()).set(plugin, scope));
     }
     const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>

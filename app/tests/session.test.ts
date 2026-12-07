@@ -33,6 +33,12 @@ const endpointAt = (port: number, token: string | null = null) => ({
   token,
 });
 
+function pendingValue<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
 async function tick(ms = 0) {
   await vi.advanceTimersByTimeAsync(ms);
   flush();
@@ -107,6 +113,90 @@ test("handshake rejection stops retrying when the server rejects the token", asy
     await tick(60_000);
     expect(session.connection()).toMatchObject({ state: "failed", needs: "token" });
     expect(getEndpoint).toHaveBeenCalledTimes(2);
+  });
+});
+
+test("an account 401 stops without waiting for a second probe", async () => {
+  const getEndpoint = vi.fn(() => endpointAt(1233, "key"));
+  const request = vi.fn(async () => new Response(null, { status: 401 }));
+  const explain = vi.fn(() => new Promise<undefined>((resolve) => setTimeout(resolve, 5_000)));
+  vi.stubGlobal("fetch", request);
+  await withSession({ displayName: () => "Alice", getEndpoint, explain }, async (session) => {
+    FakeSocket.last.dispatchEvent(new Event("open"));
+    await tick(60_000);
+    expect(session.connection()).toMatchObject({ state: "failed", needs: "token" });
+    expect(explain).not.toHaveBeenCalled();
+    expect(getEndpoint).toHaveBeenCalledOnce();
+  });
+});
+
+test("a rejection from a probe already in flight wins over the recovery deadline", async () => {
+  const getEndpoint = vi.fn(() => endpointAt(1233, "key"));
+  const check = pendingValue<{ reason: string; needs: "token" }>();
+  const explain = vi.fn(() => check.promise);
+  await withSession({ getEndpoint, explain }, async (session) => {
+    FakeSocket.last.close(1006);
+    await tick(60_000);
+    expect(explain).toHaveBeenCalledOnce();
+    expect(session.connection().state).toBe("connecting");
+    check.resolve({ reason: "Key rejected.", needs: "token" });
+    await tick();
+    expect(session.connection()).toMatchObject({ state: "failed", needs: "token" });
+    expect(getEndpoint).toHaveBeenCalledOnce();
+  });
+});
+
+test.each(["dispose", "switch"] as const)("%s ignores a late endpoint", async (action) => {
+  const [server, setServer] = createSignal("first");
+  const pending = pendingValue<ReturnType<typeof endpointAt>>();
+  const getEndpoint = vi.fn(() => (server() === "first" ? pending.promise : endpointAt(1234)));
+  await withSession({ getEndpoint, server }, async (session, dispose) => {
+    const old = FakeSocket.last;
+    if (action === "dispose") dispose();
+    else {
+      setServer("second");
+      await tick();
+    }
+    const current = FakeSocket.last;
+    pending.resolve(endpointAt(1233));
+    await tick();
+    expect(FakeSocket.last).toBe(current);
+    if (action === "dispose") {
+      expect(current).toBe(old);
+      expect(getEndpoint).toHaveBeenCalledOnce();
+    } else {
+      expect(current.url.port).toBe("1234");
+      current.dispatchEvent(new Event("open"));
+      await tick();
+      shell.loaded();
+      await tick();
+      expect(session.connection().state).toBe("connected");
+    }
+  });
+});
+
+test.each(["dispose", "switch"] as const)("%s ignores a late auth probe", async (action) => {
+  const [server, setServer] = createSignal("first");
+  const getEndpoint = vi.fn(() => endpointAt(server() === "first" ? 1233 : 1234));
+  const pending = pendingValue<{ reason: string; needs: "token" }>();
+  const explain = vi.fn(() => pending.promise);
+  await withSession({ getEndpoint, server, explain }, async (session, dispose) => {
+    FakeSocket.last.close(1006);
+    await tick();
+    expect(explain).toHaveBeenCalledOnce();
+    if (action === "dispose") dispose();
+    else {
+      setServer("second");
+      await tick();
+      FakeSocket.last.dispatchEvent(new Event("open"));
+      await tick();
+      shell.loaded();
+      await tick();
+    }
+    pending.resolve({ reason: "Key rejected.", needs: "token" });
+    await tick(60_000);
+    expect(session.connection().state).toBe(action === "dispose" ? "connecting" : "connected");
+    expect(getEndpoint).toHaveBeenCalledTimes(action === "dispose" ? 1 : 2);
   });
 });
 

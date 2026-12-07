@@ -126,12 +126,18 @@ own: a repository is typed by the owner or comes from a plugin's recorded
 
 ### Connection recovery
 
-After a lost connection, the shell reuses the Connecting state while it looks up
-the selected server's current endpoint and retries for up to a minute. It restores
-the open plugin page when the server returns. If the attempts run out, the
-Unreachable band offers Retry and includes the last WebSocket close code and
-`wasClean` value on its reason line. A server that asks the member to sign in
-goes directly to the sign-in state.
+After a lost connection, the shell shows Connecting while it looks up the
+selected server's endpoint and retries for up to a minute. Remote and hosted
+servers that reject the device's key go to Sign in. An access check already in
+progress can finish after the retry window ends. In the desktop app, This Mac
+uses the Runner's current endpoint and keeps reconnecting even if an old one
+fails. If attempts run out, the Unreachable band offers Retry. The reason line
+includes the last WebSocket close code and `wasClean` value only if a socket closed.
+
+The open plugin page remounts on recovery. Scroll, focus, and in-memory state
+are reset; only device-kept and saved server state survive the remount. Pending
+member state saves are replayed when the connection to the same server and
+member returns.
 
 ### Plugin change notices
 

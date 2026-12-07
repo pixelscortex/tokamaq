@@ -96,26 +96,32 @@ const windowDraft = state("");
 const deviceDraft = state("", { keep: "device" });
 const personalDraft = state("", { keep: "me" });
 
-export const WindowStateView = view({ route: "/window-state" }, () => (
-  <section aria-label="Window state fixture">
-    <h2>{revision}</h2>
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        const draft = new FormData(event.currentTarget).get("draft");
-        if (typeof draft !== "string") return;
-        windowDraft.set(draft);
-        deviceDraft.set(draft);
-        personalDraft.set(draft);
-      }}
-    >
-      <label>
-        Draft <input name="draft" />
-      </label>
-      <button>Save drafts</button>
-    </form>
-    <p>Window draft: {windowDraft() || "empty"}</p>
-    <p>Device draft: {deviceDraft() || "empty"}</p>
-    <p>Personal draft: {personalDraft() || "empty"}</p>
-  </section>
-));
+export const WindowStateView = view({ route: "/window-state" }, () => {
+  const threads = useQuery(useClient(), api.threads.list, () => ({}));
+  return (
+    <section aria-label="Window state fixture">
+      <h2>{revision}</h2>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const draft = new FormData(event.currentTarget).get("draft");
+          if (typeof draft !== "string") return;
+          windowDraft.set(draft);
+          deviceDraft.set(draft);
+          personalDraft.set(draft);
+        }}
+      >
+        <label>
+          Draft <input name="draft" />
+        </label>
+        <button>Save drafts</button>
+      </form>
+      <p role="status" aria-label="Fixture thread count">
+        {threads.loading() ? "Loading fixture query…" : `Fixture live threads: ${threads.data()?.length}`}
+      </p>
+      <p>Window draft: {windowDraft() || "empty"}</p>
+      <p>Device draft: {deviceDraft() || "empty"}</p>
+      <p>Personal draft: {personalDraft() || "empty"}</p>
+    </section>
+  );
+});
