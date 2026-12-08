@@ -119,6 +119,11 @@ impl Coordinator {
         let client = self.sessions.get_mut(&session).ok_or("Session closed")?;
         let proof = uuid::Uuid::new_v4().to_string();
         note.window_plugin = reply["artifact"]["id"].as_str().map(str::to_owned);
+        note.window_artifact = note
+            .window_plugin
+            .as_ref()
+            .and_then(|owner| self.plugins.as_ref()?.catalog.plugins.get(owner))
+            .map(Arc::downgrade);
         client.window_notes.insert(proof.clone(), (id, note));
         reply["requestId"] = serde_json::json!(id);
         reply["note"]["proof"] = serde_json::json!(proof);
@@ -293,12 +298,19 @@ impl Coordinator {
                         current.same_action_source(generation, owner)
                     } =>
             {
-                let target = current.target(
-                    owner,
-                    &call.name,
-                    call.kind == FunctionKind::Mutation,
-                    call.contract.as_deref(),
-                )?;
+                let target = if call.public {
+                    generation.require_permission(owner, "functions:call")?;
+                    let target = current.public_target(owner, &call.name, &call.note)?;
+                    target.check_transaction_kind(call.kind == FunctionKind::Mutation)?;
+                    target
+                } else {
+                    current.target(
+                        owner,
+                        &call.name,
+                        call.kind == FunctionKind::Mutation,
+                        call.contract.as_deref(),
+                    )?
+                };
 
                 if !attached
                     && !Arc::ptr_eq(current, generation)

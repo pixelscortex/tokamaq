@@ -30,6 +30,7 @@ impl Coordinator {
                     commands: self.commands.clone(),
                     runner: self.runner.clone(),
                     process: self.action_process().ok().cloned(),
+                    grant: None,
                 },
             ))
         });

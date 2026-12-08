@@ -350,66 +350,113 @@ fn operations(
         if let Some(hooks) = hooks::TransactionHooks::for_target(&plugins, qualified, &note, &tx) {
             ops = ops.with_transforms(hooks);
         }
-        ops.register_module_call("plugin.call", move |payload| {
-            let resolved = (|| -> Result<_, engine::CallError> {
-                if tx.failure.lock().expect("failure lock").is_some() {
-                    return Err("An earlier plugin operation failed".into());
-                }
-
-                let name = text(&payload, "name").map_err(|e| e.to_string())?;
-
-                let args = field(&payload, "args").map_err(|e| e.to_string())?.clone();
-
-                let target = plugins.target(
-                    &owner,
-                    name,
-                    writable,
-                    payload.get("contract").and_then(Json::as_str),
-                )?;
-                target.kind.check_requested(&payload)?;
-                note.check_anonymous_scope(&target, &owner)?;
-
-                let child_note = note.enter(name, Some(&target.args), &args)?;
-
-                let child_scope = CallScope::default();
-                let ops = operations(
-                    tx.clone(),
-                    target.space,
-                    target.mutation,
-                    Some((plugins.clone(), target.owner)),
-                    CallContext {
-                        determinism: None,
-                        note: child_note,
-                        scope: child_scope.clone(),
-                        qualified: Some(name.to_owned()),
-                    },
-                );
-                let failed = tx.clone();
-                let call = ModuleCall::new(
-                    target.bundle,
-                    "invoke",
-                    json!({"name":target.local_name,"args":args}),
-                    ops,
-                    move |error| failed.poison(error),
-                );
-                let call = if target.mutation {
-                    call
-                } else {
-                    call.catch_structured()
-                };
-                Ok(scope
-                    .clone()
-                    .nest(child_scope, tx.clone(), target.mutation, call))
-            })();
-
-            if let Err(error) = &resolved {
-                tx.poison(error.clone());
-            }
-            resolved
+        crate::actions::caller_grants::register(&mut ops, &tx.machines, &plugins, &owner, &note)
+            .expect("unique operation");
+        let list_plugins = plugins.clone();
+        let list_owner = owner.clone();
+        ops.register_sync("functions.list", move |_| {
+            list_plugins.public_functions(&list_owner)
         })
         .expect("unique operation");
+        for (operation, public) in [("plugin.call", false), ("functions.call", true)] {
+            let nested = TransactionCalls {
+                tx: tx.clone(),
+                plugins: plugins.clone(),
+                owner: owner.clone(),
+                note: note.clone(),
+                scope: scope.clone(),
+                writable,
+            };
+            ops.register_module_call(operation, move |payload| nested.call(payload, public))
+                .expect("unique operation");
+        }
     }
     Arc::new(ops)
+}
+
+struct TransactionCalls {
+    tx: TransactionContext,
+    plugins: Arc<crate::plugins::Loaded>,
+    owner: String,
+    note: crate::identity::CallNote,
+    scope: CallScope,
+    writable: bool,
+}
+
+impl TransactionCalls {
+    fn call(&self, payload: Json, public: bool) -> Result<ModuleCall, engine::CallError> {
+        let resolved = self.resolve(payload, public);
+        if let Err(error) = &resolved {
+            self.tx.poison(error.clone());
+        }
+        resolved
+    }
+
+    fn resolve(&self, payload: Json, public: bool) -> Result<ModuleCall, engine::CallError> {
+        let Self {
+            tx,
+            plugins,
+            owner,
+            note,
+            scope,
+            writable,
+        } = self;
+        if tx.failure.lock().expect("failure lock").is_some() {
+            return Err("An earlier plugin operation failed".into());
+        }
+
+        let name = text(&payload, "name").map_err(|e| e.to_string())?;
+
+        let args = field(&payload, "args").map_err(|e| e.to_string())?.clone();
+
+        let target = if public {
+            let target = plugins.public_target(owner, name, note)?;
+            target.check_transaction_kind(*writable)?;
+            target
+        } else {
+            let target = plugins.target(
+                owner,
+                name,
+                *writable,
+                payload.get("contract").and_then(Json::as_str),
+            )?;
+            target.kind.check_requested(&payload)?;
+            note.check_anonymous_scope(&target, owner)?;
+            target
+        };
+
+        let child_note = note.enter(name, Some(&target.args), &args)?;
+
+        let child_scope = CallScope::default();
+        let ops = operations(
+            tx.clone(),
+            target.space,
+            target.mutation,
+            Some((plugins.clone(), target.owner)),
+            CallContext {
+                determinism: None,
+                note: child_note,
+                scope: child_scope.clone(),
+                qualified: Some(name.to_owned()),
+            },
+        );
+        let failed = tx.clone();
+        let call = ModuleCall::new(
+            target.bundle,
+            "invoke",
+            json!({"name":target.local_name,"args":args}),
+            ops,
+            move |error| failed.poison(error),
+        );
+        let call = if target.mutation {
+            call
+        } else {
+            call.catch_structured()
+        };
+        Ok(scope
+            .clone()
+            .nest(child_scope, tx.clone(), target.mutation, call))
+    }
 }
 
 mod database_operations;

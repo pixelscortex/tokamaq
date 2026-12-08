@@ -1,5 +1,6 @@
 import { bindActionCall, type ActionContext } from "./functions";
 import { callHost, type HostBridge } from "./host";
+import { bindPublicFunctions } from "./public-functions";
 import { createStorage } from "./storage";
 
 const httpActionBrand = Symbol("tokamaq.httpAction");
@@ -10,7 +11,7 @@ type WebType<K extends string> = typeof globalThis extends Record<K, { prototype
 
 type HttpActionCapabilities = Pick<
   ActionContext,
-  "runQuery" | "runMutation" | "runAction" | "env" | "storage"
+  "runQuery" | "runMutation" | "runAction" | "env" | "storage" | "functions"
 >;
 
 export interface HttpActionContext extends HttpActionCapabilities {
@@ -44,6 +45,7 @@ export function bindHttpAction({ handler }: HttpActionDefinition) {
     bridge: HostBridge,
   ) => {
     const capabilities = {
+      functions: bindPublicFunctions(bridge),
       storage: createStorage(bridge, "action"),
       runQuery: bindActionCall(bridge, "query"),
       runMutation: bindActionCall(bridge, "mutation"),

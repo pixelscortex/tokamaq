@@ -419,6 +419,29 @@ An action result is one wire response under the same inclusive 1 MiB limit: an
 oversized result fails only that call. No Node/Bun runtime, plugin grant prompt,
 marketplace, signing, Wasm or untrusted sandbox ships here.
 
+### Public function permissions and HTTP caller grants
+
+The window catalog carries optional function descriptions of up to 1,024 UTF-8
+bytes. A plugin with the `functions:list` manifest permission can read the
+public function catalog using `ctx.functions.list()`. An independent
+`functions:call` permission allows `ctx.functions.call(name, args)` to call
+the same plugin functions a member's window can reach. The host checks both
+the permission and the target's current visibility. It preserves member,
+device, and thread, uses the declared placement, and keeps normal transaction
+and depth rules. Neither permission opens internal, plugin-only, or
+maintenance functions.
+
+By default, HTTP actions make anonymous nested calls. A signed-in function
+can mint a caller grant with `ctx.callerGrant.mint(ttlMs)` and revoke it with
+`ctx.callerGrant.revoke(grant)`. A request to that plugin can present the
+grant in the `Tokamaq-Caller-Grant` header. The host strips the header and
+uses the grant's member, device, and thread for nested calls. It keeps only a
+SHA-256 digest of the random secret in memory and compares digests in constant
+time. Invalid grants get HTTP 401 without revealing why. Grants expire within
+six hours and are invalidated when the device or member credentials are
+revoked, the plugin is reloaded or removed, or the server restarts. A grant
+does not transfer between plugins. See the [SDK examples](../sdk/README.md#caller-grants-for-http-actions).
+
 ### File storage
 
 Use a top-level `v.file({ accept?, maxSize? })` field for a file ID, for example

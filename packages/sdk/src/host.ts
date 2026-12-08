@@ -42,6 +42,10 @@ export interface QueryRequest {
  * Writes cannot supply system fields. No undefined/delete-field sentinel.
  */
 export interface HostOperations {
+  "functions.list": { args: {}; result: import("./public-functions").PublicFunction[] };
+  "functions.call": { args: { name: string; args: JsonValue }; result: JsonValue };
+  "callerGrant.mint": { args: { ttlMs: number }; result: import("./public-functions").CallerGrant };
+  "callerGrant.revoke": { args: { grant: string }; result: boolean };
   "user.current": { args: {}; result: import("./functions").User };
   "auth.current": {
     args: { call?: true };

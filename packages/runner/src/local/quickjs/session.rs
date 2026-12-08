@@ -1236,6 +1236,10 @@ impl<'a> CallRoute<'a> {
             fields.get("name").and_then(Value::as_str),
             Some(
                 "plugin.call"
+                    | "functions.list"
+                    | "functions.call"
+                    | "callerGrant.mint"
+                    | "callerGrant.revoke"
                     | "machines.list"
                     | "storage.get"
                     | "storage.byPath"

@@ -617,12 +617,69 @@ impl Loaded {
             })
     }
 
+    pub(crate) fn require_permission(&self, owner: &str, permission: &str) -> Result<(), String> {
+        if self
+            .catalog
+            .plugins
+            .get(owner)
+            .is_some_and(|plugin| plugin.permissions.contains(permission))
+        {
+            Ok(())
+        } else {
+            Err(format!("Plugin permission required: {permission}"))
+        }
+    }
+
+    pub(crate) fn public_functions(&self, owner: &str) -> Result<Value, String> {
+        self.require_permission(owner, "functions:list")?;
+        let functions = self.descriptor["functions"]
+            .as_array()
+            .expect("public catalog");
+        Ok(Value::Array(functions.iter().map(|entry| {
+            let name = entry["name"].as_str().expect("public function name");
+            let target = &self.targets[name];
+            let mut item = json!({
+                "name": name, "kind": target.kind, "args": *target.args, "visibility": "public",
+            });
+            if let Some(description) = entry.get("description") {
+                item["description"] = description.clone();
+            }
+            if target.kind == FunctionKind::Action {
+                item["on"] = json!(target.on);
+            }
+            item
+        }).collect()))
+    }
+
+    pub(crate) fn public_target(
+        &self,
+        owner: &str,
+        name: &str,
+        note: &crate::identity::CallNote,
+    ) -> Result<Target, String> {
+        self.require_permission(owner, "functions:call")?;
+        if !note
+            .auth
+            .as_ref()
+            .is_some_and(crate::identity::AuthContext::is_person)
+        {
+            return Err("Calling a public function requires a signed-in caller".into());
+        }
+        self.targets
+            .get(name)
+            .filter(|target| self.window_callable(target))
+            .cloned()
+            .ok_or_else(|| "Unknown public function".into())
+    }
+
+    fn window_callable(&self, target: &Target) -> bool {
+        target.visibility == Visibility::Public && !self.scheduler_only(target)
+    }
+
     pub fn client_kinds(&self) -> BTreeMap<String, crate::service::FunctionKind> {
         self.targets
             .iter()
-            .filter(|(_, target)| {
-                target.visibility == Visibility::Public && !self.scheduler_only(target)
-            })
+            .filter(|(_, target)| self.window_callable(target))
             .map(|(name, target)| (name.clone(), target.kind))
             .collect()
     }
@@ -644,12 +701,7 @@ impl Loaded {
         contract: Option<&str>,
     ) -> Result<Target, String> {
         let target = self.action_target(caller, name, contract)?;
-        if target.kind == crate::service::FunctionKind::Action {
-            return Err("Queries and mutations cannot call actions".into());
-        }
-        if target.mutation && !writable {
-            return Err("Queries cannot call mutations".into());
-        }
+        target.check_transaction_kind(writable)?;
         Ok(target)
     }
 
@@ -722,6 +774,7 @@ fn client_descriptors(
             }
             let mut function = function.clone();
             function["name"] = format!("{id}/{name}").into();
+            function["visibility"] = json!("public");
             Some(function)
         })
         .collect()

@@ -34,6 +34,7 @@ pub(crate) struct CallNote {
     hook_scope: Option<u64>,
     in_trigger: bool,
     pub(crate) window_plugin: Option<String>,
+    pub(crate) window_artifact: Option<std::sync::Weak<crate::plugins::Artifact>>,
 }
 
 impl From<Option<AuthContext>> for CallNote {
@@ -129,6 +130,14 @@ impl CallNote {
         let mut note = self.clone();
         note.depth = depth;
         Ok(note.with_args(validator, args))
+    }
+
+    pub(crate) fn grant_identity(&self) -> Self {
+        Self {
+            auth: self.auth.clone(),
+            thread_id: self.thread_id.clone(),
+            ..Self::default()
+        }
     }
 
     pub(crate) fn for_http(mut self, owner: std::sync::Arc<str>) -> Self {

@@ -82,6 +82,16 @@ pub(crate) struct Hook {
 }
 
 impl Target {
+    pub(crate) fn check_transaction_kind(&self, writable: bool) -> Result<(), String> {
+        if self.kind == crate::service::FunctionKind::Action {
+            return Err("Queries and mutations cannot call actions".into());
+        }
+        if self.mutation && !writable {
+            return Err("Queries cannot call mutations".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_anonymous_scope(&self, provider: &str) -> Result<(), String> {
         if self.owner == provider && self.visibility == Visibility::Internal {
             Ok(())
