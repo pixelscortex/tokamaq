@@ -304,7 +304,8 @@ impl Coordinator {
             let owner = note
                 .window_plugin
                 .as_deref()
-                .ok_or("An active caller action is required")?;
+                .filter(|owner| args["plugin"].as_str() == Some(*owner))
+                .ok_or("A matching caller action is required")?;
             let artifact = note
                 .window_artifact
                 .as_ref()

@@ -403,7 +403,7 @@ export class LocalFunctions implements LocalTransport {
       const result = await this.server.continueLocalCall(
         kind,
         "tokamaq:callerOperation",
-        { operation, payload },
+        { plugin: callerId, operation, payload },
         continuation,
         undefined,
         window,
