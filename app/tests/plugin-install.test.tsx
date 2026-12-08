@@ -2,6 +2,7 @@ import { render } from "@solidjs/web";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import type { Endpoint } from "../src/host/endpoint";
 import { normalizeRepo } from "../src/host/plugin-releases";
 import type { PluginShell } from "../src/plugins/views";
@@ -85,10 +86,12 @@ function stubServer(routes: Record<string, Handler>) {
 
 const shell = { loader: { metadata: () => ({}) } } as unknown as PluginShell;
 
-function show(options: { thisMachine?: () => Promise<Endpoint> } = {}) {
+function show(options: { thisMachine?: () => Promise<Endpoint>; plugins?: PluginShell } = {}) {
   const root = document.body.appendChild(document.createElement("div"));
   const dispose = render(
-    () => <PluginsList endpoint={server} plugins={shell} thisMachine={options.thisMachine} />,
+    () => (
+      <PluginsList endpoint={server} plugins={options.plugins ?? shell} thisMachine={options.thisMachine} />
+    ),
     root,
   );
   return dispose;
@@ -264,11 +267,109 @@ test("remove asks first, says the data stays, and shows the server's refusal", a
   }
 });
 
-test("a member sees the list read-only: no remove, install or update actions", async () => {
+const problemCatalog = {
+  ...catalog([{ id: "notes", name: "Notes", version: "1.0.0", source }]),
+  problems: {
+    notes: { phase: "load", at: 1_767_000_000_000, message: "Schema change refused\nLast revision kept" },
+    draft: { phase: "build", at: 1_767_000_000_001, message: "Missing entry point", truncated: true },
+  },
+};
+
+test("the owner sees problem output and its date without losing the Loaded status", async () => {
+  let problems: Record<string, unknown> = problemCatalog.problems;
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () => json({ ...problemCatalog, problems }),
+  });
+  const [metadata, setMetadata] = createSignal({ revision: "r1" }, { ownedWrite: true });
+  const dispose = show({ plugins: { loader: { metadata } } as unknown as PluginShell });
+  try {
+    const row = within(await screen.findByRole("listitem", { name: "Notes" }));
+    const failure = await row.findByText(/Last load failed/);
+    expect(row.getByText("Loaded")).toBeTruthy();
+    expect(failure.querySelector("time")?.dateTime).toBe(
+      new Date(problemCatalog.problems.notes.at).toISOString(),
+    );
+    const output = row.getByRole("region", { name: /Last load failed/ });
+    expect(output.textContent).toBe(problemCatalog.problems.notes.message);
+    expect(output.tabIndex).toBe(0);
+    const draft = within(screen.getByRole("listitem", { name: "draft" }));
+    expect(draft.getByText(/Last build failed/)).toBeTruthy();
+    const truncatedOutput = draft.getByRole("region", { name: /Last build failed/ });
+    expect(truncatedOutput.textContent).toBe("Missing entry point");
+    const truncationNote = "Output was cut. The full text is in the terminal where the command ran.";
+    expect(draft.getByText(truncationNote)).toBe(truncatedOutput.nextElementSibling);
+    expect(row.queryByText(truncationNote)).toBeNull();
+    expect(draft.queryByText("Loaded")).toBeNull();
+
+    problems = {};
+    setMetadata({ revision: "r1" });
+    await waitFor(() => expect(screen.queryByText(/Last load failed/)).toBeNull());
+    expect(within(screen.getByRole("listitem", { name: "Notes" })).getByText("Loaded")).toBeTruthy();
+    expect(screen.queryByRole("listitem", { name: "draft" })).toBeNull();
+  } finally {
+    dispose();
+  }
+});
+
+test("problem output is selectable plain text with terminal escapes removed and controls made visible", async () => {
+  const message =
+    "\u001b[31mCompiler error\u001b[0m\r\n" +
+    "\u001b]8;;https://example.test\u001b\\file\u202e.ts\u001b]8;;\u0007\r" +
+    "\u009b1m\t<a href='https://example.test'>details</a>\u0085";
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () =>
+      json({
+        ...problemCatalog,
+        problems: { notes: { ...problemCatalog.problems.notes, message } },
+      }),
+  });
+  const dispose = show();
+  try {
+    const output = await screen.findByRole("region", { name: /Last load failed/ });
+    expect(output.textContent).toBe(
+      "Compiler error\nfile\\u202E.ts\n\t<a href='https://example.test'>details</a>\\u0085",
+    );
+    expect(output.childElementCount).toBe(0);
+  } finally {
+    dispose();
+  }
+});
+
+test("a catalog update for another plugin keeps the focused problem block mounted", async () => {
+  let version = "1.0.0";
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () =>
+      json({
+        ...problemCatalog,
+        plugins: [...problemCatalog.plugins, ...catalog([{ id: "board", name: "Board", version }]).plugins],
+      }),
+  });
+  const [metadata, setMetadata] = createSignal({ revision: "r1" }, { ownedWrite: true });
+  const dispose = show({ plugins: { loader: { metadata } } as unknown as PluginShell });
+  try {
+    const output = await screen.findByRole("region", { name: /Last load failed/ });
+    output.focus();
+    expect(document.activeElement).toBe(output);
+
+    version = "2.0.0";
+    setMetadata({ revision: "r2" });
+    await waitFor(() => {
+      expect(within(screen.getByRole("listitem", { name: "Board" })).getByText(/2\.0\.0/)).toBeTruthy();
+    });
+    expect(screen.getByRole("region", { name: /Last load failed/ })).toBe(output);
+    expect(document.activeElement).toBe(output);
+  } finally {
+    dispose();
+  }
+});
+
+test("a member sees the list read-only and cannot see build or load problems", async () => {
   stubServer({
     "GET https://server.test/account": () => json({ role: "member" }),
-    "GET https://server.test/plugins": () =>
-      json(catalog([{ id: "notes", name: "Notes", version: "1.0.0", source }])),
+    "GET https://server.test/plugins": () => json(problemCatalog),
   });
   const dispose = show();
   try {
@@ -278,6 +379,9 @@ test("a member sees the list read-only: no remove, install or update actions", a
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByText("Install from GitHub")).toBeNull();
     expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    expect(screen.queryByText(/Last (build|load) failed/)).toBeNull();
+    expect(screen.queryByText(/Schema change refused/)).toBeNull();
+    expect(screen.queryByRole("listitem", { name: "draft" })).toBeNull();
   } finally {
     dispose();
   }

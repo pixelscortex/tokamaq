@@ -1,13 +1,15 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { Toast } from "@tokamaq/ui";
-import { createEffect, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import type { PluginCatalog, PluginManifest } from "../../../packages/runtime/js/plugins";
 import { bearerHeaders } from "../host/auth";
 import { endpoint as localEndpoint, type Endpoint } from "../host/endpoint";
-import { adaptCatalog } from "../plugins/adapter";
+import { viewerRole } from "../host/plugin-releases";
+import { adaptCatalog, type PluginProblem } from "../plugins/adapter";
 import { useShell } from "./context";
 import { shellPages } from "./pages";
 import { isOwnPluginChange } from "./plugin-edits";
+import { formatProblemText } from "./plugin-problem-text";
 
 type PluginChange = { id: string; next?: PluginManifest; name: string };
 type Changes = Record<"added" | "updated" | "removed", PluginChange[]>;
@@ -128,7 +130,41 @@ type NoticeOptions = {
   openPlugins(): void;
   ownRunner?: boolean;
   remoteRunner?: typeof readRunner;
+  syncProblems?: (catalog: PluginCatalog | undefined) => void;
 };
+
+export function trackPluginProblems(toast: typeof Toast.toast, openPlugins: () => void) {
+  const previous = new Map<string, PluginProblem>();
+  const noticeId = (id: string) => `plugin-problem:${id}`;
+  const sync = (catalog: PluginCatalog | undefined) => {
+    const problems = new Map(Object.entries(catalog?.problems ?? {}));
+    for (const id of previous.keys()) {
+      if (problems.has(id)) continue;
+      toast.dismiss(noticeId(id));
+      previous.delete(id);
+    }
+    if (!catalog || !problems.size) return;
+    const plugins = byId(catalog);
+    for (const [id, problem] of problems) {
+      const before = previous.get(id);
+      if (before?.at === problem.at && before.phase === problem.phase && before.message === problem.message)
+        continue;
+      previous.set(id, problem);
+      const name = plugins.get(id)?.plugin.name || id;
+      const line = formatProblemText(problem.message).trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
+      toast({
+        id: noticeId(id),
+        title: `${name} did not ${problem.phase}`,
+        description: line.length > 120 ? `${line.slice(0, 119)}…` : line,
+        type: "warning",
+        duration: Infinity,
+        action: { label: "Open Plugins", onAction: openPlugins, dismiss: false },
+      });
+    }
+  };
+  onCleanup(() => sync(undefined));
+  return sync;
+}
 
 async function readNotices(
   before: PluginCatalog,
@@ -167,6 +203,33 @@ export function observePluginNotices(options: NoticeOptions): void {
     closed.abort();
     for (const id of notices) options.toast.dismiss(id);
   });
+  const syncProblems = options.syncProblems;
+  if (syncProblems) {
+    const [owner, setOwner] = createSignal<boolean>();
+    let checking = false;
+    createEffect(
+      () => ({ catalog: options.catalog(), owner: owner() }),
+      ({ catalog, owner }) => {
+        if (!catalog.revision) return;
+        if (!Object.keys(catalog.problems ?? {}).length || owner) {
+          syncProblems(catalog);
+        } else if (owner === undefined && !checking) {
+          checking = true;
+          void viewerRole(options.endpoint, closed.signal)
+            .catch(() => undefined)
+            .then((role) => {
+              checking = false;
+              if (closed.signal.aborted) return;
+              if (role === "owner") setOwner(true);
+              else {
+                if (role === "admin" || role === "member") setOwner(false);
+                syncProblems(undefined);
+              }
+            });
+        }
+      },
+    );
+  }
   const show = (message: Notice) => {
     const id = options.toast({
       ...message,
@@ -212,23 +275,36 @@ export function observePluginNotices(options: NoticeOptions): void {
 
 export function PluginNotices() {
   const shell = useShell();
+  const openPlugins = () => shell.navigation.openView(shellPages.plugins);
   const connection = () => {
     const current = shell.session.connection();
     return current.state === "connected" ? current : undefined;
   };
   return (
-    <Show keyed when={connection()}>
-      {(current) => {
-        const local = shell.servers.current().kind === "local";
-        observePluginNotices({
-          catalog: current.plugins.loader.metadata,
-          endpoint: current.endpoint,
-          toast: Toast.toast,
-          openPlugins: () => shell.navigation.openView(shellPages.plugins),
-          ownRunner: isTauri() && local,
-          remoteRunner: isTauri() && !local ? readRunner : undefined,
+    <Show keyed when={shell.servers.current().id}>
+      {(server) => {
+        // Keep problems across reconnects, but never carry them into another server.
+        const syncProblems = trackPluginProblems(Toast.toast, openPlugins);
+        createEffect(shell.session.connection, (current) => {
+          if (current.state === "failed" && current.needs === "token") syncProblems(undefined);
         });
-        return undefined;
+        return (
+          <Show keyed when={connection()}>
+            {(current) => {
+              const local = server === "local";
+              observePluginNotices({
+                catalog: current.plugins.loader.metadata,
+                endpoint: current.endpoint,
+                toast: Toast.toast,
+                openPlugins,
+                ownRunner: isTauri() && local,
+                remoteRunner: isTauri() && !local ? readRunner : undefined,
+                syncProblems,
+              });
+              return undefined;
+            }}
+          </Show>
+        );
       }}
     </Show>
   );

@@ -5,12 +5,13 @@ import { Button, Icon, icons } from "@tokamaq/ui";
 import { bearerHeaders } from "../host/auth";
 import { type Endpoint, endpoint as localEndpoint } from "../host/endpoint";
 import { viewerRole } from "../host/plugin-releases";
-import { assetURL } from "../plugins/adapter";
+import { assetURL, type PluginProblem } from "../plugins/adapter";
 import type { PluginShell } from "../plugins/views";
 import { useShell } from "./context";
 import { type InstalledPlugin, type InstalledPlugins, type LoadedPlugin, readInstalled } from "./installed";
 import { createInstaller, InstallSection, SourcesSection } from "./plugin-install";
 import { RemoveDialog } from "./plugin-outcome";
+import { formatProblemText } from "./plugin-problem-text";
 import { ThisMachineSection } from "./this-machine";
 import { shellIcons } from "./icons";
 import { Unreachable } from "./states";
@@ -81,6 +82,7 @@ export function PluginsList(props: {
       const response = await fetch(assetURL(props.endpoint, "/plugins"), {
         headers: bearerHeaders(props.endpoint.token),
         signal: AbortSignal.any([closed.signal, AbortSignal.timeout(10_000)]),
+        cache: "no-store",
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const next = readInstalled(await response.json());
@@ -124,20 +126,30 @@ export function PluginsList(props: {
                 Installed
               </h3>
               <Show
-                when={list().plugins.length > 0}
+                when={list().plugins.length > 0 || (owner() && list().problems.size > 0)}
                 fallback={
                   <p class="py-3 text-row text-ink-2">Plugin builds placed in this folder are loaded.</p>
                 }
               >
                 <ul class="mt-1" aria-label="Installed plugins">
-                  <For each={list().plugins}>
+                  <For each={list().plugins} keyed={(plugin) => plugin.key}>
                     {(plugin) => (
                       <PluginRow
-                        plugin={plugin}
-                        onRemove={owner() && plugin.state === "loaded" ? setRemoving : undefined}
+                        plugin={plugin()}
+                        problem={owner() ? list().problems.get(plugin().key) : undefined}
+                        onRemove={owner() && plugin().state === "loaded" ? setRemoving : undefined}
                       />
                     )}
                   </For>
+                  <Show when={owner()}>
+                    <For
+                      each={[...list().problems.keys()].filter(
+                        (id) => !list().plugins.some((p) => p.key === id),
+                      )}
+                    >
+                      {(id) => <ProblemOnlyRow id={id} problem={list().problems.get(id)!} />}
+                    </For>
+                  </Show>
                 </ul>
               </Show>
             </section>
@@ -200,6 +212,7 @@ function FolderSection(props: {
 
 function PluginRow(props: {
   plugin: InstalledPlugin;
+  problem?: PluginProblem;
   onRemove?: (plugin: LoadedPlugin) => void;
 }): JSX.Element {
   const nameId = createUniqueId();
@@ -237,6 +250,7 @@ function PluginRow(props: {
             </p>
           )}
         </Show>
+        <Show when={props.problem}>{(problem) => <ProblemDetails problem={problem()} />}</Show>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <span class={failed() ? "text-label text-removed" : "text-label text-ink-3"}>
@@ -251,5 +265,48 @@ function PluginRow(props: {
         </Show>
       </div>
     </li>
+  );
+}
+
+function ProblemOnlyRow(props: { id: string; problem: PluginProblem }): JSX.Element {
+  const nameId = createUniqueId();
+  return (
+    <li aria-labelledby={nameId} class="flex items-start gap-3 py-3">
+      <Icon path={shellIcons.plug} class="mt-1 shrink-0 text-ink-3" />
+      <div class="min-w-0 flex-1">
+        <p id={nameId} class="text-row wrap-break-word font-medium text-ink">
+          {props.id}
+        </p>
+        <ProblemDetails problem={props.problem} />
+      </div>
+    </li>
+  );
+}
+
+const problemTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function ProblemDetails(props: { problem: PluginProblem }): JSX.Element {
+  const label = createUniqueId();
+  const date = () => new Date(props.problem.at);
+  return (
+    <>
+      <p id={label} class="mt-2 text-label text-ink-2">
+        {props.problem.phase === "build" ? "Last build failed" : "Last load failed"} ·{" "}
+        <time datetime={date().toISOString()}>{problemTime.format(date())}</time>
+      </p>
+      <pre
+        role="region"
+        aria-labelledby={label}
+        tabindex={0}
+        class="mt-1 max-h-16 overflow-auto rounded-sm bg-hover p-2 text-data whitespace-pre-wrap wrap-anywhere text-ink select-text focus-ring"
+      >
+        {formatProblemText(props.problem.message)}
+      </pre>
+      <Show when={props.problem.truncated}>
+        <p class="mt-1 text-label text-ink-3">
+          Output was cut. The full text is in the terminal where the command ran.
+        </p>
+      </Show>
+    </>
   );
 }

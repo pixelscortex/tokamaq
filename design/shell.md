@@ -8,20 +8,21 @@ Paper page: `App 1:1 · Shell`.
 
 ## Screens
 
-| Screen                                                              | Source                                                               | Paper artboard                  |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
-| The frame with every region filled (sidebar, header, panel)         | `app/src/shell/frame.tsx`, `top-strip.tsx`, `rail.tsx`               | `Shell · frame`                 |
-| Welcome: "This Mac is ready", open Chat, join a friend's server     | `welcome.tsx`                                                        | `Shell · welcome`               |
-| Add a server, step 1 of 4: the address                              | `connect/flow.tsx`, `connect/steps.tsx`, `connect/parts.tsx`         | `Shell · add a server`          |
-| Sign-in dialog over the "needs you to sign in" band                 | `sign-in.tsx`, `credential-fields.tsx`, `states.tsx` (`Unreachable`) | `Shell · sign-in`               |
-| Members on a shared server                                          | `members.tsx`                                                        | `Shell · members`               |
-| Devices on a shared server: people's devices, then plugin machines  | `devices.tsx`                                                        | `Shell · devices`               |
-| Plugins (desktop): the plugins folder and one loaded plugin         | `plugins.tsx`                                                        | `Shell · plugins`               |
-| Plugins: one loaded, one failed with its reason                     | `plugins.tsx`                                                        | `Shell · plugins, one failed`   |
-| Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`        |
-| Plugins, owner: Remove, Updates and Install from GitHub with a list | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`      |
-| Plugins, desktop on another server: On this machine                 | `plugins.tsx`, `this-machine.tsx`                                    | `Shell · plugins, this machine` |
-| `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`           |
+| Screen                                                              | Source                                                               | Paper artboard                    |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------- |
+| The frame with every region filled (sidebar, header, panel)         | `app/src/shell/frame.tsx`, `top-strip.tsx`, `rail.tsx`               | `Shell · frame`                   |
+| Welcome: "This Mac is ready", open Chat, join a friend's server     | `welcome.tsx`                                                        | `Shell · welcome`                 |
+| Add a server, step 1 of 4: the address                              | `connect/flow.tsx`, `connect/steps.tsx`, `connect/parts.tsx`         | `Shell · add a server`            |
+| Sign-in dialog over the "needs you to sign in" band                 | `sign-in.tsx`, `credential-fields.tsx`, `states.tsx` (`Unreachable`) | `Shell · sign-in`                 |
+| Members on a shared server                                          | `members.tsx`                                                        | `Shell · members`                 |
+| Devices on a shared server: people's devices, then plugin machines  | `devices.tsx`                                                        | `Shell · devices`                 |
+| Plugins (desktop): the plugins folder and one loaded plugin         | `plugins.tsx`                                                        | `Shell · plugins`                 |
+| Plugins: one loaded, one failed with its reason                     | `plugins.tsx`                                                        | `Shell · plugins, one failed`     |
+| Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-notices.tsx`                                  | `Shell · plugins, local problems` |
+| Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`          |
+| Plugins, owner: Remove, Updates and Install from GitHub with a list | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
+| Plugins, desktop on another server: On this machine                 | `plugins.tsx`, `this-machine.tsx`                                    | `Shell · plugins, this machine`   |
+| `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
 `tokamaq.example.app` as its placeholder.
@@ -33,8 +34,8 @@ not drawn. Focus rings are drawn as the same 2 px gap and 2 px ring in a shadow.
 Not drawn yet: devices on This Mac ("Devices are managed on a shared server."), devices loading or reconnecting, members on This Mac ("Members are managed on a shared server."), the server menu, the settings menu, the search palette, connecting, can't reach a server (without the dialog), no
 plugins, nothing here, the quit dialog, the add-member and rename dialogs,
 connect steps 2 to 4, the frame without the rail or with the sidebar hidden,
-the plugins page in the browser build (no "Reveal in Finder"), the remove
-dialog, install results, loading or with
+the other plugins page states in the browser build (no "Reveal in Finder"),
+the remove dialog, install results, loading or with
 a failed read.
 
 ### Native project folder picker
@@ -69,7 +70,8 @@ shell; the operating system draws this dialog.
 
 `plugins.tsx`, at `/settings/plugins`, opened from the Settings menu ("Plugins",
 shown on every server, under Members and Devices) and from the "No plugins
-installed" notice's "Open Settings → Plugins" button. It belongs to the shell,
+installed" notice's "Open Settings → Plugins" button or a build or load
+notice's "Open Plugins" button. It belongs to the shell,
 so it works when every plugin has failed. Everyone sees the list; only the
 server's owner (`GET /account` role `owner`) sees Remove, Updates and Install
 from GitHub. The page never names an install script or a repository of its
@@ -77,7 +79,7 @@ own: a repository is typed by the owner or comes from a plugin's recorded
 `source`.
 
 - It reads `GET /plugins` (`pluginsFolder`, each plugin's `folder` and
-  `source`, `skipped` and `skippedFolders`, see `packages/server/PLUGINS.md`)
+  `source`, `skipped`, `skippedFolders` and `problems`, see `packages/server/PLUGINS.md`)
   and reads it again whenever the window's plugin catalog changes (the
   plugin-changed event after a reload), and right after an install or remove.
 - Layout: the Devices column (`max-w-read`, `px-6 py-8`), an intro line, then
@@ -97,6 +99,21 @@ own: a repository is typed by the owner or comes from a plugin's recorded
   quiet `text-label`: "Loaded" in `ink-3`, "Failed" in `removed`; for the owner a
   small ghost "Remove" follows it on loaded rows. Loaded
   plugins come first in catalog order, then skipped ones by key.
+- Only the owner sees the Runner's latest problem under its plugin.
+  "Last build failed" or "Last load failed" appears with the local date and
+  time, followed by the message in a selectable monospace block capped
+  at 64 px with scroll. Rows keep their focus and selection when an unrelated
+  plugin changes. The block and notice preview both display plain text: they
+  strip terminal color and other CSI and OSC sequences, normalize line endings,
+  and show hidden controls such as a direction override as `\u202E`.
+  When the Runner cuts the message at 64 KiB and sends
+  `truncated: true`, a quiet `text-label text-ink-3` line below the block says
+  "Output was cut. The full text is in the terminal where the command ran."
+  A loaded row keeps "Loaded" while its previous build runs. If there is no
+  catalog row yet, show the plugin id and the problem after the other rows,
+  without a trailing status. Good local loads, successful manual reloads,
+  release installs, and removals clear the affected details. The Runner keeps
+  problems for up to 64 plugin IDs; skipped folders remain separate.
 - Remove opens the standard dialog: "Remove <name>", the line "<name> stops
   loading and its build leaves the plugins folder. Its table data stays on this
   server; its window state, stored files and plugin machines are cleared.",
@@ -169,6 +186,16 @@ because signing in installs nothing on the machine. There is one such notice
 per kind of problem: a later one replaces it. The notice sits over the stage
 or panel and does not change their layout.
 
+The connected server's owner also sees one sticky notice per plugin with a
+recorded build or load problem, including on first connect. It says
+"<plugin name> did not build" or "<plugin name> did not load" (using the id
+when the catalog has no name), with a short first line of the message below
+and an **Open Plugins** action. A newer problem replaces the same plugin's
+notice. Notices survive a dropped connection without duplicating on reconnect,
+clear on the next catalog without that problem, and leave the screen when
+switching servers. If the owner check fails or returns no role, the next catalog
+update tries it again.
+
 ## Parts it offers
 
 Plugins place content with regions from `@tokamaq/sdk/client`, inside a `view`:
@@ -227,8 +254,11 @@ edges (4 px when the panel is open).
   including chat's composer (`pb-4`).
 - `Unreachable` (a band, not a wall): Members, Devices and Plugins reuse it.
 - The catalog fields the Plugins page reads (`pluginsFolder`, `folder`,
-  `skipped`, `skippedFolders`): `readInstalled` in `plugins.tsx` and
+  `skipped`, `skippedFolders`, `problems`): `readInstalled` in `installed.ts` and
   `app/tests/plugins-page.test.ts`.
+- Problem-only catalog notifications: check the owner notice in
+  `plugin-notices.tsx` and the inline details in Plugins settings, including
+  a catalog reload with the same asset revision.
 - `NoPlugins` in `states.tsx`: its button opens the Plugins page;
   `e2e/browser/plugins-page.spec.ts` follows it.
 - Device rows in `devices.tsx` (icon, name, label line, `LastSeen`): the plugin
