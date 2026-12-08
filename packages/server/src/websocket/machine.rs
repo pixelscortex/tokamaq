@@ -159,6 +159,9 @@ async fn invoke_operation(
     payload: Value,
 ) -> Result<Value, String> {
     match name {
+        "callerGrant.mint" => Ok(json!({
+            "error": crate::actions::caller_grants::CONNECTED_RUNNER_ERROR,
+        })),
         "action.env" => Err("Connected Runner actions use their local environment".into()),
         "local.contracts" => {
             let mut providers = upstream.local_contracts(&payload).await?;

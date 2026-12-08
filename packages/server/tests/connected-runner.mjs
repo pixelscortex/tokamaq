@@ -47,6 +47,24 @@ try {
     join(source, "tsconfig.json"),
     JSON.stringify({ extends: join(workspace, "tsconfig.json"), compilerOptions: { types: ["node"] } }),
   );
+  const manifest = join(source, "plugin.ts");
+  await writeFile(
+    manifest,
+    (await readFile(manifest, "utf8")).replace(
+      '"env:FIXTURE_ACTION_PLACEMENT"',
+      '"env:FIXTURE_ACTION_PLACEMENT", "caller-grants:manage"',
+    ),
+  );
+  const work = join(source, "src/work.ts");
+  await writeFile(
+    work,
+    (await readFile(work, "utf8")) +
+      `
+    export const mint = action({ on: "caller", handler: (ctx) => ctx.callerGrant.mint(60_000) });
+  `,
+  );
+  const surface = join(source, "src/api.ts");
+  await writeFile(surface, (await readFile(surface, "utf8")) + '\nexport { mint } from "./work";\n');
   build(source);
   await mkdir(plugins);
   await cp(join(source, "dist"), join(plugins, "ai"), { recursive: true });
@@ -289,6 +307,11 @@ try {
   } finally {
     await writeFile(code, original);
   }
+
+  await assert.rejects(
+    window.action(api.work.mint, {}),
+    /caller grants are not available on a Runner connected to a hosted Server yet/,
+  );
 
   const unavailable = { kind: "hookRunnerUnavailable", plugin: "connected-hooks" };
   const hookCode = join(hookArtifact, "local.js");

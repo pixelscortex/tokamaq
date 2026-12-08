@@ -16,6 +16,7 @@ pub(crate) struct Machines {
     connections: Mutex<HashMap<String, Machine>>,
     identities: OnceLock<Arc<Identities>>,
     grants: Grants,
+    unconfigured_grants: CancellationToken,
     plugins: Mutex<Option<Arc<super::Loaded>>>,
     url: OnceLock<Option<String>>,
     changed: tokio::sync::watch::Sender<()>,
@@ -65,7 +66,9 @@ impl Machines {
     ) -> std::io::Result<()> {
         let plugins = self.plugins.lock().expect("machine plugins");
         revoke_removed(&identities, plugins.as_deref())?;
-        let _ = self.identities.set(identities);
+        if self.identities.set(identities).is_ok() {
+            self.unconfigured_grants.cancel();
+        }
         let _ = self.url.set(url);
         Ok(())
     }
@@ -83,15 +86,6 @@ impl Machines {
         Ok(())
     }
 
-    fn active_caller(&self, auth: &AuthContext) -> Option<(AuthContext, CancellationToken)> {
-        match self.identities.get() {
-            Some(identities) => identities.active_caller(auth),
-            None => auth
-                .is_on_this_machine()
-                .then(|| (auth.clone(), CancellationToken::new())),
-        }
-    }
-
     pub(crate) fn caller_grant(
         &self,
         artifact: &Arc<crate::plugins::Artifact>,
@@ -99,19 +93,37 @@ impl Machines {
         operation: &str,
         payload: &Value,
     ) -> Result<Value, String> {
-        let (caller, revoked) = caller_grants::person(note)
-            .and_then(|auth| self.active_caller(auth))
+        let auth = caller_grants::person(note)
+            .filter(|_| {
+                !note
+                    .session_revoked
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled)
+            })
             .ok_or("Caller grants require an active signed-in caller")?;
         let plugins = self.plugins.lock().expect("machine plugins");
+        let credentials = match self.identities.get() {
+            Some(identities) => identities.caller_grant_credentials(auth),
+            None => auth
+                .is_on_this_machine()
+                .then(|| [self.unconfigured_grants.clone(), CancellationToken::new()]),
+        }
+        .ok_or("Caller grants require an active signed-in caller")?;
         if !is_current(plugins.as_deref(), artifact) {
             return Err("Caller grants require an active plugin build".into());
         }
-        let mut note = note.grant_identity();
-        note.auth = Some(caller);
+        let permission = crate::plugins::CALLER_GRANT_PERMISSION;
+        plugins
+            .as_ref()
+            .ok_or("Plugin catalog unavailable")?
+            .require_permission(&artifact.manifest.plugin.id, permission)?;
         if operation == "callerGrant.mint" {
-            self.grants.mint(artifact, &note, revoked, payload)
+            if matches!(self.select(auth, false), Selection::Connected(_)) {
+                return Err(caller_grants::CONNECTED_RUNNER_ERROR.into());
+            }
+            self.grants.mint(artifact, note, credentials, payload)
         } else {
-            Ok(json!(self.grants.revoke(artifact, &note, payload)))
+            Ok(json!(self.grants.revoke(artifact, note, payload)))
         }
     }
 
@@ -120,13 +132,7 @@ impl Machines {
         artifact: &Arc<crate::plugins::Artifact>,
         digest: &[u8; 32],
     ) -> Option<CallNote> {
-        let plugins = self.plugins.lock().expect("machine plugins");
-        if !is_current(plugins.as_deref(), artifact) {
-            return None;
-        }
-        let mut note = self.grants.resolve(artifact, digest)?;
-        note.auth = Some(self.active_caller(note.auth.as_ref()?)?.0);
-        Some(note)
+        self.grants.resolve(artifact, digest)
     }
 
     pub fn snapshots(&self, identities: &Identities) -> Vec<Value> {

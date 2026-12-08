@@ -118,7 +118,7 @@ impl Coordinator {
             return Err("Session has been revoked".into());
         }
         let auth = session.caller.read().expect("auth lock").clone();
-        let note = if let Some(WindowParent {
+        let mut note = if let Some(WindowParent {
             depth,
             thread,
             proof,
@@ -126,6 +126,8 @@ impl Coordinator {
         }) = local_parent
             && (session.local_continuations || proof.is_some())
         {
+            let args_use_caller_depth =
+                name != "tokamaq:callerOperation" || args["operation"] == "functions.call";
             let (name, args) =
                 if name == "tokamaq:callerOperation" && args["operation"] == "functions.call" {
                     (
@@ -160,14 +162,20 @@ impl Coordinator {
                 }
                 note
             };
-            parent
-                .enter(name, validator, args)
-                .map_err(|error| error.to_string())?
+            parent.check_grant()?;
+            if args_use_caller_depth {
+                parent
+                    .enter(name, validator, args)
+                    .map_err(|error| error.to_string())?
+            } else {
+                parent
+            }
         } else {
             // A caller action in a hosted window can make public calls without
             // letting the socket supply inherited context.
             Some(auth.clone()).into()
         };
+        note.session_revoked = Some(session.revoked.clone());
         Ok(RequestCaller {
             auth,
             note,
@@ -323,10 +331,16 @@ impl Coordinator {
                 Some("functions.list") => {
                     loaded.public_functions(owner).map(CallerOperation::Value)
                 }
-                Some(operation @ ("callerGrant.mint" | "callerGrant.revoke")) => self
-                    .runner
-                    .caller_grant(&artifact, &note, operation, payload)
-                    .map(CallerOperation::Value),
+                Some(operation @ ("callerGrant.mint" | "callerGrant.revoke")) => {
+                    if operation == "callerGrant.mint"
+                        && !self.sessions[&session].auth.local_continuations
+                    {
+                        return Err(crate::actions::caller_grants::CONNECTED_RUNNER_ERROR.into());
+                    }
+                    self.runner
+                        .caller_grant(&artifact, &note, operation, payload)
+                        .map(CallerOperation::Value)
+                }
                 Some("functions.call") => {
                     let name = payload["name"]
                         .as_str()

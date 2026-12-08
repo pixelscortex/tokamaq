@@ -419,6 +419,7 @@ impl<'a> ActionStageExecutor<'a> {
         note: CallNote,
         input: Json,
     ) -> Result<Json, engine::CallError> {
+        note.check_grant()?;
         let environment = Arc::new(crate::environment::Snapshot::new(
             Some(self.generation),
             Some(&hook.owner),
@@ -702,6 +703,7 @@ struct ActionPoints {
 
 impl ActionPoints {
     async fn invoke(&self, payload: Json) -> Result<Json, engine::CallError> {
+        self.context.note.check_grant()?;
         let target = payload["name"]
             .as_str()
             .and_then(|name| self.targets.get(name))
@@ -826,23 +828,26 @@ fn register_public_list(
     commands: &mpsc::WeakSender<Command>,
     context: &ActionContext,
 ) -> Result<(), engine::Error> {
-    let (loaded, owner, commands, lifetime) = (
+    let (loaded, owner, commands, lifetime, note) = (
         loaded.clone(),
         owner.to_owned(),
         commands.clone(),
         context.lifetime.clone(),
+        context.note.clone(),
     );
     ops.register_call("functions.list", move |_| {
-        let (loaded, owner, commands, lifetime) = (
+        let (loaded, owner, commands, lifetime, note) = (
             loaded.clone(),
             owner.clone(),
             commands.clone(),
             lifetime.clone(),
+            note.clone(),
         );
         async move {
             loaded.require_permission(&owner, "functions:list")?;
             let lifetime = lifetime.unwrap_or_default();
             let current = current_plugins(&commands, &lifetime).await?;
+            note.check_grant()?;
             current.public_functions(&owner).map_err(Into::into)
         }
     })
@@ -896,6 +901,7 @@ impl ActionCalls {
             note,
             lifetime,
         } = self;
+        note.check_grant()?;
         if public {
             loaded.require_permission(&owner, "functions:call")?;
         }
@@ -992,6 +998,7 @@ async fn run_nested_action(
     args: Json,
     (caller, on): (Option<String>, Option<ActionTarget>),
 ) -> Result<Json, engine::CallError> {
+    parent.note.check_grant()?;
     let destination = resolve(
         Some(&loaded),
         Some(&target),

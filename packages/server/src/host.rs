@@ -350,8 +350,12 @@ fn operations(
         if let Some(hooks) = hooks::TransactionHooks::for_target(&plugins, qualified, &note, &tx) {
             ops = ops.with_transforms(hooks);
         }
-        crate::actions::caller_grants::register(&mut ops, &tx.machines, &plugins, &owner, &note)
+        for operation in ["callerGrant.mint", "callerGrant.revoke"] {
+            ops.register_sync(operation, |_| {
+                Err(crate::actions::caller_grants::ACTION_ONLY_ERROR.into())
+            })
             .expect("unique operation");
+        }
         let list_plugins = plugins.clone();
         let list_owner = owner.clone();
         ops.register_sync("functions.list", move |_| {
@@ -405,6 +409,7 @@ impl TransactionCalls {
             return Err("An earlier plugin operation failed".into());
         }
 
+        note.check_grant()?;
         let name = text(&payload, "name").map_err(|e| e.to_string())?;
 
         let args = field(&payload, "args").map_err(|e| e.to_string())?.clone();

@@ -49,7 +49,9 @@ export interface HostOperations {
   "user.current": { args: {}; result: import("./functions").User };
   "auth.current": {
     args: { call?: true };
-    result: (import("./functions").CallContext & { hookPoints?: readonly string[] }) | null;
+    result:
+      | (import("./functions").CallContext & { hookPoints?: readonly string[]; threadFixed?: true })
+      | null;
   };
   "point.stage": {
     args: { name: string; stage: "before" | "after" | "collect"; args: JsonValue; result?: JsonValue };

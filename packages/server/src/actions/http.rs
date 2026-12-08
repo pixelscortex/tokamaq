@@ -167,6 +167,9 @@ impl HttpCalls {
         } else {
             loaded.action_target(&self.owner, name, None)?
         };
+        if target.kind != FunctionKind::Action {
+            return Err("nested function kind does not match request".into());
+        }
         let on = if public {
             None
         } else {
@@ -189,5 +192,117 @@ impl HttpCalls {
             ((!public).then_some(owner), on),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        data::DataSpace,
+        identity::AuthContext,
+        plugins::{Catalog, StartupPolicy, Target},
+        service::Visibility,
+    };
+
+    #[tokio::test]
+    async fn http_call_rechecks_action_kind_after_the_catalog_changes() {
+        let name = "target/ops:work";
+        let [previous, current] = catalogs_with_changed_target(name).await;
+        let runner = Arc::new(Machines::default());
+        runner.update_plugins(Some(previous.clone())).unwrap();
+        let credential = runner
+            .caller_grant(
+                &previous.catalog.plugins["caller"],
+                &CallNote::from(Some(AuthContext::local())),
+                "callerGrant.mint",
+                &serde_json::json!({"ttlMs":60_000}),
+            )
+            .unwrap();
+        let (commands, rx) = mpsc::channel(2);
+        let control = tokio::spawn(answer_catalog_reads(rx, [previous.clone(), current]));
+        let mut calls = HttpCalls {
+            generation: previous,
+            owner: Arc::from("caller"),
+            commands: commands.downgrade(),
+            runner,
+            process: None,
+            grant: None,
+        };
+        calls.admit_grant(credential.as_str().unwrap()).unwrap();
+        let error = calls
+            .call(
+                serde_json::json!({"name":name,"args":{}}),
+                CancellationToken::new(),
+                true,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.message, "nested function kind does not match request");
+        control.await.unwrap();
+    }
+
+    async fn answer_catalog_reads(mut rx: mpsc::Receiver<Command>, generations: [Arc<Loaded>; 2]) {
+        for generation in generations {
+            let Some(Command::CurrentPlugins(reply)) = rx.recv().await else {
+                panic!("expected a catalog read");
+            };
+            assert!(reply.send(Some(generation)).is_ok());
+        }
+    }
+
+    async fn catalogs_with_changed_target(name: &str) -> [Arc<Loaded>; 2] {
+        let root = tempfile::tempdir().unwrap();
+        for (id, permissions) in [
+            ("caller", vec!["functions:call", "caller-grants:manage"]),
+            ("target", vec![]),
+        ] {
+            let folder = root.path().join(id);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(
+                folder.join("manifest.json"),
+                serde_json::json!({
+                    "formatVersion": 1,
+                    "plugin": {"id": id, "version":"1.0.0", "permissions": permissions},
+                    "entries": {},
+                    "hashes": {},
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let catalog = Catalog::read(root.path()).unwrap();
+        let pool = engine::Pool::new(engine::PoolConfig::default()).unwrap();
+        let mut previous = Loaded::load(catalog.clone(), &pool, StartupPolicy::Strict)
+            .await
+            .unwrap();
+        let mut current = Loaded::load(catalog, &pool, StartupPolicy::Strict)
+            .await
+            .unwrap();
+        let target = Target {
+            owner: "target".into(),
+            local_name: "ops:work".into(),
+            args: Arc::new(serde_json::json!({"kind":"object","fields":{}})),
+            result: None,
+            derived_result_warning: None,
+            points: Arc::default(),
+            mutation: false,
+            visibility: Visibility::Public,
+            kind: FunctionKind::Action,
+            on: ActionTarget::Server,
+            bundle: Arc::new(
+                engine::Bundle::new("export const invoke = () => null;", None).unwrap(),
+            ),
+            space: DataSpace::plugin("target").unwrap(),
+        };
+        previous.targets.insert(name.into(), target.clone());
+        current.targets.insert(
+            name.into(),
+            Target {
+                kind: FunctionKind::Query,
+                ..target
+            },
+        );
+        [Arc::new(previous), Arc::new(current)]
     }
 }

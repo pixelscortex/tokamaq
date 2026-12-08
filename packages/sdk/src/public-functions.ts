@@ -25,6 +25,7 @@ declare const callerGrant: unique symbol;
 /** A secret carried in the Tokamaq-Caller-Grant HTTP header. */
 export type CallerGrant = string & { readonly [callerGrant]: true };
 
+/** Requires the caller-grants:manage permission and an action with a signed-in caller. */
 export interface CallerGrants {
   /** Lifetime in whole milliseconds, between 1 ms and 6 hours. */
   mint(ttlMs: number): Promise<CallerGrant>;

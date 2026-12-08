@@ -13,6 +13,8 @@ use std::{
     sync::Arc,
 };
 
+pub(crate) const CALLER_GRANT_PERMISSION: &str = "caller-grants:manage";
+
 pub struct Artifact {
     pub manifest: Manifest,
     pub bundle: Option<Arc<Bundle>>,

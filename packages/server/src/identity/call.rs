@@ -28,6 +28,8 @@ pub(crate) struct CallNote {
     pub auth: Option<AuthContext>,
     thread_id: Option<String>,
     http_owner: Option<std::sync::Arc<str>>,
+    grant: Option<std::sync::Arc<crate::actions::caller_grants::Validity>>,
+    pub(crate) session_revoked: Option<tokio_util::sync::CancellationToken>,
     depth: usize,
     window_continuation: bool,
     hooks: HookBudget,
@@ -140,6 +142,21 @@ impl CallNote {
         }
     }
 
+    pub(crate) fn with_grant(
+        mut self,
+        validity: std::sync::Arc<crate::actions::caller_grants::Validity>,
+    ) -> Self {
+        self.grant = Some(validity);
+        self
+    }
+
+    pub(crate) fn check_grant(&self) -> Result<(), &'static str> {
+        if self.grant.as_ref().is_some_and(|grant| !grant.is_live()) {
+            return Err("Invalid caller grant");
+        }
+        Ok(())
+    }
+
     pub(crate) fn for_http(mut self, owner: std::sync::Arc<str>) -> Self {
         self.http_owner = Some(owner);
         self
@@ -172,7 +189,7 @@ impl CallNote {
     }
 
     fn with_args(mut self, validator: Option<&Value>, args: &Value) -> Self {
-        if self.thread_id.is_none() {
+        if self.thread_id.is_none() && self.grant.is_none() {
             self.thread_id = validator
                 .and_then(|schema| thread_in(schema, args).ok().flatten())
                 .map(str::to_owned);
@@ -217,6 +234,9 @@ impl CallNote {
         });
         if let Some(thread_id) = &self.thread_id {
             note["threadId"] = json!(thread_id);
+        }
+        if self.grant.is_some() {
+            note["threadFixed"] = json!(true);
         }
         if !points.is_empty() {
             note["hookPoints"] = json!(points);

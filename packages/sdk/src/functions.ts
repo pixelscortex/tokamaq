@@ -79,10 +79,10 @@ export interface CallContext {
 
 export function callContext(
   auth: AuthContext | null,
-  note?: CallContext | null,
+  note?: (CallContext & { threadFixed?: true }) | null,
   threadId?: Id<"threads">,
 ): CallContext {
-  const thread = note?.threadId ?? threadId;
+  const thread = note?.threadId ?? (note?.threadFixed ? undefined : threadId);
   return Object.freeze({
     user: auth ? Object.freeze({ ...auth.user }) : null,
     device: auth ? Object.freeze({ ...auth.device }) : null,
@@ -167,7 +167,6 @@ export interface QueryContext<M extends DataModel> extends ContractContext {
   readonly auth: AuthContext;
   readonly call: CallContext;
   readonly functions: PublicFunctions;
-  readonly callerGrant: CallerGrants;
   readonly db: DatabaseReader<M>;
   readonly storage: StorageReader;
   runQuery: RunFunction<"query">;
@@ -178,7 +177,6 @@ export interface MutationContext<M extends DataModel> extends ContractContext {
   readonly auth: AuthContext;
   readonly call: CallContext;
   readonly functions: PublicFunctions;
-  readonly callerGrant: CallerGrants;
   readonly db: DatabaseWriter<M>;
   readonly storage: StorageWriter;
   runQuery: RunFunction<"query">;
@@ -252,6 +250,7 @@ function utf8Length(value: string): number {
 }
 
 const definitionBrand = Symbol("tokamaq.function");
+const fixedThreadSupport = Symbol.for("tokamaq.fixed-caller-thread");
 
 export interface FunctionDefinition<
   K extends FunctionKind = FunctionKind,
@@ -416,6 +415,7 @@ function builder<
     }
     return Object.freeze({
       [definitionBrand]: true as const,
+      [fixedThreadSupport]: true,
       kind,
       visibility,
       args: description,
@@ -464,7 +464,7 @@ function builder<
         const call = callContext(
           auth,
           host.call,
-          host.proc && !host.call?.threadId ? threadArgument(description, args) : undefined,
+          host.proc && !host.call ? threadArgument(description, args) : undefined,
         );
         const caller = () => {
           if (!auth) throw new Error("There is no caller before sign-in");
@@ -742,9 +742,12 @@ export async function invokeFunction(
   const thread = recordThread && threadArgument(definition.args, args);
   if (thread) recordThread(thread);
   const note = await callHost(host, "auth.current", { call: true });
+  if (note?.threadFixed && !note.threadId && thread && !Object.hasOwn(definition, fixedThreadSupport))
+    throw new Error(
+      "Rebuild this caller action before using a threadless caller grant with a thread argument",
+    );
   const auth =
     note && note.user !== null && note.device !== null ? { user: note.user, device: note.device } : null;
-  const threadId = note?.threadId ?? thread;
   const invoke = () =>
     definition.invoke(args, {
       auth,
@@ -754,7 +757,7 @@ export async function invokeFunction(
         name: request.name,
         declared: (registry as PointRegistry)[registryPoints]?.[request.name],
       },
-      call: callContext(auth, note, threadId),
+      call: callContext(auth, note, thread),
       signal: host.signal,
       retiring: host.retiring,
       proc: host.proc,

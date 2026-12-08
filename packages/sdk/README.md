@@ -481,12 +481,16 @@ references or change their dependency rules.
 
 ### Caller grants for HTTP actions
 
-A signed-in function can use `await ctx.callerGrant.mint(ttlMs)` to get an
-opaque `CallerGrant`. Choose a lifetime of 1 millisecond to 6 hours. Pass it
+Declare `caller-grants:manage` in the plugin manifest. A signed-in action
+(including a caller action) can use `await ctx.callerGrant.mint(ttlMs)` to get
+an opaque `CallerGrant`. Queries, mutations, and functions reached through
+an HTTP action cannot mint or revoke grants. Choose a lifetime of 1 millisecond to 6 hours. Pass it
 as the `Tokamaq-Caller-Grant` HTTP header to one of the minting plugin's
 HTTP actions. The host consumes the header before the handler receives the
 request and supplies the original member, device, and thread to its nested
-calls, including `ctx.functions.call()` and caller actions.
+calls, including `ctx.functions.call()` and caller actions. A grant minted
+without a thread stays threadless. Rebuild an older caller action before
+passing it a typed thread argument under a threadless grant.
 
 ```ts
 const grant = await ctx.callerGrant.mint(60_000);
@@ -498,12 +502,12 @@ await ctx.callerGrant.revoke(grant);
 
 Only the same plugin acting for the minting member and device can revoke the
 grant. An expired, revoked, malformed, or foreign grant returns HTTP 401.
-Signing out the device, revoking the member's credentials, reloading or
-removing the plugin, and restarting the server invalidate its grants.
-A grant cannot be used to mint another grant. Mint and revoke from actions
-when possible: grants live in memory outside the database transaction, and
-a subscribed query or a retried mutation can run its handler again. Keep the
-grant out of URLs, logs, and plugin storage.
+A change to the member's role, member removal, device or session revocation,
+plugin reload or removal, and a server restart invalidate affected grants.
+Running actions must still present valid grant authority for each new nested
+call. The embedded desktop Runner can mint grants; a Runner connected to a
+hosted Server cannot mint them yet. Treat grants as secrets: do not log them
+or expose them to the window.
 
 ## Internal functions and expected failures
 

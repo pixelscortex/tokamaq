@@ -16,6 +16,10 @@ impl Coordinator {
         args: Json,
         ActionCall { note, placement }: ActionCall,
     ) {
+        if let Err(error) = note.check_grant() {
+            self.respond(session, id, Err(error.into()));
+            return;
+        }
         let target = self
             .plugins
             .as_ref()
@@ -282,6 +286,7 @@ impl Coordinator {
         &self,
         call: &crate::actions::NestedCall,
     ) -> Result<crate::identity::CallNote, String> {
+        call.note.check_grant()?;
         // An attached invocation owns this capability through its retirement grace.
         let attached = match &call.lifetime {
             Some(lifetime) if lifetime.is_cancelled() => return Err("Action cancelled".into()),

@@ -36,6 +36,7 @@ async fn release_installation_rolls_back_and_removal_respects_dependencies() {
     let mut assets = Assets::default();
     assets.add("v1", &[files.a.clone(), files.b.clone()]);
     assets.add("v2", std::slice::from_ref(&files.upgrade));
+    assets.add("added-permissions", &[files.added_permissions]);
     assets.add("slow", std::slice::from_ref(&files.upgrade));
     let mut bad_hash = files.upgrade.clone();
     bad_hash.entry["sha256"] = json!("0".repeat(64));
@@ -57,6 +58,19 @@ async fn release_installation_rolls_back_and_removal_respects_dependencies() {
     assert_access(&server).await;
     assert_project_refused(&server).await;
     assert_install_and_upgrade(&server, &assets).await;
+    let (status, result) = server.install(Some("added-permissions"), &["b"]).await;
+    assert_eq!(status, 422, "{result}");
+    let reason = result["results"][0]["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("functions:call, caller-grants:manage"),
+        "{reason}"
+    );
+    assert_eq!(
+        server
+            .call("query", "b/ops:releaseVersion", json!({}))
+            .await["Ok"],
+        "second"
+    );
     assert_failed_upgrades(&server, &assets, temp.path()).await;
     let file = store_plugin_data(&server).await;
     let server = assert_swap_recovery(server, temp.path(), &releases, &file).await;
@@ -775,6 +789,7 @@ struct Fixtures {
     a: Asset,
     b: Asset,
     upgrade: Asset,
+    added_permissions: Asset,
     bad_api: Asset,
     broken: Asset,
 }
@@ -841,24 +856,35 @@ export const openUpload = mutation({{handler: (ctx) => ctx.storage.upload(\"atta
     fs::write(&config, original_config.replace("1.0.0", "1.0.1")).unwrap();
     build(&repo, &fixtures.join("b"));
     let upgrade = Asset::new("b", "1.0.1", &[], archive(&dist));
-    let manifest_file = dist.join("manifest.json");
-    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_file).unwrap()).unwrap();
-    let mut bad_manifest = manifest.clone();
-    bad_manifest["plugin"]["api"] = json!("tokamaq@>=999.0.0");
-    fs::write(&manifest_file, bad_manifest.to_string()).unwrap();
-    let bad_api = Asset::new("b", "1.0.1", &[], archive(&dist));
-    let bad_js = b"export const = ;";
-    fs::write(dist.join("transactions.js"), bad_js).unwrap();
-    manifest["hashes"]["transactions.js"] = json!(sha(bad_js));
-    fs::write(&manifest_file, manifest.to_string()).unwrap();
-    let broken = Asset::new("b", "1.0.1", &[], archive(&dist));
+    let [added_permissions, bad_api, broken] = alternate_upgrades(&dist);
     Fixtures {
         a,
         b,
         upgrade,
+        added_permissions,
         bad_api,
         broken,
     }
+}
+
+fn alternate_upgrades(dist: &Path) -> [Asset; 3] {
+    let manifest_file = dist.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_file).unwrap()).unwrap();
+    let mut expanded = manifest.clone();
+    expanded["plugin"]["version"] = json!("1.0.2");
+    expanded["plugin"]["permissions"] = json!(["functions:call", "caller-grants:manage"]);
+    fs::write(dist.join("manifest.json"), expanded.to_string()).unwrap();
+    let added_permissions = Asset::new("b", "1.0.2", &[], archive(dist));
+    let mut bad_manifest = manifest.clone();
+    bad_manifest["plugin"]["api"] = json!("tokamaq@>=999.0.0");
+    fs::write(&manifest_file, bad_manifest.to_string()).unwrap();
+    let bad_api = Asset::new("b", "1.0.1", &[], archive(dist));
+    let bad_js = b"export const = ;";
+    fs::write(dist.join("transactions.js"), bad_js).unwrap();
+    manifest["hashes"]["transactions.js"] = json!(sha(bad_js));
+    fs::write(&manifest_file, manifest.to_string()).unwrap();
+    let broken = Asset::new("b", "1.0.1", &[], archive(dist));
+    [added_permissions, bad_api, broken]
 }
 
 fn build(repo: &Path, plugin: &Path) {

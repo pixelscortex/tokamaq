@@ -40,6 +40,7 @@ impl Identities {
                     accounts: vec![account],
                     created_at: now(),
                     revoked_at: None,
+                    caller_grants: Default::default(),
                 });
                 Ok(())
             },

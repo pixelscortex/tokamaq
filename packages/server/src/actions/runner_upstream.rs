@@ -111,6 +111,9 @@ impl RunnerActionUpstream {
         match &self.0 {
             Upstream::Embedded(ops) => ops.ops.dispatch_call(name, payload).await,
             Upstream::Connected { .. } => {
+                if name == "callerGrant.mint" {
+                    return Err(super::caller_grants::CONNECTED_RUNNER_ERROR.into());
+                }
                 let value = self.request(name, payload).await?;
                 if let Some(error) = value.get("error") {
                     if let Some(message) = error.as_str() {
@@ -223,6 +226,7 @@ impl RunnerActionUpstream {
             return Err(invalid());
         }
         let (entry_hash, code_hash) = runner_hashes(manifest).ok_or_else(invalid)?;
+        scope.note.check_grant()?;
         let note = scope
             .note
             .enter(label, None, &payload["args"])
