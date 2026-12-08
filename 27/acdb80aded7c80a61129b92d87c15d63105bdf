@@ -1,0 +1,24 @@
+packages/build/tests/problem-headline.test.ts
+  s_5ae574a305341e::t_5960e2ecfcbf3c 1-25
+packages/build/src/plugin.ts
+  s_5ae574a305341e::t_5960e2ecfcbf3c 306
+  s_5ae574a305341e::t_9f51a1c1bdc3dd 12
+packages/build/src/problem-headline.ts
+  s_5ae574a305341e::t_5960e2ecfcbf3c 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27acdb80aded7c80a61129b92d87c15d63105bdf",
+  "prompts": {},
+  "sessions": {
+    "s_5ae574a305341e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "636e0820-6154-41ec-98eb-13f717a1d3fb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
