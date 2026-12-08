@@ -1,0 +1,52 @@
+packages/server/tests/actions.rs
+  s_787aa86d8acff6::t_e822470d1dd695 1055
+packages/server/src/actions/machines.rs
+  s_787aa86d8acff6::t_e822470d1dd695 97-98
+  s_787aa86d8acff6::t_ee8c8e2e7d6807 21,66,70,72,96,108-112,128
+packages/server/src/websocket.rs
+  s_787aa86d8acff6::t_e822470d1dd695 197,207,219,221-224,239
+packages/sdk/tests/acceptance.test.mjs
+  s_787aa86d8acff6::t_e822470d1dd695 711-718
+packages/server/src/actions/http.rs
+  s_787aa86d8acff6::t_e822470d1dd695 214-217,219-220
+  s_787aa86d8acff6::t_43399cc654008b 218
+packages/sdk/src/functions.ts
+  s_787aa86d8acff6::t_ee8c8e2e7d6807 467-469,762
+packages/server/tests/http_actions.rs
+  s_787aa86d8acff6::t_ee8c8e2e7d6807 631-632,634,647,649,654,671,674-678,682-684,686-689,691-703
+  s_787aa86d8acff6::t_e822470d1dd695 92
+  s_787aa86d8acff6::t_bd6f3871af6648 685
+packages/server/src/service/mod.rs
+  s_787aa86d8acff6::t_ebe78ba2318674 358-359
+packages/server/src/host/hooks.rs
+  s_787aa86d8acff6::t_e822470d1dd695 431
+packages/sdk/src/host.ts
+  s_787aa86d8acff6::t_c61a9b57b234bd 177
+packages/server/src/service/invocation_tests.rs
+  s_787aa86d8acff6::t_2b5a2f9670e67b 1-345
+packages/runner/src/main.rs
+  s_787aa86d8acff6::t_e822470d1dd695 279
+packages/server/tests/support/local_plugin_load.rs
+  s_787aa86d8acff6::t_e822470d1dd695 83
+packages/server/src/service/invocations.rs
+  s_787aa86d8acff6::t_e822470d1dd695 28
+packages/server/src/actions/caller_grants.rs
+  s_787aa86d8acff6::t_c6e76265e6e12d 313
+  s_787aa86d8acff6::t_680f326696818d 256-312,314-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "22b6974d7c68638a53cd551ff3e44f305f147624",
+  "prompts": {},
+  "sessions": {
+    "s_787aa86d8acff6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25384-0bc1-7632-8dcc-60e3e94c4086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
