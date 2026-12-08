@@ -211,6 +211,13 @@ mod tests {
         let [previous, current] = catalogs_with_changed_target(name).await;
         let runner = Arc::new(Machines::default());
         runner.update_plugins(Some(previous.clone())).unwrap();
+        runner
+            .configure(
+                Arc::new(crate::identity::Identities::local(None)),
+                None,
+                true,
+            )
+            .unwrap();
         let credential = runner
             .caller_grant(
                 &previous.catalog.plugins["caller"],

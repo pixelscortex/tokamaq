@@ -89,6 +89,7 @@ fn serve(
         access,
         "fixture-runner".into(),
         axum::routing::get(|| async { "unused" }),
+        false,
     );
     #[cfg(not(feature = "local-runtime"))]
     websocket::serve_with_access(listener, server, shutdown, Some(access))
@@ -627,9 +628,10 @@ fn caller_action_grant_routes_http_calls_as_the_original_caller() {
 }
 
 #[tokio::test]
-async fn role_changes_removal_and_device_revocation_invalidate_grants() {
+async fn hosted_server_action_cannot_mint_without_a_connected_runner() {
+    use futures_util::{SinkExt, StreamExt};
     use server::{identity::Identities, websocket::HostedWeb};
-    use sha2::{Digest, Sha256};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
     let fixture = build_fixture();
     let backend = Backend::start_plugins(
@@ -642,26 +644,14 @@ async fn role_changes_removal_and_device_revocation_invalidate_grants() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let token = "fixture-bootstrap-device-key-32-chars";
-    let store = fixture.path().join("members.json");
-    let alice_key = "alice-fixture-device-key";
-    std::fs::write(
-        &store,
-        json!([{
-            "id":"alice","name":"Alice","role":"member","created_at":1,
-            "token_hash":format!("{:x}", Sha256::digest(alice_key)),
-        }])
-        .to_string(),
-    )
-    .unwrap();
-    std::fs::write(fixture.path().join("index.html"), "fixture").unwrap();
-    let identities = Arc::new(Identities::hosted(store, token, "Owner").unwrap());
+    let identities = Arc::new(Identities::bootstrap(token));
     let owner = identities.identify(token).unwrap();
-    let (_, second_key) = identities.issue_device("alice", "Second device").unwrap();
-    let (device, key) = identities.issue_device(&owner.id, "Fixture").unwrap();
+    let (_, key) = identities.issue_device(&owner.id, "Fixture").unwrap();
     let access = websocket::LocalAccess {
         token: token.into(),
         identity: json!({}),
     };
+    std::fs::write(fixture.path().join("index.html"), "fixture").unwrap();
     let web = HostedWeb::configure(Some(fixture.path().to_owned()), addr).unwrap();
     let (stop, wait) = oneshot::channel();
     let serving = tokio::spawn(websocket::serve_with_identities(
@@ -674,156 +664,41 @@ async fn role_changes_removal_and_device_revocation_invalidate_grants() {
         web,
         identities,
     ));
-    let mut alice = grant_socket(addr, alice_key).await;
-    let mut alice_other = grant_socket(addr, &second_key).await;
-    let mut socket = grant_socket(addr, &key).await;
-    let client = reqwest::Client::new();
-    let send = |grant: &Value| delegated_request(&client, addr, grant);
-    let owner_grant = mint_grant(&mut socket).await;
-    let member_grant = mint_grant(&mut alice).await;
-    let second_grant = mint_grant(&mut alice_other).await;
-    assert_eq!(send(&member_grant).send().await.unwrap().status(), 200);
-    for other in [&mut socket, &mut alice_other] {
-        assert_eq!(
-            call_grant_fixture(other, "revoke", json!({"grant":member_grant})).await,
-            false
-        );
-    }
-    assert_role_and_removal_revoke_grants(
-        addr,
-        &client,
-        token,
-        &mut alice,
-        &member_grant,
-        &second_grant,
-    )
-    .await;
-    assert_device_revokes_grant(addr, &client, token, &device.id, &owner_grant).await;
-    drop((socket, alice, alice_other));
-    stop.send(()).unwrap();
-    serving.await.unwrap().unwrap();
-    backend.close().await.unwrap();
-}
-
-async fn assert_device_revokes_grant(
-    addr: std::net::SocketAddr,
-    client: &reqwest::Client,
-    token: &str,
-    device: &str,
-    grant: &Value,
-) {
-    let request = || delegated_request(client, addr, grant);
-    assert_eq!(request().send().await.unwrap().status(), 200);
-    assert_eq!(
-        client
-            .post(format!("http://{addr}/devices/{device}/revoke"))
-            .bearer_auth(token)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        200
-    );
-    let refused = request().send().await.unwrap();
-    assert_eq!(refused.status(), 401);
-    assert!(
-        !refused
-            .text()
-            .await
-            .unwrap()
-            .contains(grant.as_str().unwrap())
-    );
-}
-
-async fn assert_role_and_removal_revoke_grants(
-    addr: std::net::SocketAddr,
-    client: &reqwest::Client,
-    token: &str,
-    alice: &mut GrantSocket,
-    member_grant: &Value,
-    second_grant: &Value,
-) {
-    let send = |grant: &Value| delegated_request(client, addr, grant);
-    for (from, to) in [("member", "admin"), ("admin", "member")] {
-        let grant = mint_grant(alice).await;
-        let report: Value = send(&grant).send().await.unwrap().json().await.unwrap();
-        assert_eq!(report["own"]["user"]["role"], from);
-        assert_eq!(
-            client
-                .post(format!("http://{addr}/members/alice/role"))
-                .bearer_auth(token)
-                .json(&json!({"role":to}))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            200
-        );
-        assert_eq!(send(&grant).send().await.unwrap().status(), 401);
-        assert_eq!(send(member_grant).send().await.unwrap().status(), 401);
-        assert_eq!(send(second_grant).send().await.unwrap().status(), 401);
-    }
-    let last = mint_grant(alice).await;
-    assert_eq!(send(&last).send().await.unwrap().status(), 200);
-    assert_eq!(
-        client
-            .post(format!("http://{addr}/members/alice/revoke"))
-            .bearer_auth(token)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        200
-    );
-    assert_eq!(send(&last).send().await.unwrap().status(), 401);
-}
-
-fn delegated_request(
-    client: &reqwest::Client,
-    addr: std::net::SocketAddr,
-    grant: &Value,
-) -> reqwest::RequestBuilder {
-    client
-        .get(format!("http://{addr}/plugins/http-proxy/delegated"))
-        .header("tokamaq-caller-grant", grant.as_str().unwrap())
-}
-
-type GrantSocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
-
-async fn grant_socket(addr: std::net::SocketAddr, key: &str) -> GrantSocket {
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
     request
         .headers_mut()
         .insert("authorization", format!("Bearer {key}").parse().unwrap());
-    tokio_tungstenite::connect_async(request).await.unwrap().0
-}
-
-async fn call_grant_fixture(socket: &mut GrantSocket, name: &str, args: Value) -> Value {
-    use futures_util::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::Message;
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     socket
         .send(Message::Text(
-            json!({"type":"action","id":1,"name":format!("http-proxy/ops:{name}"),"args":args})
-                .to_string()
-                .into(),
+            json!({
+                "type":"action","id":1,"name":"http-proxy/ops:mintHere","args":{"ttl":60000}
+            })
+            .to_string()
+            .into(),
         ))
         .await
         .unwrap();
-    loop {
-        let event: Value =
-            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-        if event["type"] == "response" && event["id"] == 1 {
-            return event["result"]
-                .as_object()
-                .unwrap()
-                .get("Ok")
-                .unwrap_or_else(|| panic!("{event}"))
-                .clone();
+    let response: Value = timeout(Duration::from_secs(10), async {
+        loop {
+            let event: Value =
+                serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap())
+                    .unwrap();
+            if event["type"] == "response" && event["id"] == 1 {
+                break event;
+            }
         }
-    }
-}
-
-async fn mint_grant(socket: &mut GrantSocket) -> Value {
-    call_grant_fixture(socket, "mintHere", json!({"ttl":60000})).await
+    })
+    .await
+    .unwrap();
+    assert!(
+        response["result"]["Err"].to_string().contains(
+            "caller grants are not available on a Runner connected to a hosted Server yet"
+        ),
+        "{response}"
+    );
+    drop(socket);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    backend.close().await.unwrap();
 }

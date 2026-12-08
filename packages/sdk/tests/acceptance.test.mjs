@@ -708,6 +708,14 @@ test("a host-fixed threadless caller action ignores the typed thread argument", 
   });
   expect((await invokeFunction(registry, request, host(false), () => {})).threadId).toBe(request.args.thread);
 
+  const directHost = (threadFixed) => ({
+    ...host(threadFixed),
+    auth: null,
+    call: { user: null, device: null, depth: 0, ...(threadFixed ? { threadFixed } : {}) },
+  });
+  expect((await run.invoke(request.args, directHost(false))).threadId).toBe(request.args.thread);
+  expect(await run.invoke(request.args, directHost(true))).not.toHaveProperty("threadId");
+
   const olderDefinition = { ...run };
   delete olderDefinition[Symbol.for("tokamaq.fixed-caller-thread")];
   const olderRegistry = createRegistry({ work: { run: olderDefinition } });

@@ -1052,6 +1052,7 @@ async fn start_local_control(
         },
         credential.into(),
         axum::routing::get(|| async {}),
+        false,
     ));
     (base, stop, runner)
 }

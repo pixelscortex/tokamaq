@@ -464,7 +464,9 @@ function builder<
         const call = callContext(
           auth,
           host.call,
-          host.proc && !host.call ? threadArgument(description, args) : undefined,
+          host.proc && !host.call?.threadId && !host.call?.threadFixed
+            ? threadArgument(description, args)
+            : undefined,
         );
         const caller = () => {
           if (!auth) throw new Error("There is no caller before sign-in");
@@ -757,7 +759,7 @@ export async function invokeFunction(
         name: request.name,
         declared: (registry as PointRegistry)[registryPoints]?.[request.name],
       },
-      call: callContext(auth, note, thread),
+      call: { ...callContext(auth, note, thread), threadFixed: note?.threadFixed },
       signal: host.signal,
       retiring: host.retiring,
       proc: host.proc,

@@ -174,7 +174,7 @@ export interface HostBridge {
   readonly bundleSchema?: import("./schema").SchemaDefinition;
   readonly hookPoints?: readonly string[];
   readonly pointOwner?: { name: string; declared?: readonly string[] };
-  readonly call?: import("./functions").CallContext | null;
+  readonly call?: (import("./functions").CallContext & { threadFixed?: true }) | null;
   readonly auth?: import("./functions").AuthContext | null;
   readonly user?: import("./functions").User;
   readonly signal?: ActionSignal;

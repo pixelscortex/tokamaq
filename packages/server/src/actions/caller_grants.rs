@@ -253,6 +253,68 @@ mod tests {
         assert!(grants.resolve(&artifact, &digest).is_none());
     }
 
+    #[test]
+    fn member_and_device_changes_cancel_issued_grants() {
+        use crate::identity::{Identities, Role};
+
+        let directory = tempfile::tempdir().unwrap();
+        let members = directory.path().join("members.json");
+        let alice_key = "alice-fixture-device-key";
+        std::fs::write(
+            &members,
+            json!([{
+                "id":"alice","name":"Alice","role":"member","created_at":1,
+                "token_hash":format!("{:x}", Sha256::digest(alice_key)),
+            }])
+            .to_string(),
+        )
+        .unwrap();
+        let owner_key = "owner-fixture-bootstrap-key";
+        let identities = Identities::hosted(members, owner_key, "Owner").unwrap();
+        let owner = identities.authenticate(owner_key).unwrap();
+        let (_, second_key) = identities.issue_device("alice", "Second device").unwrap();
+        let (device, device_key) = identities.issue_device(&owner.user.id, "Fixture").unwrap();
+        let artifact = artifact();
+        let grants = Grants::default();
+        let minted = |key| {
+            let auth = identities.authenticate(key).unwrap();
+            let credentials = identities.caller_grant_credentials(&auth).unwrap();
+            let grant = grants
+                .mint(
+                    &artifact,
+                    &CallNote::from(Some(auth)),
+                    credentials,
+                    &json!({"ttlMs":60_000}),
+                )
+                .unwrap();
+            let digest = digest(grant.as_str().unwrap()).unwrap();
+            let note = grants.resolve(&artifact, &digest).unwrap();
+            (grant, digest, note)
+        };
+        let (grant, _, _) = minted(alice_key);
+        for key in [&second_key, owner_key] {
+            let other = CallNote::from(identities.authenticate(key));
+            assert!(!grants.revoke(&artifact, &other, &json!({"grant":grant})));
+        }
+        let (_, device_grant, device_note) = minted(&device_key);
+        for role in [Some(Role::Admin), Some(Role::Member), None] {
+            let alice = [minted(alice_key), minted(&second_key)];
+            if let Some(role) = role {
+                identities.set_role("alice", role).unwrap();
+            } else {
+                identities.remove_member("alice").unwrap();
+            }
+            for (_, digest, note) in alice {
+                assert_eq!(note.check_grant(), Err("Invalid caller grant"));
+                assert!(grants.resolve(&artifact, &digest).is_none());
+            }
+        }
+        assert!(device_note.check_grant().is_ok());
+        assert!(identities.revoke_device(&owner, &device.id).is_ok());
+        assert_eq!(device_note.check_grant(), Err("Invalid caller grant"));
+        assert!(grants.resolve(&artifact, &device_grant).is_none());
+    }
+
     fn artifact() -> Arc<Artifact> {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
