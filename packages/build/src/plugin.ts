@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDescriptor } from "./descriptor.ts";
+import { withHeadline } from "./problem-headline.ts";
 
 const builder = fileURLToPath(new URL("./build.ts", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -302,7 +303,7 @@ async function load(root: string) {
     if (id) {
       try {
         if (!("runner" in target)) throw new Error(target.error);
-        const report = { id, phase: "build", message: boundedReport(message) };
+        const report = { id, phase: "build", message: boundedReport(withHeadline(message, root)) };
         await post(target.runner, "/plugins/problems", report);
       } catch (error) {
         console.error(`Could not report build problem: ${reason(error)}`);
