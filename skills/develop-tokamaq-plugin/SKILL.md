@@ -18,6 +18,17 @@ tokamaq-server plugin create /absolute/path/to/abc
 tokamaq-plugin load /absolute/path/to/abc
 ```
 
+`plugin create` makes the folder named last in its path, so run it where the
+new `abc/` folder should appear. Run the load in the foreground and wait for
+it to exit: it succeeded only when the exit code is `0` and the final line is
+`loaded abc <revision>`.
+
+A public server function is addressed as
+`<plugin id>/<path under src/server without extension>:<named export>`. A
+public query exported as `ping` from `abc/src/server/hello.ts` is
+`abc/hello:ping`. The starter window calls `abc/hello:read`, so keep the
+`read` export when adding another query.
+
 The source can live anywhere. A freshly scaffolded plugin builds using the
 builder's own dependencies; it does not need its own `node_modules`. From a
 Tokamaq checkout run `proto run bun -- install --frozen-lockfile`, then
