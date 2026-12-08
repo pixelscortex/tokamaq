@@ -1,0 +1,91 @@
+packages/server/PLUGINS.md
+  s_b42c46cf1c47d6::t_628c07588f13dc 422-444
+packages/server/src/service/requests.rs
+  s_b42c46cf1c47d6::t_ca7953e9327ac5 14-18,81-84,113-116,129-139,268-342
+  s_b42c46cf1c47d6::t_ab5557edbfdd9b 343-371
+packages/server/src/actions/machines.rs
+  s_b42c46cf1c47d6::t_ca7953e9327ac5 86,88-91,102,112,128
+  s_b42c46cf1c47d6::t_8fc1f1cc911c91 1,18,78,87,92-101,103-111,113-127,129-131,425-428
+  s_b42c46cf1c47d6::t_b92a62fa7b9402 429-430
+packages/server/src/plugins/catalog.rs
+  s_b42c46cf1c47d6::t_dcfb2ba19b3699 353-357,387-396,398-407
+  s_b42c46cf1c47d6::t_ca7953e9327ac5 397
+  s_b42c46cf1c47d6::t_b6568b2e9bc991 408-409
+packages/server/src/actions/caller_grants.rs
+  s_b42c46cf1c47d6::t_8fc1f1cc911c91 1-11,13-26,28-41,43-52,54-61,63-70,72-115,120-122,124-149
+  s_b42c46cf1c47d6::t_ca7953e9327ac5 12,27,42,53,62,116-119,123
+  s_b42c46cf1c47d6::t_cbb52823eeb293 71
+packages/sdk/src/http-action.ts
+  s_b42c46cf1c47d6::t_1b7e9178630805 3,14,48
+packages/server/src/service/startup.rs
+  s_b42c46cf1c47d6::t_1b7e9178630805 305-312
+packages/sdk/src/public-functions.ts
+  s_b42c46cf1c47d6::t_1b7e9178630805 1-48
+packages/sdk/src/functions.ts
+  s_b42c46cf1c47d6::t_1b7e9178630805 25-28,30,169-170,180-181,195-196,244-253,266,278,337-338,410-416,422,488-489,600,609,616,624,717,727
+  s_b42c46cf1c47d6::t_cdc57907a0d6d2 29
+packages/server/src/plugins/mod.rs
+  s_b42c46cf1c47d6::t_b45c2106184e3f 85-94
+packages/server/src/service/action_coordination.rs
+  s_b42c46cf1c47d6::t_b45c2106184e3f 122-126,301-313
+packages/server/src/actions.rs
+  s_b42c46cf1c47d6::t_147f2d50f3fecb 844-845,902-905
+  s_b42c46cf1c47d6::t_b45c2106184e3f 31,98-102,563,635,800,822-842,847,868,870-873,901,909,921,966,979,993,999-1001
+  s_b42c46cf1c47d6::t_9ac4eb5655756c 636,843,846,848-850,859-867,869,874-900,906-908,910-920,922-925,927,929-934,936,939,941-965,967,969-978,980-983
+packages/server/src/http_actions.rs
+  s_b42c46cf1c47d6::t_8fc1f1cc911c91 266,270-285
+packages/server/src/plugins/loading.rs
+  s_b42c46cf1c47d6::t_1b7e9178630805 620-634,652-678,682,777
+  s_b42c46cf1c47d6::t_b45c2106184e3f 704
+  s_b42c46cf1c47d6::t_89323bdc5bb9c9 635-651
+packages/server/tests/build-http-actions.mjs
+  s_b42c46cf1c47d6::t_628c07588f13dc 179,196
+  s_b42c46cf1c47d6::t_e82be719dfd9f7 19,22-26,28,44,56-92,180-195,197-199,207-213,215,217-220,234,253
+  s_b42c46cf1c47d6::t_fc8b137fa8dbc5 27,214
+packages/server/src/host.rs
+  s_b42c46cf1c47d6::t_b45c2106184e3f 354-357,361,372,377-417,425,453
+  s_b42c46cf1c47d6::t_49b334e7089b53 353,358,362-371,418-424,426-452,454-461
+packages/sdk/tests/public-functions.test.mjs
+  s_b42c46cf1c47d6::t_89323bdc5bb9c9 1-17
+packages/server/tests/http_actions.rs
+  s_b42c46cf1c47d6::t_89323bdc5bb9c9 600-613,615-653,655-707
+  s_b42c46cf1c47d6::t_0c42366e0b5094 614,654
+packages/sdk/README.md
+  s_b42c46cf1c47d6::t_628c07588f13dc 407-409,423-424,455-506
+  s_b42c46cf1c47d6::t_fe52f38842b738 507
+packages/server/src/service/http_actions.rs
+  s_b42c46cf1c47d6::t_8fc1f1cc911c91 33
+packages/server/tests/caller-grant-http.mjs
+  s_b42c46cf1c47d6::t_ca7953e9327ac5 22,35-36,39,118-125,128
+  s_b42c46cf1c47d6::t_e82be719dfd9f7 1-14,16-21,23-34,38,40-56,58,60-77,79-87,89-95,97-103,105-109,112,117,127,129-136
+  s_b42c46cf1c47d6::t_09bd1573796014 15,37,57,59,78,88,96,104,110-111,113-116,126
+packages/server/src/actions/http.rs
+  s_b42c46cf1c47d6::t_8fc1f1cc911c91 11,15-30,46-49,51-55,58-66,68-71,75-88,93,102-120,128,130,145-158,165-174,189
+  s_b42c46cf1c47d6::t_1f3dc4c7124963 67
+packages/sdk/src/host.ts
+  s_b42c46cf1c47d6::t_1b7e9178630805 45-48
+packages/sdk/src/index.ts
+  s_b42c46cf1c47d6::t_1b7e9178630805 127-128
+packages/runner/src/local/quickjs/session.rs
+  s_b42c46cf1c47d6::t_e2de8caa1412c7 1239-1242
+packages/runtime/js/local.ts
+  s_b42c46cf1c47d6::t_3ffac3d73b48c6 388-413
+packages/server/src/identity/call.rs
+  s_b42c46cf1c47d6::t_91480552f4e343 37,135-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "23216a07859dfbf5c421e1cf72661e8094c5f31a",
+  "prompts": {},
+  "sessions": {
+    "s_b42c46cf1c47d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25338-6673-74a2-b6a4-5a0604609ce7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
