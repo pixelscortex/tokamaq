@@ -1,0 +1,61 @@
+packages/server/tests/actions.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 928-1057
+packages/server/src/service/startup.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 113
+packages/server/src/plugins/install.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 3-5,7,13,21,84-90,218-263,270-280,282-287,290,389,393-394,412-413,459-461,521,537,605-607,610-616,669,674,694-695,698-700,714,721
+packages/server/src/service/mod.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 222-226,237
+packages/server/src/plugins/grants.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 2,15-64,191,193,197-250,261,377-390,412
+packages/server/src/data/mod.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 24
+packages/server/src/service/plugin_control.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 3,6-9,14,20-40,57-71,177-181,192-193,201,203,290,295-300,338-342,351,357-367,370-371,380-381,389,391,394-395,398-405,407,409-416,419,421-434,436-439,444-448,452-458,465-466,476-477,541-542,549,556,564,591-597,678-681
+packages/server/src/plugins/artifact.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 16-27,48-57,76,81,124,129-134,136-139,144-148
+  s_7167fbcabd7d09::t_bb3283bce77110 15
+packages/server/src/service/server.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 41-48,50,97-107,111
+packages/server/src/websocket/plugin_releases.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 11,33,343,359-362,376-429
+  s_7167fbcabd7d09::t_dbc4fc73271002 430
+packages/server/src/plugins/assets.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 112-209,216,228-232,236-238,250-252,267,295-338,363-382
+packages/server/src/websocket.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 884-893
+packages/server/tests/support/local_plugin_load.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 13,43-46,56-84,161-172,434-579
+packages/runtime/js/plugins.ts
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 39-41
+packages/build/tests/local-load.test.mjs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 3,7,82-90,108,119,121-125,133-136,142-158,168-169,171,173-174,176-186,192-198,210-360
+packages/build/src/plugin.ts
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 3,5,9,89,135-173,176,179-180,182,200-201,204,208-213,217-219,221,227,235-236,238-240,285,296,300,305-306,329,336-350,362-372,394-401,408,411-424
+packages/server/src/data/transaction.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 16
+packages/server/src/data/transaction/indexes.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 7-74,76-101
+packages/server/PLUGINS.md
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 139-140,151-154,162-163,167-174
+packages/server/src/plugins/mod.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 109
+packages/server/src/service/plugin_control_tests.rs
+  s_7167fbcabd7d09::t_001ed7dfddfb5e 1-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dde26666d53125dd7ff913297407e5bef1933377",
+  "prompts": {},
+  "sessions": {
+    "s_7167fbcabd7d09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25316-e917-7763-b1ef-4c64209bb7bf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
