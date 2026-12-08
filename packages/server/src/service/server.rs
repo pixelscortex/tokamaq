@@ -38,8 +38,16 @@ impl Server {
 
     /// Replaces the complete installation generation, including dependent callers.
     pub async fn reload_plugin(&self, id: String) -> Result<Json, Error> {
+        self.reload_plugin_with_lease(id, None).await
+    }
+
+    pub(crate) async fn reload_plugin_with_lease(
+        &self,
+        id: String,
+        lease: Option<tokio::sync::OwnedMutexGuard<()>>,
+    ) -> Result<Json, Error> {
         let (reply, wait) = oneshot::channel();
-        admit(&self.commands, Command::Reload(id, reply))?;
+        admit(&self.commands, Command::Reload(id, lease, reply))?;
         wait.await.map_err(|_| Error::Closed)?
     }
 
@@ -86,10 +94,21 @@ impl Server {
         guard: tokio::sync::OwnedMutexGuard<()>,
     ) -> Result<Json, crate::plugins::release::Failure> {
         use crate::plugins::release::Failure;
+        let guard = self.prepare_plugin_edit(guard).await?;
+        let current = self.current_plugins().await.map_err(Failure::local)?;
+        // Keep the edit lease through staging even if the request disconnects.
+        let (build, guard) = tokio::task::spawn_blocking(move || {
+            (
+                crate::plugins::install::LocalBuild::prepare(&folder, &current.catalog),
+                guard,
+            )
+        })
+        .await
+        .map_err(Failure::local)?;
         let (reply, wait) = oneshot::channel();
         admit(
             &self.commands,
-            Command::LoadLocalPlugin(folder, guard, reply),
+            Command::LoadLocalPlugin(build, guard, reply),
         )
         .map_err(Failure::local)?;
         wait.await.map_err(|_| Failure::local(Error::Closed))?

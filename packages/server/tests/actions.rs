@@ -925,3 +925,133 @@ fn owner_websocket_request(
 }
 
 const ACTION_TEST_OWNER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+#[cfg(feature = "local-runtime")]
+#[tokio::test]
+async fn loading_the_same_artifact_preserves_an_in_flight_action() {
+    use tokio::io::AsyncWriteExt;
+    let installation = Installation::new();
+    let folder = installation.0.join("a");
+    let manifest = folder.join("manifest.json");
+    let mut definition: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    definition["plugin"]["permissions"] = json!(["net:127.0.0.1"]);
+    std::fs::write(&manifest, definition.to_string()).unwrap();
+
+    let database = Database::open(Storage::Memory).await.unwrap();
+    let pool = Arc::new(Pool::new(PoolConfig::default()).unwrap());
+    let server = Arc::new(
+        Server::load_plugins(database, pool, &installation.0)
+            .await
+            .unwrap(),
+    );
+    let credential = "temporary-action-test-control";
+    let (base, stop, runner) = start_local_control(&server, credential).await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    client
+        .post(format!("{base}/plugins/problems"))
+        .bearer_auth(credential)
+        .json(&json!({"id":"a","phase":"build","message":"old error"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let barrier = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", barrier.local_addr().unwrap());
+    let mut session = server.connect().await.unwrap();
+    session
+        .sender()
+        .request(
+            serde_json::from_value(
+                json!({"type":"action","id":1,"name":"a/ops:fetchText","args":{"url":url}}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut peer = wait_for_http_request(barrier).await;
+
+    let revision = server.plugins().await.unwrap()["revision"].clone();
+    let result: Value = client
+        .post(format!("{base}/plugins/local"))
+        .bearer_auth(credential)
+        .json(&json!({"folder":folder}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(result["revision"], revision);
+    assert_eq!(server.plugins().await.unwrap()["problems"], json!({}));
+
+    let _ = peer
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nkept")
+        .await;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(Event::Response { id: 1, result, .. }) = session.recv().await.unwrap() {
+                assert_eq!(result, Ok(json!("kept")));
+                break;
+            }
+        }
+    })
+    .await
+    .expect("action completed after the local load");
+
+    drop(session);
+    stop.send(()).unwrap();
+    runner.await.unwrap().unwrap();
+    server.close().await.unwrap();
+}
+
+#[cfg(feature = "local-runtime")]
+async fn wait_for_http_request(listener: tokio::net::TcpListener) -> tokio::net::TcpStream {
+    use tokio::io::AsyncReadExt;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut headers = Vec::new();
+        while !headers.ends_with(b"\r\n\r\n") {
+            headers.push(peer.read_u8().await.unwrap());
+            assert!(headers.len() < 8192);
+        }
+        peer
+    })
+    .await
+    .expect("action reached the waiting HTTP request")
+}
+
+#[cfg(feature = "local-runtime")]
+async fn start_local_control(
+    server: &Arc<Server>,
+    credential: &str,
+) -> (
+    String,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+) {
+    use server::websocket::{self, LocalAccess};
+    let control = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", control.local_addr().unwrap());
+    let (stop, shutdown) = tokio::sync::oneshot::channel();
+    let runner = tokio::spawn(websocket::serve_runner(
+        control,
+        server.clone(),
+        async {
+            let _ = shutdown.await;
+        },
+        LocalAccess {
+            token: ACTION_TEST_OWNER.into(),
+            identity: json!({}),
+        },
+        credential.into(),
+        axum::routing::get(|| async {}),
+    ));
+    (base, stop, runner)
+}

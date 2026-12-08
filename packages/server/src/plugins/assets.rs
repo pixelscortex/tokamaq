@@ -109,12 +109,111 @@ impl Asset {
     }
 }
 
+const LOCAL_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const LOCAL_BUILD_BYTES: u64 = 256 * 1024 * 1024;
+
+pub(super) struct LocalAssetBudget(u64);
+
+impl Default for LocalAssetBudget {
+    fn default() -> Self {
+        Self(LOCAL_BUILD_BYTES)
+    }
+}
+
+impl LocalAssetBudget {
+    fn check(&self, name: &str, file_bytes: u64, read: u64) -> Result<(), Error> {
+        if file_bytes > LOCAL_FILE_BYTES {
+            return Err(invalid(format!("Local artifact {name} exceeds 64 MiB")));
+        }
+        if read > self.0 {
+            return Err(invalid("Local artifact assets exceed 256 MiB in total"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn open_local_asset(root: &Path, path: &Path) -> Result<File, Error> {
+    let save = |error: std::io::Error| invalid(format!("Read {}: {error}", path.display()));
+    let not_regular = || {
+        invalid(format!(
+            "Artifact {} must be a regular file",
+            path.display()
+        ))
+    };
+    if !path.symlink_metadata().map_err(save)?.is_file() {
+        return Err(not_regular());
+    }
+    let file = open_resolved_local_path(root, path).map_err(save)?;
+    if !file.metadata().map_err(save)?.is_file() {
+        return Err(not_regular());
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn open_resolved_local_path(root: &Path, path: &Path) -> std::io::Result<File> {
+    use std::{
+        ffi::CString,
+        io,
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+        },
+    };
+
+    let escape = || io::Error::other("Artifact path escapes its directory");
+    let relative = path.strip_prefix(root).map_err(|_| escape())?;
+    let mut current = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(root)?;
+    let mut parts = relative.components().peekable();
+    while let Some(std::path::Component::Normal(part)) = parts.next() {
+        let name = CString::new(part.as_bytes())?;
+        let flags = libc::O_RDONLY
+            | libc::O_CLOEXEC
+            | libc::O_NOFOLLOW
+            | if parts.peek().is_some() {
+                libc::O_DIRECTORY
+            } else {
+                libc::O_NONBLOCK
+            };
+        // Open relative to a pinned directory so a concurrent rename cannot
+        // redirect the resolved path outside the build. NONBLOCK handles FIFOs.
+        // SAFETY: name is NUL-terminated, current stays open, and no mode is required.
+        let fd = unsafe { libc::openat(current.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: openat returned a new descriptor owned by this call.
+        current = unsafe { File::from_raw_fd(fd) };
+        if parts.peek().is_none() {
+            return Ok(current);
+        }
+    }
+    Err(escape())
+}
+
+#[cfg(not(unix))]
+fn open_resolved_local_path(_root: &Path, path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options.open(path)
+}
+
 pub(super) fn asset(
     root: &Path,
     name: &str,
     hashes: &BTreeMap<String, String>,
     previous: Option<&Artifact>,
     whole_backend: bool,
+    mut budget: Option<&mut LocalAssetBudget>,
 ) -> Result<Arc<Asset>, Error> {
     let path = artifact_path(root, name)?;
 
@@ -126,11 +225,17 @@ pub(super) fn asset(
         .filter(|p| p.manifest.hashes.get(name) == Some(expected))
         .and_then(|p| p.assets.get(name));
 
-    let mut source =
-        File::open(&path).map_err(|e| invalid(format!("Read {}: {e}", path.display())))?;
+    let mut source = if budget.is_some() {
+        open_local_asset(root, &path)?
+    } else {
+        File::open(&path).map_err(|e| invalid(format!("Read {}: {e}", path.display())))?
+    };
 
     let stamp = SourceStamp::read(&path, &source)?;
 
+    if let Some(budget) = &budget {
+        budget.check(name, stamp.len, stamp.len)?;
+    }
     if whole_backend {
         Asset::check_backend_size(name, stamp.len)?;
     }
@@ -142,6 +247,9 @@ pub(super) fn asset(
         && stamp.modified.is_some()
         && previous.source == stamp
     {
+        if let Some(budget) = &mut budget {
+            budget.0 -= stamp.len;
+        }
         return Ok(previous.clone());
     }
 
@@ -156,32 +264,7 @@ pub(super) fn asset(
         None
     };
 
-    let mut hash = Sha256::new();
-
-    let mut len = 0;
-    // The copy/hash buffer bounds memory, never the accepted file size.
-    let mut buffer = [0u8; 64 * 1024];
-
-    loop {
-        let count = source
-            .read(&mut buffer)
-            .map_err(|e| invalid(e.to_string()))?;
-
-        if count == 0 {
-            break;
-        }
-
-        if whole_backend {
-            Asset::check_backend_size(name, len + count as u64)?;
-        }
-        hash.update(&buffer[..count]);
-
-        if let Some(file) = &mut snapshot {
-            file.write_all(&buffer[..count])
-                .map_err(|e| invalid(e.to_string()))?;
-        }
-        len += count as u64;
-    }
+    let (len, hash) = hash_and_spool(&mut source, snapshot.as_mut(), name, whole_backend, budget)?;
 
     if SourceStamp::read(&path, &source)? != stamp {
         return Err(invalid(format!(
@@ -209,6 +292,50 @@ pub(super) fn asset(
     })
 }
 
+fn hash_and_spool(
+    source: &mut File,
+    mut snapshot: Option<&mut tempfile::NamedTempFile>,
+    name: &str,
+    whole_backend: bool,
+    mut budget: Option<&mut LocalAssetBudget>,
+) -> Result<(u64, Sha256), Error> {
+    let mut hash = Sha256::new();
+
+    let mut len = 0;
+    let mut buffer = [0u8; 64 * 1024];
+
+    loop {
+        let limit = budget.as_ref().map_or(buffer.len(), |budget| {
+            (LOCAL_FILE_BYTES.saturating_sub(len).min(budget.0) + 1).min(buffer.len() as u64)
+                as usize
+        });
+        let count = source
+            .read(&mut buffer[..limit])
+            .map_err(|e| invalid(e.to_string()))?;
+
+        if count == 0 {
+            break;
+        }
+
+        if let Some(budget) = &mut budget {
+            budget.check(name, len + count as u64, count as u64)?;
+            budget.0 -= count as u64;
+        }
+        if whole_backend {
+            Asset::check_backend_size(name, len + count as u64)?;
+        }
+        hash.update(&buffer[..count]);
+
+        if let Some(file) = &mut snapshot {
+            file.write_all(&buffer[..count])
+                .map_err(|e| invalid(e.to_string()))?;
+        }
+        len += count as u64;
+    }
+
+    Ok((len, hash))
+}
+
 fn artifact_path(root: &Path, name: &str) -> Result<PathBuf, Error> {
     let requested = root.join(relative_asset_path(name)?);
     let path = requested
@@ -232,4 +359,24 @@ pub(super) fn relative_asset_path(name: &str) -> Result<&Path, Error> {
         return Err(invalid("Artifact paths must stay inside their directory"));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_asset_reads_share_an_aggregate_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().canonicalize().unwrap();
+        let bytes = b"abc";
+        let hash = format!("{:x}", Sha256::digest(bytes));
+        let hashes = BTreeMap::from([("one".into(), hash.clone()), ("two".into(), hash)]);
+        std::fs::write(directory.join("one"), bytes).unwrap();
+        std::fs::write(directory.join("two"), bytes).unwrap();
+        let mut budget = LocalAssetBudget(5);
+        assert!(asset(&directory, "one", &hashes, None, false, Some(&mut budget)).is_ok());
+        let result = asset(&directory, "two", &hashes, None, false, Some(&mut budget));
+        assert!(matches!(result, Err(error) if error.to_string().contains("in total")));
+    }
 }

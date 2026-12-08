@@ -36,7 +36,9 @@ export interface PluginCatalog {
   revision: string;
   plugins: readonly PluginManifest[];
   skipped?: Readonly<Record<string, string>>;
-  problems?: Readonly<Record<string, { phase: "build" | "load"; message: string; at: number }>>;
+  problems?: Readonly<
+    Record<string, { phase: "build" | "load"; message: string; at: number; truncated?: true }>
+  >;
   changedPlugins?: readonly string[];
 }
 export interface PluginAssets {

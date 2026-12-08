@@ -881,7 +881,16 @@ async fn plugins(State(adapter): State<Adapter>) -> Response {
     plugin_result(adapter.server.plugins().await)
 }
 async fn reload_plugin(State(adapter): State<Adapter>, Path(id): Path<String>) -> Response {
-    plugin_result(adapter.server.reload_plugin(id).await)
+    let guard = match plugin_releases::edit_guard(&adapter) {
+        Ok(guard) => guard,
+        Err(error) => return plugin_releases::error_response(error.status, &error.reason),
+    };
+    plugin_result(
+        adapter
+            .server
+            .reload_plugin_with_lease(id, Some(guard))
+            .await,
+    )
 }
 async fn plugin_asset(
     State(adapter): State<Adapter>,

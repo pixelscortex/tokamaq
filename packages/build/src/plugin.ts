@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /** Build source and ask the loopback Runner to publish it. */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { watch } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, rmdir, symlink, unlink } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readlink, rm, rmdir, symlink, unlink } from "node:fs/promises";
 import { request } from "node:http";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readDescriptor } from "./descriptor.ts";
 
@@ -86,7 +86,7 @@ function post(runner: Runner, path: string, value: object): Promise<Record<strin
           "content-type": "application/json",
           "content-length": Buffer.byteLength(body),
         },
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(120_000)]),
       },
       (response) => {
         let text = "";
@@ -132,18 +132,38 @@ async function installedPackage(name: string, paths: readonly string[]) {
   }
 }
 
+const fallbackPrefix = "tokamaq-build-";
+const dependencyLink = process.platform === "win32" ? "junction" : "dir";
+const detach = process.platform === "win32" ? rmdir : unlink;
+
+async function hasBuildDependencies(modules: string) {
+  try {
+    if (!(await lstat(modules)).isSymbolicLink()) return true;
+    const target = resolve(dirname(modules), await readlink(modules));
+    if (
+      dirname(target) === resolve(tmpdir()) &&
+      /^tokamaq-build-[a-zA-Z0-9]{6}$/.test(basename(target)) &&
+      !(await exists(target))
+    ) {
+      await detach(modules);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 async function withBuildDependencies<T>(root: string, build: () => Promise<T>): Promise<T> {
   const modules = join(root, "node_modules");
-  if (await exists(modules)) return build();
+  if (await hasBuildDependencies(modules)) return build();
 
   // Existing build tools resolve packages from source (including tsconfig
-  // extends, CSS imports and Bun's backend build). Give all of them the same
-  // temporary resolution root without installing anything into the project.
-  const fallback = await mkdtemp(join(tmpdir(), "tokamaq-build-"));
-  const links: string[] = [];
-  const scopes = new Set<string>();
+  // extends, CSS imports and Bun's backend build).
+  const fallback = await mkdtemp(join(tmpdir(), fallbackPrefix));
   let attached = false;
-  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const links: string[] = [];
   try {
     const paths = require.resolve.paths("@tokamaq/sdk") ?? [];
     for (const name of [
@@ -161,30 +181,33 @@ async function withBuildDependencies<T>(root: string, build: () => Promise<T>): 
       const target = await installedPackage(name, paths);
       if (!target) continue;
       const link = join(fallback, name);
-      if (name.startsWith("@") && !scopes.has(dirname(link))) {
-        await mkdir(dirname(link));
-        scopes.add(dirname(link));
-      }
-      await symlink(target, link, linkType);
+      await mkdir(dirname(link), { recursive: true });
+      await symlink(target, link, dependencyLink);
       links.push(link);
     }
-    await symlink(fallback, modules, linkType);
+    await symlink(fallback, modules, dependencyLink);
     attached = true;
     return await build();
   } finally {
-    if (attached) await unlink(modules);
-    for (const link of links) await unlink(link);
-    for (const scope of scopes) await rmdir(scope);
-    await rmdir(fallback);
+    if (attached) await detach(modules);
+    if (process.platform === "win32") {
+      for (const link of links) await detach(link);
+    }
+    await rm(fallback, { recursive: true, force: true });
   }
 }
 
+let compiler: ChildProcess | undefined;
+const shutdown = new AbortController();
+
 function compile(root: string) {
+  shutdown.signal.throwIfAborted();
   return new Promise<{ folder?: string; error: string }>((resolve, reject) => {
     const child = spawn(process.execPath, [builder, root], {
       env: { ...process.env, TOKAMAQ_BUILD_PRINT_DIRECTORY: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    compiler = child;
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
@@ -192,8 +215,12 @@ function compile(root: string) {
       process.stderr.write(text);
       stderr += text;
     });
-    child.on("error", reject);
+    let failure: Error | undefined;
+    child.on("error", (error) => (failure = error));
     child.on("close", (code) => {
+      compiler = undefined;
+      if (failure) return reject(failure);
+      if (shutdown.signal.aborted) return reject(shutdown.signal.reason);
       if (code === 0) {
         const lines = stdout.trimEnd().split("\n");
         try {
@@ -238,6 +265,7 @@ function reason(error: unknown) {
 }
 
 async function load(root: string) {
+  if (shutdown.signal.aborted) return false;
   const id = await sourceId(root);
   const target = await connect().then(
     (runner) => ({ runner }),
@@ -248,9 +276,11 @@ async function load(root: string) {
   try {
     ({ folder, error: message } = await withBuildDependencies(root, () => compile(root)));
   } catch (error) {
+    if (shutdown.signal.aborted) return false;
     message = reason(error);
     console.error(message);
   }
+  if (shutdown.signal.aborted) return false;
   if (!folder) {
     if (id) {
       try {
@@ -278,13 +308,28 @@ async function load(root: string) {
     console.log(`loaded ${result.id} ${result.revision}`);
     return true;
   } catch (error) {
+    if (shutdown.signal.aborted) return false;
     console.error(reason(error));
     console.log("failed load");
     return false;
   }
 }
 
-function watchSource(root: string) {
+function stopCompiler(signal: NodeJS.Signals) {
+  if (shutdown.signal.aborted) {
+    compiler?.kill("SIGKILL");
+    return;
+  }
+  shutdown.abort(new Error(`Interrupted by ${signal}`));
+  if (compiler) {
+    const child = compiler;
+    child.kill(signal);
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+    child.once("close", () => clearTimeout(timeout));
+  }
+}
+
+export function watchSource(root: string, runLoad = load) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   let queued = false;
@@ -296,11 +341,17 @@ function watchSource(root: string) {
       return;
     }
     busy = true;
-    process.exitCode = (await load(root)) ? 0 : 1;
-    busy = false;
-    if (queued) {
-      queued = false;
-      void run();
+    try {
+      process.exitCode = (await runLoad(root)) || stopped ? 0 : 1;
+    } catch (error) {
+      console.error(reason(error));
+      process.exitCode = 1;
+    } finally {
+      busy = false;
+      if (queued) {
+        queued = false;
+        void run();
+      }
     }
   }
   const watcher = watch(root, { recursive: true }, (_event, file) => {
@@ -322,22 +373,35 @@ function watchSource(root: string) {
     clearTimeout(timer);
     watcher.close();
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  shutdown.signal.addEventListener(
+    "abort",
+    () => {
+      stop();
+      process.exitCode = 0;
+    },
+    { once: true },
+  );
   watcher.on("error", (error) => {
     console.error(reason(error));
     process.exitCode = 1;
     stop();
   });
   void run();
+  return stop;
 }
 
-const [command, folder, flag, ...rest] = process.argv.slice(2);
-if (command !== "load" || !folder || (flag !== undefined && flag !== "--watch") || rest.length > 0) {
-  console.error("Usage: tokamaq-plugin load <folder> [--watch]");
-  process.exitCode = 1;
-} else if (flag === "--watch") {
-  watchSource(resolve(folder));
-} else {
-  process.exitCode = (await load(resolve(folder))) ? 0 : 1;
+if (import.meta.main) {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => stopCompiler(signal));
+  }
+  const [command, folder, flag, ...rest] = process.argv.slice(2);
+  if (command !== "load" || !folder || (flag !== undefined && flag !== "--watch") || rest.length > 0) {
+    console.error("Usage: tokamaq-plugin load <folder> [--watch]");
+    process.exitCode = 1;
+  } else if (flag === "--watch") {
+    watchSource(resolve(folder));
+  } else {
+    const ok = await load(resolve(folder));
+    process.exitCode = shutdown.signal.aborted ? 130 : ok ? 0 : 1;
+  }
 }

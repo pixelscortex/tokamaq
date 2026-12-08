@@ -13,6 +13,19 @@ impl Artifact {
         manifest: Manifest,
         previous: Option<&Artifact>,
     ) -> Result<Self, Error> {
+        Self::read_with_budget(directory, manifest, previous, None)
+    }
+
+    pub(crate) fn read_local(directory: &Path, manifest: Manifest) -> Result<Self, Error> {
+        Self::read_with_budget(directory, manifest, None, Some(Default::default()))
+    }
+
+    fn read_with_budget(
+        directory: &Path,
+        manifest: Manifest,
+        previous: Option<&Artifact>,
+        mut budget: Option<super::assets::LocalAssetBudget>,
+    ) -> Result<Self, Error> {
         let root = directory
             .canonicalize()
             .map_err(|e| invalid(e.to_string()))?;
@@ -32,6 +45,16 @@ impl Artifact {
             )));
         }
 
+        let mut read_asset = |name: &str, whole_backend| {
+            asset(
+                &root,
+                name,
+                &manifest.hashes,
+                previous,
+                whole_backend,
+                budget.as_mut(),
+            )
+        };
         let mut assets = BTreeMap::new();
 
         for name in names {
@@ -50,18 +73,12 @@ impl Artifact {
                     .http
                     .as_ref()
                     .is_some_and(|entry| name == &entry.code || name == &entry.map);
-            assets.insert(
-                name.clone(),
-                asset(&root, name, &manifest.hashes, previous, whole_backend)?,
-            );
+            assets.insert(name.clone(), read_asset(name, whole_backend)?);
         }
 
         if manifest.hashes.contains_key(TRANSACTIONS) {
             for name in transactions {
-                assets.insert(
-                    name.to_owned(),
-                    asset(&root, name, &manifest.hashes, previous, true)?,
-                );
+                assets.insert(name.to_owned(), read_asset(name, true)?);
             }
         }
 
@@ -104,20 +121,31 @@ impl Artifact {
         let save = |error: std::io::Error| invalid(format!("Stage local build: {error}"));
         // Install the very bytes that passed validation, even if a build in
         // the source folder publishes new files while the request is running.
+        let mut directories = BTreeSet::from([directory.to_owned()]);
         for (name, asset) in &self.assets {
             let path = directory.join(super::assets::relative_asset_path(name)?);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(save)?;
+                directories.extend(
+                    parent
+                        .ancestors()
+                        .take_while(|path| *path != directory)
+                        .map(Path::to_owned),
+                );
             }
-            std::fs::copy(asset.path(), &path).map_err(save)?;
-            File::open(path)
-                .and_then(|file| file.sync_all())
-                .map_err(save)?;
+            let mut source = File::open(asset.path()).map_err(save)?;
+            let mut destination = File::create(path).map_err(save)?;
+            std::io::copy(&mut source, &mut destination).map_err(save)?;
+            destination.sync_all().map_err(save)?;
         }
         let manifest = File::create(directory.join("manifest.json")).map_err(save)?;
         serde_json::to_writer(&manifest, &self.manifest)
             .map_err(|error| invalid(format!("Stage local manifest: {error}")))?;
-        manifest.sync_all().map_err(save)
+        manifest.sync_all().map_err(save)?;
+        for directory in directories.into_iter().rev() {
+            super::install::sync_dir(&directory).map_err(save)?;
+        }
+        Ok(())
     }
 
     pub(super) async fn transactions(&self) -> Result<Option<Arc<Bundle>>, Error> {
