@@ -89,6 +89,7 @@ fn serve(
         access,
         "fixture-runner".into(),
         axum::routing::get(|| async { "unused" }),
+        false,
     );
     #[cfg(not(feature = "local-runtime"))]
     websocket::serve_with_access(listener, server, shutdown, Some(access))
@@ -596,4 +597,108 @@ async fn check_abort_grace(origin: &str, route: &str) {
     assert!(start.elapsed() >= Duration::from_millis(400));
     // The child's orphan cleanup alone waits two seconds.
     assert!(start.elapsed() < Duration::from_millis(1800));
+}
+
+#[cfg(feature = "local-runtime")]
+#[path = "support/local_runtime.rs"]
+mod local_runtime;
+
+#[cfg(feature = "local-runtime")]
+#[test]
+fn caller_action_grant_routes_http_calls_as_the_original_caller() {
+    let fixture = build_fixture();
+    let output = Command::new("proto")
+        .args([
+            "run",
+            "bun",
+            "--",
+            "packages/server/tests/caller-grant-http.mjs",
+        ])
+        .arg(local_runtime::runner())
+        .arg(fixture.path())
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
+async fn hosted_server_action_cannot_mint_without_a_connected_runner() {
+    use futures_util::{SinkExt, StreamExt};
+    use server::{identity::Identities, websocket::HostedWeb};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+
+    let fixture = build_fixture();
+    let backend = Backend::start_plugins(
+        Storage::Memory,
+        PoolConfig::default(),
+        &fixture.path().join("plugins"),
+    )
+    .await
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let token = "fixture-bootstrap-device-key-32-chars";
+    let identities = Arc::new(Identities::bootstrap(token));
+    let owner = identities.identify(token).unwrap();
+    let (_, key) = identities.issue_device(&owner.id, "Fixture").unwrap();
+    let access = websocket::LocalAccess {
+        token: token.into(),
+        identity: json!({}),
+    };
+    std::fs::write(fixture.path().join("index.html"), "fixture").unwrap();
+    let web = HostedWeb::configure(Some(fixture.path().to_owned()), addr).unwrap();
+    let (stop, wait) = oneshot::channel();
+    let serving = tokio::spawn(websocket::serve_with_identities(
+        listener,
+        backend.server().clone(),
+        async {
+            let _ = wait.await;
+        },
+        Some(access),
+        web,
+        identities,
+    ));
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("authorization", format!("Bearer {key}").parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+        .send(Message::Text(
+            json!({
+                "type":"action","id":1,"name":"http-proxy/ops:mintHere","args":{"ttl":60000}
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let response: Value = timeout(Duration::from_secs(10), async {
+        loop {
+            let event: Value =
+                serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap())
+                    .unwrap();
+            if event["type"] == "response" && event["id"] == 1 {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        response["result"]["Err"].to_string().contains(
+            "caller grants are not available on a Runner connected to a hosted Server yet"
+        ),
+        "{response}"
+    );
+    drop(socket);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    backend.close().await.unwrap();
 }

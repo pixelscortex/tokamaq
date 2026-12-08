@@ -28,6 +28,7 @@ pub(crate) use runner_upstream::runner_hashes;
 
 pub type RunnerFuture = Pin<Box<dyn Future<Output = Result<Json, engine::CallError>> + Send>>;
 pub(crate) type RunnerDispatch = Arc<dyn Fn(RunnerAction) -> RunnerFuture + Send + Sync>;
+pub(crate) mod caller_grants;
 mod http;
 mod storage;
 pub(crate) use http::HttpCalls;
@@ -92,6 +93,11 @@ impl Placement {
             hook_plans: hook_plans.unwrap_or(false),
             point_plans: point_plans.unwrap_or(false),
         }
+    }
+
+    pub(crate) fn declared_target(mut self) -> Self {
+        self.on = None;
+        self
     }
 
     pub fn response(&self, value: Json) -> Json {
@@ -413,6 +419,7 @@ impl<'a> ActionStageExecutor<'a> {
         note: CallNote,
         input: Json,
     ) -> Result<Json, engine::CallError> {
+        note.check_grant()?;
         let environment = Arc::new(crate::environment::Snapshot::new(
             Some(self.generation),
             Some(&hook.owner),
@@ -554,6 +561,7 @@ pub(crate) struct ActionContext {
 
 pub(crate) struct NestedCall {
     pub http_root: bool,
+    pub public: bool,
     pub note: CallNote,
     pub generation: Option<Arc<Loaded>>,
     pub lifetime: Option<CancellationToken>,
@@ -625,6 +633,8 @@ pub(crate) fn operations(
     )?;
     if let (Some(loaded), Some(owner)) = (&generation, &owner) {
         register_storage(&mut ops, &commands, loaded, owner, &context)?;
+        caller_grants::register(&mut ops, &context.runner, loaded, owner, &context.note)?;
+        register_public_list(&mut ops, loaded, owner, &commands, &context)?;
         register_plugin_call(
             &mut ops,
             loaded.clone(),
@@ -693,6 +703,7 @@ struct ActionPoints {
 
 impl ActionPoints {
     async fn invoke(&self, payload: Json) -> Result<Json, engine::CallError> {
+        self.context.note.check_grant()?;
         let target = payload["name"]
             .as_str()
             .and_then(|name| self.targets.get(name))
@@ -788,6 +799,7 @@ pub(crate) fn register_nested_calls(
                     &commands,
                     NestedCall {
                         http_root: false,
+                        public: false,
                         note,
                         generation,
                         lifetime,
@@ -809,6 +821,38 @@ pub(crate) fn register_nested_calls(
     Ok(())
 }
 
+fn register_public_list(
+    ops: &mut OpRegistry,
+    loaded: &Arc<Loaded>,
+    owner: &str,
+    commands: &mpsc::WeakSender<Command>,
+    context: &ActionContext,
+) -> Result<(), engine::Error> {
+    let (loaded, owner, commands, lifetime, note) = (
+        loaded.clone(),
+        owner.to_owned(),
+        commands.clone(),
+        context.lifetime.clone(),
+        context.note.clone(),
+    );
+    ops.register_call("functions.list", move |_| {
+        let (loaded, owner, commands, lifetime, note) = (
+            loaded.clone(),
+            owner.clone(),
+            commands.clone(),
+            lifetime.clone(),
+            note.clone(),
+        );
+        async move {
+            loaded.require_permission(&owner, "functions:list")?;
+            let lifetime = lifetime.unwrap_or_default();
+            let current = current_plugins(&commands, &lifetime).await?;
+            note.check_grant()?;
+            current.public_functions(&owner).map_err(Into::into)
+        }
+    })
+}
+
 fn register_plugin_call(
     ops: &mut OpRegistry,
     loaded: Arc<Loaded>,
@@ -817,86 +861,132 @@ fn register_plugin_call(
     process: Arc<Supervisor>,
     context: &ActionContext,
 ) -> Result<(), engine::Error> {
-    let catalog = loaded.clone();
-    let caller = owner;
-    let ActionContext {
-        note,
-        runner,
-        lifetime,
-        ..
-    } = context.clone();
-    ops.register_call("plugin.call", move |payload| {
-        let loaded = catalog.clone();
-        let owner = caller.clone();
-        let commands = commands.clone();
-        let process = process.clone();
-        let runner = runner.clone();
-        let note = note.clone();
-        let lifetime = lifetime.clone();
-        async move {
-            let loaded = match &lifetime {
-                Some(token) => current_plugins(&commands, token).await?,
-                None => loaded,
-            };
-            if !loaded.catalog.plugins.contains_key(&owner) {
-                return Err("Calling plugin was removed".into());
-            }
-            let name = payload["name"]
-                .as_str()
-                .ok_or("plugin call requires a function name")?;
-            let args = payload
-                .get("args")
-                .ok_or("plugin call requires args")?
-                .clone();
-            let contract = payload.get("contract").and_then(Json::as_str);
-            let target = loaded.action_target(&owner, name, contract)?;
-            target.kind.check_requested(&payload)?;
-            if target.kind != FunctionKind::Action {
-                let (reply, wait) = oneshot::channel();
-                return NestedCall::send(
-                    &commands,
-                    NestedCall {
-                        http_root: false,
-                        note,
-                        generation: Some(loaded),
-                        lifetime,
-                        owner: Some(owner),
-                        name: name.into(),
-                        args,
-                        kind: target.kind,
-                        contract: contract.map(str::to_owned),
-                        reply,
-                    },
-                    wait,
-                )
-                .await
-                .map_err(Into::into);
-            }
-            if note.is_http() {
-                note.check_anonymous_scope(&target, &owner)?;
-            }
-            let note = note.enter(name, Some(&target.args), &args)?;
-            let on = requested_placement(&payload)?;
-            run_nested_action(
-                loaded,
-                target,
-                commands,
-                process,
-                ActionContext {
+    let calls = ActionCalls {
+        loaded,
+        owner,
+        commands,
+        process,
+        runner: context.runner.clone(),
+        note: context.note.clone(),
+        lifetime: context.lifetime.clone(),
+    };
+    for (operation, public) in [("plugin.call", false), ("functions.call", true)] {
+        let calls = calls.clone();
+        ops.register_call(operation, move |payload| {
+            calls.clone().call(payload, public)
+        })?;
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+struct ActionCalls {
+    loaded: Arc<Loaded>,
+    owner: String,
+    commands: mpsc::WeakSender<Command>,
+    process: Arc<Supervisor>,
+    runner: Arc<Machines>,
+    note: CallNote,
+    lifetime: Option<CancellationToken>,
+}
+
+impl ActionCalls {
+    async fn call(self, payload: Json, public: bool) -> Result<Json, engine::CallError> {
+        let Self {
+            loaded,
+            owner,
+            commands,
+            process,
+            runner,
+            note,
+            lifetime,
+        } = self;
+        note.check_grant()?;
+        if public {
+            loaded.require_permission(&owner, "functions:call")?;
+        }
+        let loaded = if public || lifetime.is_some() {
+            current_plugins(&commands, &lifetime.clone().unwrap_or_default()).await?
+        } else {
+            loaded
+        };
+        if !loaded.catalog.plugins.contains_key(&owner) {
+            return Err("Calling plugin was removed".into());
+        }
+        let name = payload["name"]
+            .as_str()
+            .ok_or("plugin call requires a function name")?;
+        let args = payload
+            .get("args")
+            .ok_or("plugin call requires args")?
+            .clone();
+        let (target, contract) =
+            resolve_action_call(&loaded, &owner, name, &note, &payload, public)?;
+        if target.kind != FunctionKind::Action {
+            let (reply, wait) = oneshot::channel();
+            return NestedCall::send(
+                &commands,
+                NestedCall {
+                    http_root: false,
+                    public,
                     note,
-                    runner,
+                    generation: Some(loaded),
                     lifetime,
-                    qualified: None,
-                    dispatch: None,
+                    owner: Some(owner),
+                    name: name.into(),
+                    args,
+                    kind: target.kind,
+                    contract: contract.map(str::to_owned),
+                    reply,
                 },
-                args,
-                (owner, on),
+                wait,
             )
             .await
+            .map_err(Into::into);
         }
-    })?;
+        if note.is_http() {
+            note.check_anonymous_scope(&target, &owner)?;
+        }
+        let note = note.enter(name, Some(&target.args), &args)?;
+        let on = if public {
+            None
+        } else {
+            requested_placement(&payload)?
+        };
+        run_nested_action(
+            loaded,
+            target,
+            commands,
+            process,
+            ActionContext {
+                note,
+                runner,
+                lifetime,
+                qualified: None,
+                dispatch: None,
+            },
+            args,
+            ((!public).then_some(owner), on),
+        )
+        .await
+    }
+}
 
-    Ok(())
+fn resolve_action_call<'a>(
+    loaded: &Loaded,
+    owner: &str,
+    name: &str,
+    note: &CallNote,
+    payload: &'a Json,
+    public: bool,
+) -> Result<(crate::plugins::Target, Option<&'a str>), String> {
+    if public {
+        return Ok((loaded.public_target(owner, name, note)?, None));
+    }
+    let contract = payload.get("contract").and_then(Json::as_str);
+    let target = loaded.action_target(owner, name, contract)?;
+    target.kind.check_requested(payload)?;
+    Ok((target, contract))
 }
 
 async fn run_nested_action(
@@ -906,13 +996,16 @@ async fn run_nested_action(
     process: Arc<Supervisor>,
     parent: ActionContext,
     args: Json,
-    (caller, on): (String, Option<ActionTarget>),
+    (caller, on): (Option<String>, Option<ActionTarget>),
 ) -> Result<Json, engine::CallError> {
+    parent.note.check_grant()?;
     let destination = resolve(
         Some(&loaded),
         Some(&target),
         &Placement::new(on, None, None, None),
-        Some((&caller, parent.lifetime.is_none())),
+        caller
+            .as_deref()
+            .map(|caller| (caller, parent.lifetime.is_none())),
         &parent.runner,
         &parent.note,
     );

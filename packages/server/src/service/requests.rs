@@ -11,6 +11,11 @@ struct RequestCaller {
     placement: Placement,
 }
 
+enum CallerOperation {
+    Value(Json),
+    Call(String, FunctionKind),
+}
+
 impl Coordinator {
     pub(super) async fn action(&mut self, session: u64, auth: SessionAuth, action: Action) {
         // Admission transfers call ownership to the coordinator. Disconnect
@@ -73,6 +78,10 @@ impl Coordinator {
                 local_parent,
                 placement,
             } => match self.request_caller(session, auth, &name, &args, local_parent, placement) {
+                Ok(caller) if name == "tokamaq:callerOperation" => {
+                    self.respond_caller_operation(session, id, caller, expected, args)
+                        .await;
+                }
                 Ok(caller) => self.call(session, id, name, args, expected, caller).await,
                 Err(error) => self.respond(session, id, Err(error)),
             },
@@ -101,13 +110,15 @@ impl Coordinator {
     ) -> Result<RequestCaller, String> {
         // A socket may already have admitted a write when its member
         // was revoked. It must not recreate rows after cleanup.
-        if matches!(name, window_state::WRITE | "tokamaq:callerStorage")
-            && session.revoked.is_cancelled()
+        if matches!(
+            name,
+            window_state::WRITE | "tokamaq:callerStorage" | "tokamaq:callerOperation"
+        ) && session.revoked.is_cancelled()
         {
             return Err("Session has been revoked".into());
         }
         let auth = session.caller.read().expect("auth lock").clone();
-        let note = if let Some(WindowParent {
+        let mut note = if let Some(WindowParent {
             depth,
             thread,
             proof,
@@ -115,6 +126,19 @@ impl Coordinator {
         }) = local_parent
             && (session.local_continuations || proof.is_some())
         {
+            let args_use_caller_depth =
+                name != "tokamaq:callerOperation" || args["operation"] == "functions.call";
+            let (name, args) =
+                if name == "tokamaq:callerOperation" && args["operation"] == "functions.call" {
+                    (
+                        args["payload"]["name"]
+                            .as_str()
+                            .ok_or("Missing public function name")?,
+                        &args["payload"]["args"],
+                    )
+                } else {
+                    (name, args)
+                };
             let validator = self
                 .plugins
                 .as_ref()
@@ -138,14 +162,20 @@ impl Coordinator {
                 }
                 note
             };
-            parent
-                .enter(name, validator, args)
-                .map_err(|error| error.to_string())?
+            parent.check_grant()?;
+            if args_use_caller_depth {
+                parent
+                    .enter(name, validator, args)
+                    .map_err(|error| error.to_string())?
+            } else {
+                parent
+            }
         } else {
             // A caller action in a hosted window can make public calls without
             // letting the socket supply inherited context.
             Some(auth.clone()).into()
         };
+        note.session_revoked = Some(session.revoked.clone());
         Ok(RequestCaller {
             auth,
             note,
@@ -242,5 +272,116 @@ impl Coordinator {
         self.drain_changes();
         self.refresh().await; // Writer barrier precedes response on the SAME queue.
         self.respond_call(session, id, result);
+    }
+
+    async fn respond_caller_operation(
+        &mut self,
+        session: u64,
+        id: u64,
+        caller: RequestCaller,
+        expected: Option<FunctionKind>,
+        args: Json,
+    ) {
+        let result = Box::pin(self.caller_operation(
+            session,
+            id,
+            caller.note,
+            caller.placement,
+            expected,
+            args,
+        ))
+        .await;
+        if let Some(result) = result {
+            self.respond_call(session, id, result);
+        }
+    }
+
+    async fn caller_operation(
+        &mut self,
+        session: u64,
+        id: u64,
+        note: CallNote,
+        placement: Placement,
+        expected: Option<FunctionKind>,
+        args: Json,
+    ) -> Option<Result<Json, CallError>> {
+        let Some(loaded) = self.plugins.clone() else {
+            return Some(Err("Plugin catalog unavailable".into()));
+        };
+        let target = (|| -> Result<_, String> {
+            let owner = note
+                .window_plugin
+                .as_deref()
+                .filter(|owner| args["plugin"].as_str() == Some(*owner))
+                .ok_or("A matching caller action is required")?;
+            let artifact = note
+                .window_artifact
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .filter(|artifact| {
+                    loaded
+                        .catalog
+                        .plugins
+                        .get(owner)
+                        .is_some_and(|active| Arc::ptr_eq(active, artifact))
+                })
+                .ok_or("Caller action belongs to a retired plugin build")?;
+            let payload = &args["payload"];
+            match args["operation"].as_str() {
+                Some("functions.list") => {
+                    loaded.public_functions(owner).map(CallerOperation::Value)
+                }
+                Some(operation @ ("callerGrant.mint" | "callerGrant.revoke")) => {
+                    if operation == "callerGrant.mint"
+                        && !self.sessions[&session].auth.local_continuations
+                    {
+                        return Err(crate::actions::caller_grants::CONNECTED_RUNNER_ERROR.into());
+                    }
+                    self.runner
+                        .caller_grant(&artifact, &note, operation, payload)
+                        .map(CallerOperation::Value)
+                }
+                Some("functions.call") => {
+                    let name = payload["name"]
+                        .as_str()
+                        .ok_or("Missing public function name")?;
+                    let target = loaded.public_target(owner, name, &note)?;
+                    target.kind.check_nested(expected)?;
+                    Ok(CallerOperation::Call(name.to_owned(), target.kind))
+                }
+                _ => Err("Unknown caller action operation".to_owned()),
+            }
+        })();
+        let (name, kind) = match target {
+            Ok(CallerOperation::Call(name, kind)) => (name, kind),
+            Ok(CallerOperation::Value(value)) => return Some(Ok(value)),
+            Err(error) => return Some(Err(error.into())),
+        };
+        let payload = args["payload"]["args"].clone();
+        if kind == FunctionKind::Action {
+            self.start_action(
+                session,
+                id,
+                name,
+                payload,
+                ActionCall {
+                    note,
+                    placement: placement.declared_target(),
+                },
+            );
+            return None;
+        }
+        let result = self
+            .invoke_function_in(
+                Some(loaded),
+                &name,
+                payload,
+                kind == FunctionKind::Mutation,
+                note,
+            )
+            .await;
+        self.drain_changes();
+        self.refresh().await;
+        Some(result)
     }
 }

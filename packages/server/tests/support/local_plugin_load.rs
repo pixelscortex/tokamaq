@@ -80,6 +80,7 @@ impl Workspace {
                 access,
                 CONTROL.into(),
                 axum::routing::get(|| async {}),
+                false,
             ))
         };
         let client = reqwest::Client::builder()

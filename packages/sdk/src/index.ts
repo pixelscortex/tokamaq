@@ -124,3 +124,5 @@ export { httpAction, type HttpActionContext, type HttpActionDefinition } from ".
 
 export type { ActionStorage, FileRecord, StorageReader, StorageWriter } from "./storage";
 export type { CallerStorage } from "./caller-storage";
+
+export type { CallerGrant, CallerGrants, PublicFunction, PublicFunctions } from "./public-functions";

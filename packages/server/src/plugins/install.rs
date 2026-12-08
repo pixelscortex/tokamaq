@@ -158,6 +158,7 @@ impl Change {
                 for (id, build) in builds {
                     let target = root.join(id);
                     if check_target(&target, id, &folders, false)? {
+                        check_release_permissions(id, catalog, &target, build.stage.path())?;
                         plan.backups.insert(target.clone());
                     }
                     plan.builds.push((target, &build.stage));
@@ -185,6 +186,42 @@ impl Change {
         }
         Ok(plan)
     }
+}
+
+fn check_release_permissions(
+    id: &str,
+    catalog: &Catalog,
+    target: &Path,
+    stage: &Path,
+) -> Result<(), Error> {
+    let installed;
+    let previous = if let Some(active) = catalog.plugins.get(id) {
+        &active.manifest
+    } else {
+        installed = Manifest::read(target)?;
+        &installed
+    };
+    let candidate = Manifest::read(stage)?;
+    let added: Vec<_> = ["functions:call", super::CALLER_GRANT_PERMISSION]
+        .into_iter()
+        .filter(|permission| {
+            let declares = |manifest: &Manifest| {
+                manifest
+                    .plugin
+                    .permissions
+                    .iter()
+                    .any(|entry| entry == permission)
+            };
+            declares(&candidate) && !declares(previous)
+        })
+        .collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "{id}: release upgrade requires approval for added permissions: {}. This installer cannot approve added permissions",
+        added.join(", ")
+    )))
 }
 
 fn check_target(

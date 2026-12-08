@@ -22,6 +22,12 @@ import {
 } from "./internal/contracts";
 import { bindMachineScope } from "./internal/machine-scope";
 import { Visibility } from "./visibility";
+import {
+  bindCallerGrants,
+  bindPublicFunctions,
+  type CallerGrants,
+  type PublicFunctions,
+} from "./public-functions";
 import { bindPoint, type PointLifetime } from "./points";
 
 export type FunctionKind = "query" | "mutation" | "action";
@@ -73,10 +79,10 @@ export interface CallContext {
 
 export function callContext(
   auth: AuthContext | null,
-  note?: CallContext | null,
+  note?: (CallContext & { threadFixed?: true }) | null,
   threadId?: Id<"threads">,
 ): CallContext {
-  const thread = note?.threadId ?? threadId;
+  const thread = note?.threadId ?? (note?.threadFixed ? undefined : threadId);
   return Object.freeze({
     user: auth ? Object.freeze({ ...auth.user }) : null,
     device: auth ? Object.freeze({ ...auth.device }) : null,
@@ -160,6 +166,7 @@ type RunFunction<K extends FunctionKind> = <A, R>(
 export interface QueryContext<M extends DataModel> extends ContractContext {
   readonly auth: AuthContext;
   readonly call: CallContext;
+  readonly functions: PublicFunctions;
   readonly db: DatabaseReader<M>;
   readonly storage: StorageReader;
   runQuery: RunFunction<"query">;
@@ -169,6 +176,7 @@ export interface QueryContext<M extends DataModel> extends ContractContext {
 export interface MutationContext<M extends DataModel> extends ContractContext {
   readonly auth: AuthContext;
   readonly call: CallContext;
+  readonly functions: PublicFunctions;
   readonly db: DatabaseWriter<M>;
   readonly storage: StorageWriter;
   runQuery: RunFunction<"query">;
@@ -182,6 +190,8 @@ export interface ActionContext extends ContractContext {
   readonly storage: ActionStorage;
   readonly auth: AuthContext;
   readonly call: CallContext;
+  readonly functions: PublicFunctions;
+  readonly callerGrant: CallerGrants;
   use<T>(api: T): PluginCalls<T, FunctionKind>;
   readonly signal?: HostBridge["signal"];
   readonly crypto: {
@@ -229,7 +239,18 @@ export function requireActionMachine(message = "This needs a machine"): never {
   throw new NoMachineError(message);
 }
 
+function utf8Length(value: string): number {
+  if (value.length > 1024) return value.length;
+  let bytes = 0;
+  for (const character of value) {
+    const point = character.codePointAt(0)!;
+    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+  }
+  return bytes;
+}
+
 const definitionBrand = Symbol("tokamaq.function");
+const fixedThreadSupport = Symbol.for("tokamaq.fixed-caller-thread");
 
 export interface FunctionDefinition<
   K extends FunctionKind = FunctionKind,
@@ -241,6 +262,7 @@ export interface FunctionDefinition<
   readonly kind: K;
   readonly visibility: V;
   readonly args: ValidatorDescription;
+  readonly description?: string;
   readonly returns?: ValidatorDescription;
   readonly on?: ActionTarget;
   readonly _types?: { args: A; result: R };
@@ -252,6 +274,7 @@ type ReturnValidator = Validator<unknown> | undefined;
 
 type FunctionOptions<K extends FunctionKind, M extends DataModel, F extends Fields, R, S> = {
   args?: F;
+  description?: string;
   returns?: S;
   on?: K extends "action" ? ActionTarget : never;
   handler: (
@@ -310,6 +333,8 @@ function actionContext(
   const run = (kind: FunctionKind) => bindActionCall(bridge, kind);
   const context = Object.freeze({
     call,
+    functions: bindPublicFunctions(bridge),
+    callerGrant: bindCallerGrants(bridge),
     storage: bridge.proc
       ? createCallerStorage(bridge)
       : on === undefined || on === "server"
@@ -381,11 +406,20 @@ function builder<
       args: ObjectValue<F>,
     ) => R;
     const returns = definition.returns?.description;
+    const documentation = definition.description;
+    if (
+      documentation !== undefined &&
+      (typeof documentation !== "string" || utf8Length(documentation) > 1024)
+    ) {
+      throw new Error("Function description must be a string of at most 1024 UTF-8 bytes");
+    }
     return Object.freeze({
       [definitionBrand]: true as const,
+      [fixedThreadSupport]: true,
       kind,
       visibility,
       args: description,
+      ...(documentation === undefined ? {} : { description: documentation }),
       ...(returns ? { returns } : {}),
       ...(definition.on === undefined ? {} : { on: definition.on }),
       ...(kind === "action" && definition.on === "caller"
@@ -430,7 +464,9 @@ function builder<
         const call = callContext(
           auth,
           host.call,
-          host.proc && !host.call?.threadId ? threadArgument(description, args) : undefined,
+          host.proc && !host.call?.threadId && !host.call?.threadFixed
+            ? threadArgument(description, args)
+            : undefined,
         );
         const caller = () => {
           if (!auth) throw new Error("There is no caller before sign-in");
@@ -451,6 +487,8 @@ function builder<
             : bindPoint(
                 Object.freeze({
                   call,
+                  functions: bindPublicFunctions(host),
+                  callerGrant: bindCallerGrants(host),
                   get auth() {
                     return caller();
                   },
@@ -561,6 +599,7 @@ export const mutation = builder<"mutation", LooseModel>("mutation", Visibility.P
 type ActionBuilder<V extends Visibility> = {
   <F extends Fields = Record<never, never>, R = unknown>(definition: {
     on: "caller";
+    description?: string;
     returns?: Validator<unknown>;
     args?: F;
     handler: (ctx: CallerActionContext, args: ObjectValue<F>) => R;
@@ -569,12 +608,14 @@ type ActionBuilder<V extends Visibility> = {
   };
   <A = any, R = unknown>(definition: {
     on: "caller";
+    description?: string;
     returns?: Validator<unknown>;
     args?: undefined;
     handler: (ctx: CallerActionContext, args: A) => R;
   }): FunctionDefinition<"action", A, WireResult<R | MachineFailure>, V> & { readonly on: "caller" };
   <F extends Fields = Record<never, never>, R = unknown>(definition: {
     on: MachineId;
+    description?: string;
     args?: F;
     handler: (ctx: CallerActionContext, args: ObjectValue<F>) => R;
   }): FunctionDefinition<"action", ObjectValue<F>, WireResult<R | MachineFailure>, V> & {
@@ -582,6 +623,7 @@ type ActionBuilder<V extends Visibility> = {
   };
   <F extends Fields = Record<never, never>, R = unknown>(definition: {
     on?: "server";
+    description?: string;
     returns?: Validator<unknown>;
     args?: F;
     handler: (ctx: ActionContext, args: ObjectValue<F>) => R;
@@ -674,6 +716,7 @@ export function functionMetadata(registry: FunctionRegistry): {
   kind: FunctionKind;
   args: ValidatorDescription;
   returns?: ValidatorDescription;
+  description?: string;
   visibility: Visibility;
   on?: ActionTarget;
 }[] {
@@ -683,6 +726,7 @@ export function functionMetadata(registry: FunctionRegistry): {
     args: definition.args,
     ...(definition.returns ? { returns: definition.returns } : {}),
     visibility: definition.visibility,
+    ...(definition.description === undefined ? {} : { description: definition.description }),
     ...(definition.on === undefined ? {} : { on: definition.on }),
   }));
 }
@@ -700,9 +744,12 @@ export async function invokeFunction(
   const thread = recordThread && threadArgument(definition.args, args);
   if (thread) recordThread(thread);
   const note = await callHost(host, "auth.current", { call: true });
+  if (note?.threadFixed && !note.threadId && thread && !Object.hasOwn(definition, fixedThreadSupport))
+    throw new Error(
+      "Rebuild this caller action before using a threadless caller grant with a thread argument",
+    );
   const auth =
     note && note.user !== null && note.device !== null ? { user: note.user, device: note.device } : null;
-  const threadId = note?.threadId ?? thread;
   const invoke = () =>
     definition.invoke(args, {
       auth,
@@ -712,7 +759,7 @@ export async function invokeFunction(
         name: request.name,
         declared: (registry as PointRegistry)[registryPoints]?.[request.name],
       },
-      call: callContext(auth, note, threadId),
+      call: { ...callContext(auth, note, thread), threadFixed: note?.threadFixed },
       signal: host.signal,
       retiring: host.retiring,
       proc: host.proc,

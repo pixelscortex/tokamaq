@@ -263,11 +263,26 @@ fn busy() -> Response {
 
 async fn run_request(
     state: HttpActions,
-    (route, calls): (Route, HttpCalls),
+    (route, mut calls): (Route, HttpCalls),
     request: Request,
     plugin: &str,
 ) -> Response {
-    let (parts, incoming) = request.into_parts();
+    let (mut parts, incoming) = request.into_parts();
+    const GRANT_HEADER: &str = "tokamaq-caller-grant";
+    let mut grants = parts.headers.get_all(GRANT_HEADER).iter();
+    if let Some(value) = grants.next() {
+        if grants.next().is_some()
+            || value
+                .to_str()
+                .ok()
+                .and_then(|value| calls.admit_grant(value))
+                .is_none()
+        {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        // The credential belongs to the host, never to the handler or its logs.
+        parts.headers.remove(GRANT_HEADER);
+    }
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(incoming, REQUEST_BYTES)).await {
         Ok(Ok(body)) => body,
         Ok(Err(error)) => {

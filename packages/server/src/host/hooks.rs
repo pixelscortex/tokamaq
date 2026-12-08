@@ -428,6 +428,7 @@ pub(super) async fn execute_stage(
     plugins: &Arc<Loaded>,
     stage: StageCall<'_>,
 ) -> Result<Json, engine::CallError> {
+    stage.note.check_grant()?;
     let (export, writable) = match stage.kind {
         StageKind::QueryHook => ("invoke_hook", false),
         StageKind::MutationHook => ("invoke_hook", true),

@@ -404,9 +404,9 @@ take precedence over parameters, and parameters over the wildcard.
 The core routes `/plugins/<id>/<revision>/assets/<name...>` and
 `/plugins/<id>/reload` take precedence over HTTP actions. Dot segments,
 including percent-encoded dots, and encoded slash or backslash are rejected.
-There is no member sign-in: check the caller in the handler before doing work.
-Functions called through the handler receive no member or device. A function
-that requires a signed-in member refuses the call as it would any anonymous call.
+With no [caller grant](#caller-grants-for-http-actions), the request is anonymous.
+Functions called through the handler receive no member or device. Check the
+request in the handler before doing work on anonymous routes.
 `OPTIONS` reaches the handler; the plugin is responsible for CORS answers.
 
 `ctx.serverUrl` is the bound loopback origin in the Runner. Set
@@ -420,8 +420,8 @@ The handler can call its own plugin's `_generated/api`, `_generated/internal`,
 and `_generated/plugin` functions. Each call starts at depth zero; calls made
 from those functions increase depth as usual. The handler has no `ctx.db`;
 each query or mutation runs in its own transaction. `ctx.runAction` accepts the
-usual optional placement argument. A placement that needs the member's
-Runner returns `noMachine` because the request has no member.
+usual optional placement argument. An anonymous request returns `noMachine`
+when the placement needs the member's Runner.
 
 Use `await ctx.env("NAME")` to read a value from the server environment or the
 installation's `.env.local`. Declare `env:NAME` in the plugin's permissions.
@@ -451,6 +451,63 @@ shutdown, the host aborts `request.signal` and has up to 500 ms for cleanup
 before it is killed. A disconnect does not roll back a mutation that already
 started. The HTTP route itself has no generated function reference and cannot
 be hooked, exported to windows, or provided as a contract method.
+
+### Discover and call public functions
+
+Add `description` to a query, mutation, or action definition to publish a
+short description in its metadata. The limit is 1,024 UTF-8 bytes.
+
+Declare `functions:list` or `functions:call` in the plugin manifest's
+`permissions`, depending on what the plugin needs. The two permissions are
+granted independently at installation. They work in queries, mutations,
+server actions, caller actions, and HTTP actions.
+
+```ts
+const functions = await ctx.functions.list();
+const result = await ctx.functions.call("notes/items:read", { id });
+```
+
+`list()` returns the public functions that installed plugins make callable
+from windows. Each entry has a qualified `name`, `kind`, an `args` validator
+description, `visibility: "public"`, optional `description`, and `on` for
+actions. Internal, plugin-only, and maintenance functions are excluded.
+`call()` accepts the qualified name and JSON arguments and returns a JSON
+result. It requires a signed-in member and preserves the member, device,
+thread, and normal nested call limits. It uses the declared action placement.
+A query can call only queries. A mutation can call queries and mutations in
+its transaction. Calling from an action starts a separate transaction for
+each query or mutation. These permissions do not extend typed plugin
+references or change their dependency rules.
+
+### Caller grants for HTTP actions
+
+Declare `caller-grants:manage` in the plugin manifest. A signed-in action
+(including a caller action) can use `await ctx.callerGrant.mint(ttlMs)` to get
+an opaque `CallerGrant`. Queries, mutations, and functions reached through
+an HTTP action cannot mint or revoke grants. Choose a lifetime of 1 millisecond to 6 hours. Pass it
+as the `Tokamaq-Caller-Grant` HTTP header to one of the minting plugin's
+HTTP actions. The host consumes the header before the handler receives the
+request and supplies the original member, device, and thread to its nested
+calls, including `ctx.functions.call()` and caller actions. A grant minted
+without a thread stays threadless. Rebuild an older caller action before
+passing it a typed thread argument under a threadless grant.
+
+```ts
+const grant = await ctx.callerGrant.mint(60_000);
+// Pass this header to the program making the request. Treat it as a secret.
+const headers = { "Tokamaq-Caller-Grant": grant };
+// When the program no longer needs it:
+await ctx.callerGrant.revoke(grant);
+```
+
+Only the same plugin acting for the minting member and device can revoke the
+grant. An expired, revoked, malformed, or foreign grant returns HTTP 401.
+A change to the member's role, member removal, device or session revocation,
+plugin reload or removal, and a server restart invalidate affected grants.
+Running actions must still present valid grant authority for each new nested
+call. The embedded desktop Runner can mint grants; a Runner connected to a
+hosted Server cannot mint them yet. Treat grants as secrets: do not log them
+or expose them to the window.
 
 ## Internal functions and expected failures
 

@@ -355,6 +355,8 @@ mod builtin_queries;
 mod command_loop;
 mod delivery;
 mod http_actions;
+#[cfg(test)]
+mod invocation_tests;
 mod invocations;
 mod plugin_control;
 mod requests;

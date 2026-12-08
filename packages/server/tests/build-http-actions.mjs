@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
 const root = process.argv[2];
-for (const id of ["http-proxy", "http-peer"]) {
+for (const id of ["http-proxy", "http-peer", "http-untrusted"]) {
   const path = join(root, id);
   await mkdir(join(path, "src/server"), { recursive: true });
   await writeFile(join(path, "package.json"), JSON.stringify({ name: id, version: "1.0.0", type: "module" }));
@@ -16,10 +16,20 @@ import { definePlugin } from "@tokamaq/sdk";
 export default definePlugin(${JSON.stringify({
       id,
       version: "1.0.0",
+      ...(id !== "http-proxy" ? { maintenance: "ops:maintenance" } : {}),
       permissions:
         id === "http-proxy"
-          ? ["net:127.0.0.1", "env:TOKAMAQ_HTTP_FIXTURE_KEY", "env:TOKAMAQ_HTTP_FIXTURE_UNSET"]
-          : [],
+          ? [
+              "net:127.0.0.1",
+              "env:TOKAMAQ_HTTP_FIXTURE_KEY",
+              "env:TOKAMAQ_HTTP_FIXTURE_UNSET",
+              "functions:list",
+              "functions:call",
+              "caller-grants:manage",
+            ]
+          : id === "http-peer"
+            ? ["functions:call"]
+            : [],
     })});
 `,
   );
@@ -34,7 +44,7 @@ export default { plugins: [tokamaq({ ui: false })] };`,
     id === "http-proxy"
       ? `
 import type {} from "@tokamaq/sdk/web";
-import { httpAction } from "@tokamaq/sdk";
+import { action, httpAction, internalAction, query, mutation, v, type JsonObject, type CallerGrant, type CallerGrants } from "@tokamaq/sdk";
 import { api } from "./_generated/api";
 import { internal } from "./_generated/internal";
 import { plugin } from "./_generated/plugin";
@@ -45,6 +55,90 @@ async function errorMessage(work: () => Promise<unknown>) {
   }
   return "unexpected success";
 }
+
+export const mint = action({
+  on: "caller",
+  args: { thread: v.id("threads"), ttl: v.number() },
+  handler: (ctx, { ttl }) => ctx.callerGrant.mint(ttl),
+});
+export const mintHere = action({
+  args: { ttl: v.number() },
+  handler: (ctx, { ttl }) => ctx.callerGrant.mint(ttl),
+});
+export const revoke = action({
+  args: { grant: v.string() },
+  handler: (ctx, { grant }) => ctx.callerGrant.revoke(grant as CallerGrant),
+});
+export const transactionMint = query({
+  handler: (ctx) => (ctx as unknown as { callerGrant: CallerGrants }).callerGrant.mint(1000),
+});
+export const transactionRevoke = mutation({
+  args: { grant: v.string() },
+  handler: (ctx, { grant }) => (ctx as unknown as { callerGrant: CallerGrants }).callerGrant.revoke(grant as CallerGrant),
+});
+export const failAcrossPlugins = mutation({
+  handler: (ctx) => ctx.functions.call("http-peer/ops:recordAndFail", {}),
+});
+export const cycle = action({ handler: (ctx) => ctx.functions.call("http-peer/ops:cycle", {}) });
+export const catalog = query({ handler: (ctx) => ctx.functions.list() });
+export const blockedWrite = query({
+  handler: (ctx) => ctx.functions.call("http-peer/ops:record", { label: "forbidden" }),
+});
+export const callByName = action({
+  args: { name: v.string(), args: v.any() },
+  handler: (ctx, { name, args }) => ctx.functions.call(name, args),
+});
+export const delegated = httpAction({
+  path: "/delegated",
+  handler: async (ctx, request) => {
+    if (request.headers.has("tokamaq-caller-grant")) throw new Error("Grant reached the request");
+    const result = await errorMessage(() => ctx.functions.call("http-peer/ops:unknown", {}));
+    const own = await ctx.runQuery(internal.records.caller, {});
+    if (!own.user) return Response.json({ own, result });
+    const functions = await ctx.functions.list();
+    const recorded = await ctx.functions.call("http-peer/ops:record", { label: "from HTTP" });
+    const thread = new URL(request.url).searchParams.get("thread");
+    const args: JsonObject = thread ? { thread: thread as import("@tokamaq/sdk").Id<"threads"> } : {};
+    const placed = await ctx.runAction(api.ops.caller, thread ? { thread: thread as import("@tokamaq/sdk").Id<"threads"> } : {});
+    const foreign = await ctx.functions.call("http-peer/ops:caller", args);
+    return Response.json({ own, functions, recorded, placed, foreign, result });
+  },
+});
+export const caller = action({
+  on: "caller",
+  args: { thread: v.optional(v.id("threads")) },
+  handler: (ctx) => ctx.call,
+});
+
+const tryGrants = async (ctx: { callerGrant: CallerGrants }, { token }: { token: string }) => ({
+  mint: await errorMessage(() => ctx.callerGrant.mint(1000)),
+  revoke: await errorMessage(() => ctx.callerGrant.revoke(token as CallerGrant)),
+});
+export const serverGrants = internalAction({ args: { token: v.string() }, handler: tryGrants });
+export const callerGrants = action({ on: "caller", args: { token: v.string() }, handler: tryGrants });
+export const laundering = httpAction({
+  path: "/laundering",
+  handler: async (ctx, request) => {
+    const args = { token: await request.text() };
+    return Response.json([
+      await ctx.runAction(internal.ops.serverGrants, args),
+      await ctx.runAction(api.ops.callerGrants, args),
+    ]);
+  },
+});
+export const waitAndWrite = internalAction({
+  args: { gate: v.string() },
+  handler: async (ctx, { gate }) => {
+    await fetch(gate);
+    return errorMessage(() => ctx.functions.call("http-peer/ops:record", { label: "too late" }));
+  },
+});
+export const hold = httpAction({
+  path: "/hold",
+  handler: async (ctx, request) => Response.json(
+    await ctx.runAction(internal.ops.waitAndWrite, { gate: new URL(request.url).searchParams.get("gate")! }),
+  ),
+});
 
 export const data = httpAction({
   path: "/data",
@@ -132,17 +226,60 @@ export const fail = httpAction({
 `
       : `
 import type {} from "@tokamaq/sdk/web";
-import { action, httpAction, query } from "@tokamaq/sdk";
+import { action, httpAction, internalMutation, internalQuery, pluginOnly, v } from "@tokamaq/sdk";
+import { createFunctions } from "@tokamaq/sdk";
+import schema from "./schema";
+const { query, mutation } = createFunctions(schema);
+
+export const caller = action({
+  on: "caller",
+  args: { thread: v.optional(v.id("threads")) },
+  handler: (ctx) => ctx.call,
+});
+export const cycle = action({ handler: (ctx) => ctx.functions.call("http-proxy/ops:cycle", {}) });
+export const deniedMint = action({ handler: (ctx) => ctx.callerGrant.mint(1000) });
+export const record = mutation({
+  description: "Save the calling member.",
+  args: { label: v.string() },
+  handler: async (ctx, { label }) => {
+    await ctx.db.insert("records", { label, member: ctx.auth.user.id });
+    return ctx.call;
+  },
+});
+export const recordAndFail = mutation({
+  handler: async (ctx) => {
+    await ctx.db.insert("records", { label: "must roll back", member: ctx.auth.user.id });
+    throw new Error("cross-plugin mutation failed");
+  },
+});
+export const recorded = query({ handler: (ctx) => ctx.db.query("records").collect() });
+export const secret = internalQuery({ handler: () => "private" });
+export const restricted = pluginOnly(query({ handler: () => "plugin only" }));
+export const maintenance = internalMutation({ handler: () => null });
+export const deniedList = query({ handler: (ctx) => ctx.functions.list() });
+export const deniedCall = action({ handler: (ctx) => ctx.functions.call("http-proxy/records:member", {}) });
+
 
 export const fast = httpAction({ path: "/ready", handler: () => new Response("ready") });
 export const normal = action({ handler: () => "normal" });
 export const overBudget = query({ handler: () => { for (;;) {} } });
 `,
   );
-  if (id === "http-peer") {
-    await writeFile(join(path, "src/server/api.ts"), 'export { normal, overBudget } from "./ops";\n');
+  if (id !== "http-proxy") {
+    await writeFile(
+      join(path, "src/server/api.ts"),
+      'export { normal, overBudget, record, recorded, restricted } from "./ops";\n',
+    );
+    await writeFile(
+      join(path, "src/server/schema.ts"),
+      'import { defineSchema, defineTable, v } from "@tokamaq/sdk";\n' +
+        "export default defineSchema({ records: defineTable({ label: v.string(), member: v.string() }) });\n",
+    );
   } else {
-    await writeFile(join(path, "src/server/api.ts"), 'export { read, member } from "./records";\n');
+    await writeFile(
+      join(path, "src/server/api.ts"),
+      'export { read, member } from "./records";\nexport { caller, callerGrants } from "./ops";\n',
+    );
     await writeFile(
       join(path, "src/server/schema.ts"),
       `
@@ -156,7 +293,7 @@ export default defineSchema({ records: defineTable({ text: v.string() }) });
 import { createFunctions, pluginOnly, v } from "@tokamaq/sdk";
 import { plugin } from "./_generated/plugin";
 import schema from "./schema";
-const { internalMutation, internalAction, query } = createFunctions(schema);
+const { internalMutation, internalAction, internalQuery, query } = createFunctions(schema);
 
 export const write = internalMutation({
   args: { text: v.string() },
@@ -175,6 +312,7 @@ export const renew = internalAction({
   },
 });
 export const member = query({ handler: (ctx) => ctx.auth.user.id });
+export const caller = internalQuery({ handler: (ctx) => ctx.call });
 import { internal } from "./_generated/internal";
 `,
     );

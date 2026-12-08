@@ -302,6 +302,14 @@ pub(crate) async fn inspect(pool: &Pool, bundle: Arc<Bundle>) -> Result<Inspecte
             .and_then(Json::as_str)
             .ok_or_else(|| Error::Invalid("invalid function name".into()))?;
         visibility.insert(name.to_owned(), Visibility::from_descriptor(function)?);
+        if function
+            .get("description")
+            .is_some_and(|value| value.as_str().is_none_or(|value| value.len() > 1024))
+        {
+            return Err(Error::Invalid(
+                "Function description must be a string of at most 1024 UTF-8 bytes".into(),
+            ));
+        }
 
         let kind = FunctionKind::from_wire(&function["kind"]).ok_or_else(|| {
             Error::Invalid("function kind must be query, mutation or action".into())

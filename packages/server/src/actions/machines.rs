@@ -1,3 +1,4 @@
+use super::caller_grants::{self, Grants};
 use super::{MachineFailure, RunnerConnection, RunnerDispatch};
 use crate::identity::{AuthContext, LOCAL_DEVICE_ID};
 use crate::identity::{CallNote, Identities};
@@ -14,8 +15,10 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct Machines {
     connections: Mutex<HashMap<String, Machine>>,
     identities: OnceLock<Arc<Identities>>,
+    grants: Grants,
     plugins: Mutex<Option<Arc<super::Loaded>>>,
     url: OnceLock<Option<String>>,
+    desktop_runner: OnceLock<bool>,
     changed: tokio::sync::watch::Sender<()>,
 }
 
@@ -60,11 +63,13 @@ impl Machines {
         &self,
         identities: Arc<Identities>,
         url: Option<String>,
+        desktop_runner: bool,
     ) -> std::io::Result<()> {
         let plugins = self.plugins.lock().expect("machine plugins");
         revoke_removed(&identities, plugins.as_deref())?;
         let _ = self.identities.set(identities);
         let _ = self.url.set(url);
+        let _ = self.desktop_runner.set(desktop_runner);
         Ok(())
     }
 
@@ -73,11 +78,59 @@ impl Machines {
         if let Some(identities) = self.identities.get() {
             revoke_removed(identities, next.as_deref())?;
         }
+        self.grants.retain_current(next.as_deref());
         *plugins = next;
         if let Some(identities) = self.identities.get() {
             identities.device_changes.send_replace(());
         }
         Ok(())
+    }
+
+    pub(crate) fn caller_grant(
+        &self,
+        artifact: &Arc<crate::plugins::Artifact>,
+        note: &CallNote,
+        operation: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        if operation == "callerGrant.mint" && self.desktop_runner.get() != Some(&true) {
+            return Err(caller_grants::CONNECTED_RUNNER_ERROR.into());
+        }
+        let auth = caller_grants::person(note)
+            .filter(|_| {
+                !note
+                    .session_revoked
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled)
+            })
+            .ok_or("Caller grants require an active signed-in caller")?;
+        let plugins = self.plugins.lock().expect("machine plugins");
+        let credentials = self
+            .identities
+            .get()
+            .and_then(|identities| identities.caller_grant_credentials(auth))
+            .ok_or("Caller grants require an active signed-in caller")?;
+        if !is_current(plugins.as_deref(), artifact) {
+            return Err("Caller grants require an active plugin build".into());
+        }
+        let permission = crate::plugins::CALLER_GRANT_PERMISSION;
+        plugins
+            .as_ref()
+            .ok_or("Plugin catalog unavailable")?
+            .require_permission(&artifact.manifest.plugin.id, permission)?;
+        if operation == "callerGrant.mint" {
+            self.grants.mint(artifact, note, credentials, payload)
+        } else {
+            Ok(json!(self.grants.revoke(artifact, note, payload)))
+        }
+    }
+
+    pub(crate) fn resolve_caller_grant(
+        &self,
+        artifact: &Arc<crate::plugins::Artifact>,
+        digest: &[u8; 32],
+    ) -> Option<CallNote> {
+        self.grants.resolve(artifact, digest)
     }
 
     pub fn snapshots(&self, identities: &Identities) -> Vec<Value> {
@@ -371,6 +424,12 @@ fn creation_args(payload: &Value) -> Result<(String, Option<String>), String> {
         })
         .transpose()?;
     Ok((name.to_owned(), member))
+}
+
+fn is_current(loaded: Option<&super::Loaded>, artifact: &Arc<crate::plugins::Artifact>) -> bool {
+    loaded
+        .and_then(|loaded| loaded.catalog.plugins.get(&artifact.manifest.plugin.id))
+        .is_some_and(|current| Arc::ptr_eq(current, artifact))
 }
 
 fn revoke_removed(identities: &Identities, loaded: Option<&super::Loaded>) -> std::io::Result<()> {

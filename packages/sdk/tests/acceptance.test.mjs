@@ -687,3 +687,39 @@ test("the registry gates point names and keeps internal hook metadata out of ctx
     invokeFunction(registry, { name: "demo:check", args: { name: "other" } }, host),
   ).rejects.toThrow('Point "other" is not declared by function "demo:check"');
 });
+
+test("a host-fixed threadless caller action ignores the typed thread argument", async () => {
+  const { action, createRegistry, invokeFunction } = await import("../src/functions.ts");
+  const run = action({
+    on: "caller",
+    args: { thread: v.id("threads") },
+    handler: (ctx) => ctx.call,
+  });
+  const registry = createRegistry({ work: { run } });
+  const request = { name: "work:run", args: { thread: "chat/threads:fixture" } };
+  const host = (threadFixed) => ({
+    proc: {},
+    op: () => ({ user: null, device: null, depth: 0, ...(threadFixed ? { threadFixed } : {}) }),
+  });
+  expect(await invokeFunction(registry, request, host(true), () => {})).toEqual({
+    user: null,
+    device: null,
+    depth: 0,
+  });
+  expect((await invokeFunction(registry, request, host(false), () => {})).threadId).toBe(request.args.thread);
+
+  const directHost = (threadFixed) => ({
+    ...host(threadFixed),
+    auth: null,
+    call: { user: null, device: null, depth: 0, ...(threadFixed ? { threadFixed } : {}) },
+  });
+  expect((await run.invoke(request.args, directHost(false))).threadId).toBe(request.args.thread);
+  expect(await run.invoke(request.args, directHost(true))).not.toHaveProperty("threadId");
+
+  const olderDefinition = { ...run };
+  delete olderDefinition[Symbol.for("tokamaq.fixed-caller-thread")];
+  const olderRegistry = createRegistry({ work: { run: olderDefinition } });
+  await expect(invokeFunction(olderRegistry, request, host(true), () => {})).rejects.toThrow(
+    "Rebuild this caller action",
+  );
+});

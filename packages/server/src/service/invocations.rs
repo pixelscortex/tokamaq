@@ -25,6 +25,7 @@ impl Coordinator {
         let determinism = engine::Determinism::default();
 
         for attempt in 0..ATTEMPTS {
+            note.check_grant()?;
             let note = if mutation {
                 note.mutation_attempt()
             } else {

@@ -350,6 +350,11 @@ impl FolderScan {
                 }
             };
 
+            // A targeted reload keeps the identity of unchanged builds outside
+            // the target. An explicit reload of that build replaces its identity
+            // even when its manifest and bytes are identical.
+            let artifact = retain_unchanged_build(reload, &id, &folder, artifact, keep_previous);
+
             // Preserve the last good snapshot even if a new duplicate sorts
             // before the active folder.
             let keep_previous = keep_previous && scan.retained.insert(id.clone());
@@ -376,6 +381,29 @@ impl FolderScan {
                 .push((folder_name(&folder), ScanSkip { reason, folder }));
         }
         Ok(scan)
+    }
+}
+
+fn retain_unchanged_build(
+    reload: Option<(&Catalog, Option<&str>)>,
+    id: &str,
+    folder: &Path,
+    artifact: Arc<Artifact>,
+    keep_previous: bool,
+) -> Arc<Artifact> {
+    let Some((previous, Some(target))) = reload else {
+        return artifact;
+    };
+    if target == id || keep_previous || previous.folders.get(id).is_none_or(|old| old != folder) {
+        return artifact;
+    }
+    let Some(old) = previous.plugins.get(id) else {
+        return artifact;
+    };
+    if serde_json::to_value(&old.manifest).ok() == serde_json::to_value(&artifact.manifest).ok() {
+        old.clone()
+    } else {
+        artifact
     }
 }
 

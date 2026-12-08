@@ -194,6 +194,7 @@ pub async fn serve_runner(
     access: LocalAccess,
     control: String,
     worker: axum::routing::MethodRouter,
+    desktop: bool,
 ) -> io::Result<()> {
     let identities = Arc::new(Identities::local(Some(&access.token)));
     serve_inner(
@@ -203,7 +204,7 @@ pub async fn serve_runner(
         Some(access),
         None,
         identities,
-        Some((control, worker)),
+        Some((control, worker, desktop)),
     )
     .await
 }
@@ -215,11 +216,12 @@ async fn serve_inner(
     access: Option<LocalAccess>,
     web: Option<HostedWeb>,
     identities: Arc<Identities>,
-    runner: Option<(String, axum::routing::MethodRouter)>,
+    runner: Option<(String, axum::routing::MethodRouter, bool)>,
 ) -> io::Result<()> {
-    let (runner_control, worker) = runner.map_or((None, None), |(control, worker)| {
-        (Some(Arc::from(control)), Some(worker))
-    });
+    let (runner_control, worker, desktop) = runner
+        .map_or((None, None, false), |(control, worker, desktop)| {
+            (Some(Arc::from(control)), Some(worker), desktop)
+        });
     let listen = check_listener_address(&listener, access.as_ref(), web.is_some())?;
     // Revocation is persisted before cleanup. Retry it before serving clients
     // in case the previous process stopped between those steps.
@@ -234,7 +236,7 @@ async fn serve_inner(
     };
     server
         .machines()
-        .configure(identities.clone(), public_origin.clone())?;
+        .configure(identities.clone(), public_origin.clone(), desktop)?;
     let stopping = CancellationToken::new();
     let connections = Arc::new(Semaphore::new(CONNECTIONS as usize));
     let hosted = web.is_some();

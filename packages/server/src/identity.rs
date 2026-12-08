@@ -169,6 +169,8 @@ pub struct Member {
     pub created_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_at: Option<u64>,
+    #[serde(skip)]
+    caller_grants: CancellationToken,
 }
 
 pub struct Identities {
@@ -247,6 +249,7 @@ impl Identities {
                 accounts: Vec::new(),
                 created_at: now(),
                 revoked_at: None,
+                caller_grants: CancellationToken::new(),
             }]),
             anonymous: token.is_none(),
             writer: Mutex::new(()),
@@ -301,6 +304,7 @@ impl Identities {
             accounts: Vec::new(),
             created_at: now(),
             revoked_at: None,
+            caller_grants: CancellationToken::new(),
         }
     }
 
@@ -335,6 +339,19 @@ impl Identities {
         self.with_active(&auth.user.id, |member| {
             let device = &member.devices[member.active_device_index(auth)?];
             Some((device.caller(&member.user), device.cancelled.clone()))
+        })
+    }
+
+    pub(crate) fn caller_grant_credentials(
+        &self,
+        auth: &AuthContext,
+    ) -> Option<[CancellationToken; 2]> {
+        self.with_active(&auth.user.id, |member| {
+            if member.user.role != auth.user.role {
+                return None;
+            }
+            let device = &member.devices[member.active_device_index(auth)?];
+            Some([member.caller_grants.clone(), device.cancelled.clone()])
         })
     }
 
@@ -466,6 +483,13 @@ impl Identities {
         let mut next = members.clone();
         let result = update(&mut next)?;
         self.save(&next).map_err(store_error)?;
+        // Retire the credentials before readers can observe the committed role.
+        for (old, new) in members.iter().zip(&mut next) {
+            if old.user.role != new.user.role || old.revoked_at != new.revoked_at {
+                old.caller_grants.cancel();
+                new.caller_grants = CancellationToken::new();
+            }
+        }
         *members = next;
         self.device_changes.send_replace(());
         Ok(result)

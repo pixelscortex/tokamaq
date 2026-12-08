@@ -276,6 +276,7 @@ async fn run_embedded(config: Config, stop: CancellationToken) -> anyhow::Result
         },
         control,
         local.route(),
+        config.desktop,
     )
     .await;
     stop.cancel();

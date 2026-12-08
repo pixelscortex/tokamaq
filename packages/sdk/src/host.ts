@@ -42,10 +42,16 @@ export interface QueryRequest {
  * Writes cannot supply system fields. No undefined/delete-field sentinel.
  */
 export interface HostOperations {
+  "functions.list": { args: {}; result: import("./public-functions").PublicFunction[] };
+  "functions.call": { args: { name: string; args: JsonValue }; result: JsonValue };
+  "callerGrant.mint": { args: { ttlMs: number }; result: import("./public-functions").CallerGrant };
+  "callerGrant.revoke": { args: { grant: string }; result: boolean };
   "user.current": { args: {}; result: import("./functions").User };
   "auth.current": {
     args: { call?: true };
-    result: (import("./functions").CallContext & { hookPoints?: readonly string[] }) | null;
+    result:
+      | (import("./functions").CallContext & { hookPoints?: readonly string[]; threadFixed?: true })
+      | null;
   };
   "point.stage": {
     args: { name: string; stage: "before" | "after" | "collect"; args: JsonValue; result?: JsonValue };
@@ -168,7 +174,7 @@ export interface HostBridge {
   readonly bundleSchema?: import("./schema").SchemaDefinition;
   readonly hookPoints?: readonly string[];
   readonly pointOwner?: { name: string; declared?: readonly string[] };
-  readonly call?: import("./functions").CallContext | null;
+  readonly call?: (import("./functions").CallContext & { threadFixed?: true }) | null;
   readonly auth?: import("./functions").AuthContext | null;
   readonly user?: import("./functions").User;
   readonly signal?: ActionSignal;

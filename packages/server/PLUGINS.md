@@ -419,6 +419,59 @@ An action result is one wire response under the same inclusive 1 MiB limit: an
 oversized result fails only that call. No Node/Bun runtime, plugin grant prompt,
 marketplace, signing, Wasm or untrusted sandbox ships here.
 
+### Public function permissions and HTTP caller grants
+
+The window catalog carries optional function descriptions of up to 1,024 UTF-8
+bytes. A plugin with the `functions:list` manifest permission can read the
+public function catalog using `ctx.functions.list()`. An independent
+`functions:call` permission allows `ctx.functions.call(name, args)` to call
+the same plugin functions a member's window can reach. The host checks both
+the permission and the target's current visibility. It preserves member,
+device, and thread, uses the declared placement, and keeps normal transaction
+and depth rules. Neither permission opens internal, plugin-only, or
+maintenance functions.
+
+Permission approval for `functions:call` and `caller-grants:manage` depends
+on how the build is loaded:
+
+- **First release install:** Only the owner can install. The release picker
+  does not show declared permissions before installation. Installing a release
+  authorizes the permissions in its manifest; there is no separate prompt.
+- **Release upgrade:** The installer refuses a replacement that adds either
+  permission and names the additions in the existing install results. There
+  is no approval control for those additions. If neither permission is
+  added, declared permissions are recorded automatically for the new version.
+- **Local load from disk:** The owner's own Runner treats locally loaded
+  builds as trusted and automatically grants their declared permissions,
+  including on a version upgrade. Changing declarations on the same
+  installed version is refused.
+
+By default, HTTP actions make anonymous nested calls. An action, including a
+caller action, with a signed-in caller and the `caller-grants:manage`
+manifest permission can use `ctx.callerGrant.mint(ttlMs)` and
+`ctx.callerGrant.revoke(grant)`. Queries and mutations cannot use either
+operation because the grant registry lives outside their transactions.
+Functions reached through an HTTP action cannot manage grants.
+
+A request to the minting plugin can present its secret in the
+`Tokamaq-Caller-Grant` header. The host strips the header and uses the
+original member, device, and thread for nested calls. A grant minted without
+a thread stays threadless. If an older caller build could infer a thread
+from a typed argument in this case, the host refuses the call and asks for a
+rebuild. The registry stores a SHA-256 digest of the random
+secret in memory and compares digests in constant time. Invalid grants get
+HTTP 401 without revealing why. Grants last at most six hours. Both promotion
+and demotion invalidate every grant for that member, as does removal.
+Revoking a session or device, reloading or removing the minting plugin, and
+restarting the server also invalidate affected grants. Each new nested call
+checks grant validity again. There are at most 64 active grants per plugin
+and member, and 4,096 per server.
+
+The embedded desktop Runner supports caller grants. A Runner connected to a
+hosted Server has no local HTTP listener for this delegation. In that mode
+minting fails with `caller grants are not available on a Runner connected to a
+hosted Server yet`. See the [SDK examples](../sdk/README.md#caller-grants-for-http-actions).
+
 ### File storage
 
 Use a top-level `v.file({ accept?, maxSize? })` field for a file ID, for example

@@ -385,6 +385,32 @@ export class LocalFunctions implements LocalTransport {
         this.authRead = undefined;
       }));
     }
+    if (
+      operation === "functions.list" ||
+      operation === "functions.call" ||
+      operation === "callerGrant.mint" ||
+      operation === "callerGrant.revoke"
+    ) {
+      if (!continuation?.proof || !this.server.continueLocalCall)
+        throw new Error("An active caller action is required");
+      const call = payload as { name?: string; args?: JsonValue };
+      const target =
+        operation === "functions.call"
+          ? this.catalog.functions?.find((fn) => fn.name === call.name)
+          : undefined;
+      const kind = target?.kind === "action" || target?.kind === "mutation" ? target.kind : "query";
+      const window = kind === "action" && this.server.dispatchWindowAction !== undefined;
+      const result = await this.server.continueLocalCall(
+        kind,
+        "tokamaq:callerOperation",
+        { plugin: callerId, operation, payload },
+        continuation,
+        undefined,
+        window,
+        kind === "action" ? signal : undefined,
+      );
+      return window ? this.finishAction(call.name!, call.args!, result, signal) : result;
+    }
     if (operation === "machines.list") {
       if (!continuation || !this.server.continueLocalCall)
         throw new Error("Server transport cannot continue a Runner call");
