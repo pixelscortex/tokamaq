@@ -1,0 +1,27 @@
+app/tests/plugin-install.test.tsx
+  s_7167fbcabd7d09::t_692bea0f636b5b 274,278,298-302
+app/src/plugins/adapter.ts
+  s_7167fbcabd7d09::t_692bea0f636b5b 26,31
+design/shell.md
+  s_7167fbcabd7d09::t_692bea0f636b5b 104-112
+  s_7167fbcabd7d09::t_fbcb429e35e301 21-25,37-38
+  s_7167fbcabd7d09::t_ec5d13b00cb8d0 11-20
+app/src/shell/plugins.tsx
+  s_7167fbcabd7d09::t_692bea0f636b5b 304-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de7e5740b6580ae24d51e3bf094a897268748f88",
+  "prompts": {},
+  "sessions": {
+    "s_7167fbcabd7d09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25316-e917-7763-b1ef-4c64209bb7bf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
