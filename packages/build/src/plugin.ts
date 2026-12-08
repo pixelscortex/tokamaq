@@ -155,6 +155,22 @@ async function hasBuildDependencies(modules: string) {
   }
 }
 
+const linksTo = (link: string, target: string) =>
+  readlink(link).then(
+    (to) => resolve(dirname(link), to) === resolve(target),
+    () => false,
+  );
+
+// The Runner refuses a report over 128 KiB and marks one it cuts at 64 KiB as truncated.
+function boundedReport(message: string) {
+  const bytes = Buffer.from(message, "utf8");
+  if (bytes.length <= 60_000) return message;
+  for (let size = 80_000; ; size -= 8_000) {
+    const text = new TextDecoder().decode(bytes.subarray(0, size)).replace(/\uFFFD+$/, "");
+    if (Buffer.byteLength(JSON.stringify(text)) <= 120_000) return text;
+  }
+}
+
 async function withBuildDependencies<T>(root: string, build: () => Promise<T>): Promise<T> {
   const modules = join(root, "node_modules");
   if (await hasBuildDependencies(modules)) return build();
@@ -189,7 +205,8 @@ async function withBuildDependencies<T>(root: string, build: () => Promise<T>): 
     attached = true;
     return await build();
   } finally {
-    if (attached) await detach(modules);
+    // Detach only our own link: the folder may have been replaced during the build.
+    if (attached && (await linksTo(modules, fallback))) await detach(modules);
     if (process.platform === "win32") {
       for (const link of links) await detach(link);
     }
@@ -285,7 +302,8 @@ async function load(root: string) {
     if (id) {
       try {
         if (!("runner" in target)) throw new Error(target.error);
-        await post(target.runner, "/plugins/problems", { id, phase: "build", message });
+        const report = { id, phase: "build", message: boundedReport(message) };
+        await post(target.runner, "/plugins/problems", report);
       } catch (error) {
         console.error(`Could not report build problem: ${reason(error)}`);
       }
