@@ -312,6 +312,60 @@ test("the owner sees problem output and its date without losing the Loaded statu
   }
 });
 
+test("problem output is selectable plain text with terminal escapes removed and controls made visible", async () => {
+  const message =
+    "\u001b[31mCompiler error\u001b[0m\r\n" +
+    "\u001b]8;;https://example.test\u001b\\file\u202e.ts\u001b]8;;\u0007\r" +
+    "\u009b1m\t<a href='https://example.test'>details</a>\u0085";
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () =>
+      json({
+        ...problemCatalog,
+        problems: { notes: { ...problemCatalog.problems.notes, message } },
+      }),
+  });
+  const dispose = show();
+  try {
+    const output = await screen.findByRole("region", { name: /Last load failed/ });
+    expect(output.textContent).toBe(
+      "Compiler error\nfile\\u202E.ts\n\t<a href='https://example.test'>details</a>\\u0085",
+    );
+    expect(output.childElementCount).toBe(0);
+  } finally {
+    dispose();
+  }
+});
+
+test("a catalog update for another plugin keeps the focused problem block mounted", async () => {
+  let version = "1.0.0";
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () =>
+      json({
+        ...problemCatalog,
+        plugins: [...problemCatalog.plugins, ...catalog([{ id: "board", name: "Board", version }]).plugins],
+      }),
+  });
+  const [metadata, setMetadata] = createSignal({ revision: "r1" }, { ownedWrite: true });
+  const dispose = show({ plugins: { loader: { metadata } } as unknown as PluginShell });
+  try {
+    const output = await screen.findByRole("region", { name: /Last load failed/ });
+    output.focus();
+    expect(document.activeElement).toBe(output);
+
+    version = "2.0.0";
+    setMetadata({ revision: "r2" });
+    await waitFor(() => {
+      expect(within(screen.getByRole("listitem", { name: "Board" })).getByText(/2\.0\.0/)).toBeTruthy();
+    });
+    expect(screen.getByRole("region", { name: /Last load failed/ })).toBe(output);
+    expect(document.activeElement).toBe(output);
+  } finally {
+    dispose();
+  }
+});
+
 test("a member sees the list read-only and cannot see build or load problems", async () => {
   stubServer({
     "GET https://server.test/account": () => json({ role: "member" }),

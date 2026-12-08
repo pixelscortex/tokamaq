@@ -9,6 +9,7 @@ import { adaptCatalog, type PluginProblem } from "../plugins/adapter";
 import { useShell } from "./context";
 import { shellPages } from "./pages";
 import { isOwnPluginChange } from "./plugin-edits";
+import { formatProblemText } from "./plugin-problem-text";
 
 type PluginChange = { id: string; next?: PluginManifest; name: string };
 type Changes = Record<"added" | "updated" | "removed", PluginChange[]>;
@@ -150,7 +151,7 @@ export function trackPluginProblems(toast: typeof Toast.toast, openPlugins: () =
         continue;
       previous.set(id, problem);
       const name = plugins.get(id)?.plugin.name || id;
-      const line = problem.message.trimStart().split(/\r?\n/, 1)[0]?.trimEnd() ?? "";
+      const line = formatProblemText(problem.message).trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
       toast({
         id: noticeId(id),
         title: `${name} did not ${problem.phase}`,
@@ -204,7 +205,7 @@ export function observePluginNotices(options: NoticeOptions): void {
   });
   const syncProblems = options.syncProblems;
   if (syncProblems) {
-    const [owner, setOwner] = createSignal<boolean>(false);
+    const [owner, setOwner] = createSignal<boolean>();
     let checking = false;
     createEffect(
       () => ({ catalog: options.catalog(), owner: owner() }),
@@ -212,16 +213,18 @@ export function observePluginNotices(options: NoticeOptions): void {
         if (!catalog.revision) return;
         if (!Object.keys(catalog.problems ?? {}).length || owner) {
           syncProblems(catalog);
-        } else if (!checking) {
+        } else if (owner === undefined && !checking) {
           checking = true;
           void viewerRole(options.endpoint, closed.signal)
+            .catch(() => undefined)
             .then((role) => {
+              checking = false;
               if (closed.signal.aborted) return;
               if (role === "owner") setOwner(true);
-              else syncProblems(undefined);
-            })
-            .catch(() => {
-              if (!closed.signal.aborted) syncProblems(undefined);
+              else {
+                if (role === "admin" || role === "member") setOwner(false);
+                syncProblems(undefined);
+              }
             });
         }
       },

@@ -11,6 +11,7 @@ import { useShell } from "./context";
 import { type InstalledPlugin, type InstalledPlugins, type LoadedPlugin, readInstalled } from "./installed";
 import { createInstaller, InstallSection, SourcesSection } from "./plugin-install";
 import { RemoveDialog } from "./plugin-outcome";
+import { formatProblemText } from "./plugin-problem-text";
 import { ThisMachineSection } from "./this-machine";
 import { shellIcons } from "./icons";
 import { Unreachable } from "./states";
@@ -131,12 +132,12 @@ export function PluginsList(props: {
                 }
               >
                 <ul class="mt-1" aria-label="Installed plugins">
-                  <For each={list().plugins}>
+                  <For each={list().plugins} keyed={(plugin) => plugin.key}>
                     {(plugin) => (
                       <PluginRow
-                        plugin={plugin}
-                        problem={owner() ? list().problems.get(plugin.key) : undefined}
-                        onRemove={owner() && plugin.state === "loaded" ? setRemoving : undefined}
+                        plugin={plugin()}
+                        problem={owner() ? list().problems.get(plugin().key) : undefined}
+                        onRemove={owner() && plugin().state === "loaded" ? setRemoving : undefined}
                       />
                     )}
                   </For>
@@ -299,7 +300,7 @@ function ProblemDetails(props: { problem: PluginProblem }): JSX.Element {
         tabindex={0}
         class="mt-1 max-h-16 overflow-auto rounded-sm bg-hover p-2 text-data whitespace-pre-wrap wrap-anywhere text-ink select-text focus-ring"
       >
-        {props.problem.message}
+        {formatProblemText(props.problem.message)}
       </pre>
       <Show when={props.problem.truncated}>
         <p class="mt-1 text-label text-ink-3">

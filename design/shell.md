@@ -102,7 +102,11 @@ own: a repository is typed by the owner or comes from a plugin's recorded
 - Only the owner sees the Runner's latest problem under its plugin.
   "Last build failed" or "Last load failed" appears with the local date and
   time, followed by the message in a selectable monospace block capped
-  at 64 px with scroll. When the Runner cuts the message at 64 KiB and sends
+  at 64 px with scroll. Rows keep their focus and selection when an unrelated
+  plugin changes. The block and notice preview both display plain text: they
+  strip terminal color and other CSI and OSC sequences, normalize line endings,
+  and show hidden controls such as a direction override as `\u202E`.
+  When the Runner cuts the message at 64 KiB and sends
   `truncated: true`, a quiet `text-label text-ink-3` line below the block says
   "Output was cut. The full text is in the terminal where the command ran."
   A loaded row keeps "Loaded" while its previous build runs. If there is no
@@ -187,8 +191,10 @@ recorded build or load problem, including on first connect. It says
 "<plugin name> did not build" or "<plugin name> did not load" (using the id
 when the catalog has no name), with a short first line of the message below
 and an **Open Plugins** action. A newer problem replaces the same plugin's
-notice. Notices survive a dropped connection, clear on the next catalog
-without that problem, and leave the screen when switching servers.
+notice. Notices survive a dropped connection without duplicating on reconnect,
+clear on the next catalog without that problem, and leave the screen when
+switching servers. If the owner check fails or returns no role, the next catalog
+update tries it again.
 
 ## Parts it offers
 

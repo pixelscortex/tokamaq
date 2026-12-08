@@ -180,9 +180,16 @@ test("an existing problem is shown on connect and persists until the catalog cat
     expect(region.getByText("chat did not build")).toBeTruthy();
     view.setConnected(false);
     await waitFor(() => expect(region.getByText("chat did not build")).toBeTruthy());
-    view.setMetadata(catalog("next", chat));
+    view.setMetadata({ ...catalog("next"), problems: { chat: { ...buildProblem } } });
     view.setConnected(true);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(region.getAllByText("chat did not build")).toHaveLength(1);
+    expect(region.getAllByRole("button", { name: "Open Plugins" })).toHaveLength(1);
+
+    view.setMetadata(catalog("next", chat));
     await waitFor(() => expect(region.queryByText("chat did not build")).toBeNull());
+    expect(region.queryByRole("button", { name: "Open Plugins" })).toBeNull();
   } finally {
     view.dispose();
   }
@@ -192,8 +199,51 @@ test("a member of the connected server does not see a problem notice", async () 
   const view = mount({ ...catalog("first", chat), problems: { chat: buildProblem } }, { role: "member" });
   try {
     await new Promise((resolve) => setTimeout(resolve, 0));
+    view.setMetadata({ ...catalog("next", chat), problems: { chat: loadProblem } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetch).toHaveBeenCalledOnce();
     expect(screen.queryByRole("region", { name: "Notifications" })).toBeNull();
+  } finally {
+    view.dispose();
+  }
+});
+
+test.each(["network failure", "missing role"])("an owner notice retries after a %s", async (failure) => {
+  const view = mount(catalog("first", chat), { role: "owner" });
+  try {
+    const account = vi.mocked(fetch);
+    if (failure === "network failure") account.mockRejectedValueOnce(new Error("offline"));
+    else account.mockResolvedValueOnce(Response.json({}));
+    const withProblem = { ...catalog("same", chat), problems: { chat: buildProblem } };
+    view.setMetadata(withProblem);
+    await waitFor(() => expect(account).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("Chat did not build")).toBeNull();
+
+    view.setMetadata({ ...withProblem });
+    expect(await screen.findByText("Chat did not build")).toBeTruthy();
+    expect(account).toHaveBeenCalledTimes(2);
+  } finally {
+    view.dispose();
+  }
+});
+
+test("a notice formats the preview before choosing the first line and cutting it", async () => {
+  const line = "x".repeat(118);
+  const message = `\u001b[31m${line}\u001b[0m\rFull output`;
+  const view = mount(
+    { ...catalog("first", chat), problems: { chat: { ...buildProblem, message } } },
+    { role: "owner" },
+  );
+  try {
+    const region = within(await screen.findByRole("region", { name: "Notifications" }));
+    expect(region.getByText(line)).toBeTruthy();
+
+    view.setMetadata({
+      ...catalog("next", chat),
+      problems: { chat: { ...buildProblem, message: `${line}a\u202e\rFull output` } },
+    });
+    expect(await region.findByText(`${line}a…`)).toBeTruthy();
   } finally {
     view.dispose();
   }
