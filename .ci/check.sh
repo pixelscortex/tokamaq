@@ -91,6 +91,7 @@ case "$1" in
     cargo build --locked -p server -p tokamaq-runner -p tokamaq-plugin-host
     runner_debug="$runner_target/debug"
     export TOKAMAQ_TEST_RUNNER_BIN="$runner_debug/tokamaq-runner"
+    TOKAMAQ_LOCAL_LOAD_TEST_BIN_DIR="$runner_debug" moon run build:test-local-load
     # Test executables link in the shared cache, away from either real host.
     export TOKAMAQ_PLUGIN_HOST="$runner_debug/tokamaq-plugin-host"
     test "$("$TOKAMAQ_PLUGIN_HOST" --capabilities)" = "actions local"

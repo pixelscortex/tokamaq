@@ -420,7 +420,20 @@ async function scanFiles(root) {
     if (!isServerModule(root, file)) continue;
     // scan is a real parser, not a regexp. We do not interpret initializer
     // syntax: exported definitions are recognized by their runtime brand.
-    scanner.scan(await Bun.file(join(root, file)).text());
+    const path = join(root, file);
+    const source = await Bun.file(path).text();
+    try {
+      scanner.scan(source);
+    } catch (error) {
+      // Bun's standalone parser labels its input "input.ts". Keep its line
+      // and column, but report the source file the plugin author can edit.
+      const messages = error instanceof AggregateError ? error.errors : [error];
+      const diagnostics = messages.map((message) => {
+        const { line, column } = message?.position ?? {};
+        return `${path}${line === undefined ? "" : `:${line}:${column}`}: ${message?.message ?? message}`;
+      });
+      throw new Error(diagnostics.join("\n"), { cause: error });
+    }
     files.push(file);
   }
   files.sort();

@@ -8,7 +8,7 @@ use axum::{
     Router,
     body::Bytes,
     extract::{
-        Query, State,
+        DefaultBodyLimit, Query, State,
         rejection::{BytesRejection, QueryRejection},
     },
     http::StatusCode,
@@ -23,6 +23,74 @@ use tokio::sync::OwnedMutexGuard;
 pub(super) const AVAILABLE: &str = "/plugins/available";
 pub(super) const INSTALL: &str = "/plugins/install";
 pub(super) const REMOVE: &str = "/plugins/remove";
+pub(super) const LOCAL: &str = "/plugins/local";
+pub(super) const PROBLEMS: &str = "/plugins/problems";
+
+pub(super) fn local_routes() -> Router<Adapter> {
+    Router::new()
+        .route(LOCAL, post(load_local))
+        .route(PROBLEMS, post(report_problem))
+        .layer(DefaultBodyLimit::max(128 * 1024))
+}
+
+pub(super) fn matches_local_path(path: Option<&str>) -> bool {
+    matches!(path, Some(LOCAL | PROBLEMS))
+}
+
+#[derive(Deserialize)]
+struct LocalInput {
+    folder: std::path::PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ReportPhase {
+    Build,
+}
+
+#[derive(Deserialize)]
+struct ProblemInput {
+    id: String,
+    #[serde(rename = "phase")]
+    _phase: ReportPhase,
+    message: String,
+}
+
+async fn load_local(
+    State(adapter): State<Adapter>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    respond(
+        async {
+            let input: LocalInput = parse(body)?;
+            adapter
+                .server
+                .load_local_plugin(input.folder, edit_guard(&adapter)?)
+                .await
+        }
+        .await,
+    )
+}
+
+async fn report_problem(
+    State(adapter): State<Adapter>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    respond(
+        async {
+            let input: ProblemInput = parse(body)?;
+            validate_ids(std::slice::from_ref(&input.id))?;
+            adapter
+                .server
+                .report_plugin_build_problem(input.id, input.message)
+                .await
+                .map_err(Failure::local)?;
+            Ok(json!({}))
+        }
+        .await,
+    )
+}
+
 const REMOVE_NOTE: &str = "Plugin table rows are kept.";
 
 pub(super) fn routes() -> Router<Adapter> {
@@ -272,7 +340,7 @@ fn validate_ids(ids: &[String]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn edit_guard(adapter: &Adapter) -> Result<OwnedMutexGuard<()>, Failure> {
+pub(super) fn edit_guard(adapter: &Adapter) -> Result<OwnedMutexGuard<()>, Failure> {
     adapter
         .plugin_edits
         .clone()
@@ -288,7 +356,10 @@ fn status(result: &Result<(), Failure>) -> StatusCode {
 }
 
 fn parse<T: DeserializeOwned>(body: Result<Bytes, BytesRejection>) -> Result<T, Failure> {
-    let body = body.map_err(|error| Failure::input(error.body_text()))?;
+    let body = body.map_err(|error| Failure {
+        status: error.status(),
+        reason: error.body_text(),
+    })?;
     serde_json::from_slice(&body).map_err(|error| Failure::input(format!("Invalid JSON: {error}")))
 }
 
@@ -301,4 +372,59 @@ fn respond(result: Result<Value, Failure>) -> Response {
 
 pub(super) fn error_response(status: StatusCode, reason: &str) -> Response {
     answer(status, json!({"error": reason}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Server,
+        data::{Database, Storage},
+        identity::Identities,
+    };
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+
+    #[tokio::test]
+    async fn concurrent_local_edit_returns_conflict() {
+        let root = tempfile::tempdir().unwrap();
+        let server = Arc::new(
+            Server::load_plugins(
+                Database::open(Storage::Memory).await.unwrap(),
+                Arc::new(engine::Pool::new(engine::PoolConfig::default()).unwrap()),
+                root.path(),
+            )
+            .await
+            .unwrap(),
+        );
+        let adapter = Adapter {
+            server: server.clone(),
+            stopping: Default::default(),
+            storage_uploads: Default::default(),
+            connections: Arc::new(Semaphore::new(1)),
+            snapshot_streams: Arc::new(Semaphore::new(1)),
+            access: None,
+            origins: Arc::default(),
+            hosted: false,
+            runner_control: None,
+            plugin_edits: Arc::default(),
+            identities: Arc::new(Identities::local(None)),
+            profile_updates: Arc::default(),
+            member_edits: Arc::default(),
+            credentials: Arc::default(),
+            owner_setup: Arc::default(),
+            sign_in_limit: Arc::default(),
+            trusted_sign_in_proxies: Vec::new(),
+        };
+        let lease = edit_guard(&adapter).unwrap();
+        let first = server.prepare_plugin_edit(lease).await.unwrap();
+        let result = load_local(
+            State(adapter),
+            Ok(Bytes::from_static(br#"{"folder":"/unused"}"#)),
+        )
+        .await;
+        assert_eq!(result.status(), StatusCode::CONFLICT);
+        drop(first);
+        server.close().await.unwrap();
+    }
 }

@@ -20,6 +20,7 @@ pub struct Artifact {
     permissions: BTreeSet<String>,
     http_slots: Arc<std::sync::OnceLock<Arc<tokio::sync::Semaphore>>>,
 }
+#[derive(Clone)]
 pub struct Catalog {
     pub order: Vec<String>,
     pub plugins: BTreeMap<String, Arc<Artifact>>,
@@ -105,6 +106,7 @@ pub(crate) use contracts::LocalDataMethods;
 pub(crate) use contracts::MemberEvent;
 mod dependencies;
 mod grants;
+pub(crate) use grants::GrantUndo;
 mod loading;
 mod manifest;
 

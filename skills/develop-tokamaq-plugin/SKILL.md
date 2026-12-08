@@ -1,12 +1,44 @@
 ---
 name: develop-tokamaq-plugin
-description: Build, install and reload a Tokamaq plugin in the tokamaq-plugins repository, and write its server part, caller actions, window part and contracts. Use when creating or changing a Tokamaq plugin.
+description: Create, build and load a Tokamaq plugin, and write its server part, caller actions, window part and contracts. Use when creating or changing a Tokamaq plugin.
 ---
 
-Plugins live in the separate `tokamaq-plugins` repository, one folder per plugin at `plugins/<id>/`,
-named by its id. They build against a Tokamaq checkout on disk; nothing is
+The shared starter plugins live in the separate `tokamaq-plugins` repository,
+one folder per plugin at `plugins/<id>/`, named by its id. They build against a Tokamaq checkout on disk; nothing is
 published yet. The app ships with no plugins: it loads the builds in its
 **plugins folder**. To **install** a plugin is to place its build there.
+
+## Load into a running app
+
+Run these commands using a current Tokamaq build and the CLI from
+`@tokamaq/build`:
+
+```sh
+tokamaq-server plugin create /absolute/path/to/abc
+tokamaq-plugin load /absolute/path/to/abc
+```
+
+The source can live anywhere. A freshly scaffolded plugin builds using the
+builder's own dependencies; it does not need its own `node_modules`. From a
+Tokamaq checkout run `proto run bun -- install --frozen-lockfile`, then
+`proto run bun -- packages/build/src/plugin.ts load /absolute/path/to/abc`
+if the CLI is not on PATH.
+
+Set `TOKAMAQ_SERVER_DIR` to the running Runner's private data folder when
+testing against a throwaway instance or selecting a particular app. The CLI
+prints the selected Runner and diagnostics on stderr. On stdout, the final
+line is exactly `loaded <id> <revision>`, `failed build`, or `failed load`.
+A failure exits nonzero. Read stderr, fix the reported error, and rerun the
+same load command. Do not copy the failed build or restart the app to force
+it in: the Runner keeps the last good revision and records the problem in
+`GET /plugins` under `problems[<id>]`. A good load clears it. Bump the plugin
+version to change its permission grants; a schema change that cannot
+preserve existing rows must be revised before loading.
+
+Add `--watch` to repeat the load as source changes. The watcher stays up
+after a failed build or load; stop it with Ctrl+C. Loading `ai`, `claude`,
+`codex`, `chat`, or `code` can interrupt the current turn. Wait for that turn
+to finish before loading one of those plugins.
 
 ## Set up
 

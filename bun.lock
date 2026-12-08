@@ -46,6 +46,7 @@
       "version": "0.1.0-dev.1",
       "bin": {
         "tokamaq-build": "./src/build.ts",
+        "tokamaq-plugin": "./src/plugin.ts",
       },
       "dependencies": {
         "@solidjs/vite-plugin": "3.0.0",

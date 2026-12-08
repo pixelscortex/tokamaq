@@ -1721,3 +1721,7 @@ async fn start_plugin_catalog_server(root: &Installation) -> (Process, String, r
         .unwrap();
     (process, base.trim_end_matches("/ws").to_owned(), client)
 }
+
+#[cfg(feature = "local-runtime")]
+#[path = "support/local_plugin_load.rs"]
+mod local_plugin_load;

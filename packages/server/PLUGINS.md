@@ -117,6 +117,75 @@ tokamaq-server plugin remove <id> [id...]
 Set `TOKAMAQ_SERVER_DIR` to the running local server's private directory.
 Both commands print one line per result and exit nonzero if any result failed.
 
+### Loading a local build into the Runner
+
+```sh
+tokamaq-plugin load /path/to/plugin-source [--watch]
+```
+
+The command builds the source, then sends its artifact folder to the running
+desktop Runner. The Runner validates the candidate against the live
+installation and database before copying, including dependency resolution,
+index backfill, and historical permission grants. A schema change that needs
+a reset, a changed permission list under an already granted version, or a
+candidate that would disable another active plugin is refused. The Runner
+replaces only the requested plugin, at `<plugins folder>/<id>`. Move a
+hand-installed project or a build in another folder out of the way first.
+The new build has no release source.
+
+A failed load keeps the last good revision on disk and in memory. An
+interrupted local swap is undone at the next start, even if the candidate
+already occupies its destination. An interrupted first install leaves the
+plugin absent. Recovery restores the previous source, install order, indexes
+and permission history before startup reads the installation.
+
+These routes are only mounted on the desktop Runner. Requests must come
+from a loopback TCP peer and omit `Origin`. Send `Authorization: Bearer <key>`
+with the current `runner.control` credential or a local owner key.
+
+- `POST /plugins/local` takes `{ "folder": "/absolute/path/to/dist" }`. The
+  manifest is directly inside that folder. Success returns HTTP 200 and
+  `{ "id": "<manifest plugin id>", "revision": "<catalog revision>" }`.
+  A failed validation or load records a problem if a valid plugin ID can be
+  read from the manifest. A successful load clears only that ID's problem,
+  including when the build is unchanged. An unchanged build keeps running
+  actions alive. Assets must resolve inside the build directory to regular
+  files, with at most 64 MiB per file and 256 MiB across the build. The
+  manifest itself is limited to 4 MiB.
+- `POST /plugins/problems` takes
+  `{ "id": "<plugin id>", "phase": "build", "message": "<compiler output>" }`.
+  Success returns HTTP 200 and `{}`. The Runner sets the timestamp. Clients
+  cannot report a `load` problem through this route.
+- Both routes return `{ "error": "<reason>" }` on error: 400 for bad input,
+  401 for a missing or invalid key, 403 for a non-owner, a non-loopback peer
+  or a request with an Origin, 409 if another plugin edit holds the folder
+  swap, 413 for a body larger than 128 KiB, 422 for a refused build, and
+  500 for a Runner failure. The routes
+  are unavailable on a standalone Server.
+
+`GET /plugins` and the paged session catalog include a top-level
+`"problems": { "<plugin id>": { "phase": "build" | "load", "message": string, "at": number, "truncated"?: true } }`.
+`at` is the Runner's Unix timestamp in milliseconds. Messages longer than
+64 KiB are cut at a UTF-8 character boundary and marked `"truncated": true`.
+The Runner retains the latest problem for up to 64 valid plugin IDs and
+evicts the oldest report when another ID is added. Successful manual reloads,
+release installs, and removals also clear problems for the affected plugins.
+An ID may appear in both `plugins` and `problems`: its last good build is
+still active. `skipped` retains its separate meaning of failed discovery or startup.
+
+Setting or clearing a problem sends
+`{ "type": "pluginchanged", "plugins": [], "catalog": { "revision": "<current revision>", "paged": true } }`
+when code does not change. On a successful load with changed code, the same
+event carries the usual changed IDs in `plugins` and the new revision. After
+either event fetch the catalog again and read the complete `problems` map;
+an empty changed-ID list is still a catalog notification. A window using the
+runtime plugin loader can read the map from `loader.metadata().problems`.
+The event does not embed the problem text. For session paging, pass the first page's
+`snapshot` string as the `revision` of subsequent `pluginspage` requests
+(older servers supply only `revision`). Use the assembled catalog's
+`revision` for asset URLs. A problem-only update leaves that asset revision
+unchanged.
+
 ### Building the starter plugins by hand
 
 The starter plugins live in the separate `tokamaq-plugins` repository and build against a
@@ -170,7 +239,7 @@ TOKAMAQ_SERVER_DIR=path/to/private-server target/cloud/debug/tokamaq-server plug
 
 Create writes a new plugin that builds in `tokamaq-plugins` without edits: a
 descriptor, a sample query and page, configs that extend Tokamaq's packages by
-name, a `DESIGN.md` and the skill file (`skills/develop-tokamaq-plugin/SKILL.md`).
+name, a `DESIGN.md` and the developer skill as `SKILL.md`.
 Run it from `tokamaq-plugins` as `plugin create plugins/<id>`, then
 `./install.sh <id>`.
 
@@ -241,7 +310,7 @@ artifact bytes or open file descriptors in RAM. HTTP UI downloads stream 64 KiB
 chunks; native/WebSocket UI downloads use UTF-8-safe pages of at most 8 KiB.
 Neither transfer has a total-size ceiling. These are corruption/mixed-build
 checks, not signatures. Manifests are parsed through a buffered reader, with no
-128 KiB manifest limit. Catalog JSON is serialized once per generation and served
+128 KiB manifest limit. Catalog JSON is serialized once per catalog snapshot and served
 in 8 KiB pages, with no aggregate catalog ceiling. Metadata and evaluated modules
 still require memory proportional to their contents; there is no fixed RSS promise.
 

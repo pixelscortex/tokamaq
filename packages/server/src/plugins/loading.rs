@@ -586,6 +586,7 @@ impl Loaded {
 
     pub(crate) fn metadata(&self) -> Value {
         let mut metadata = self.catalog.metadata();
+        metadata["problems"] = json!({});
         metadata["functions"] = self.descriptor["functions"].clone();
         metadata["schema"] = self.descriptor["schema"].clone();
         metadata["triggers"] = self.descriptor["triggers"].clone();

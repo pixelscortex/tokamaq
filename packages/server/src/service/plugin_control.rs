@@ -1,5 +1,73 @@
 use super::*;
-use crate::plugins::{MemberEvent, install, release::Failure};
+use crate::plugins::{
+    GrantUndo, Loaded, MemberEvent, install,
+    release::{self, Failure},
+};
+use std::{collections::VecDeque, path::Path};
+
+const MAX_PLUGIN_PROBLEMS: usize = 64;
+const MAX_PROBLEM_BYTES: usize = 64 * 1024;
+
+#[derive(Default)]
+pub(super) struct Problems {
+    by_id: BTreeMap<String, Json>,
+    oldest_first: VecDeque<String>,
+    snapshot: u64,
+    catalog: Option<String>,
+}
+
+impl Problems {
+    fn remove(&mut self, id: &str) {
+        self.by_id.remove(id);
+        self.oldest_first.retain(|entry| entry != id);
+    }
+
+    fn set(&mut self, id: String, phase: &str, message: &str, at: u64) {
+        self.remove(&id);
+        if self.oldest_first.len() == MAX_PLUGIN_PROBLEMS
+            && let Some(oldest) = self.oldest_first.pop_front()
+        {
+            self.by_id.remove(&oldest);
+        }
+        let end = message.floor_char_boundary(MAX_PROBLEM_BYTES);
+        let mut problem = serde_json::json!({ "phase":phase, "message":&message[..end], "at":at });
+        if end < message.len() {
+            problem["truncated"] = true.into();
+        }
+        self.oldest_first.push_back(id.clone());
+        self.by_id.insert(id, problem);
+    }
+
+    fn update_catalog(&mut self, loaded: &Loaded) {
+        self.snapshot = self.snapshot.wrapping_add(1);
+        self.catalog = if self.by_id.is_empty() {
+            None
+        } else {
+            Some(self.metadata(loaded).to_string())
+        };
+    }
+
+    fn metadata(&self, loaded: &Loaded) -> Json {
+        let mut metadata = loaded.metadata();
+        metadata["problems"] = serde_json::json!(self.by_id);
+        metadata
+    }
+}
+
+fn check_local_candidate(id: &str, previous: &Loaded, candidate: &Loaded) -> Result<(), Failure> {
+    for required in std::iter::once(id).chain(previous.catalog.plugins.keys().map(String::as_str)) {
+        if !candidate.catalog.plugins.contains_key(required) {
+            let reason = candidate
+                .skipped
+                .get(required)
+                .map(String::as_str)
+                .or_else(|| candidate.catalog.scan_skip_reason(required))
+                .unwrap_or("the plugin is missing from the candidate catalog");
+            return Err(Failure::release(format!("{required}: {reason}")));
+        }
+    }
+    Ok(())
+}
 
 impl Coordinator {
     pub(super) fn metadata(&self) -> Result<Json, Error> {
@@ -7,18 +75,24 @@ impl Coordinator {
             Error::Invalid("Server uses a legacy bundle, not a plugin installation".into())
         })?;
 
-        Ok(plugins.metadata())
+        Ok(self.plugin_problems.metadata(plugins))
     }
 
     pub(super) fn catalog_page(&self, revision: Option<&str>, offset: u64) -> Result<Json, String> {
         let loaded = self.plugins.as_ref().ok_or("No plugin installation")?;
 
-        if revision.is_some_and(|r| r != loaded.catalog.revision) {
+        let generation = &loaded.catalog.revision;
+        let snapshot = format!("{generation}:{}", self.plugin_problems.snapshot);
+        if revision.is_some_and(|r| r != snapshot && r != generation) {
             return Err("Plugin generation changed".into());
         }
-        // Serialize once per generation, rather than once per page (quadratic
-        // in catalog size). Paging bounds wire memory, never plugin count.
-        let text = &loaded.catalog_text;
+        // Pin the catalog (including transient problems) separately from the
+        // artifact revision, so problem updates do not retire working assets.
+        let text = self
+            .plugin_problems
+            .catalog
+            .as_ref()
+            .unwrap_or(&loaded.catalog_text);
 
         let start = usize::try_from(offset).map_err(|_| "Invalid catalog offset")?;
 
@@ -34,7 +108,7 @@ impl Coordinator {
         }
 
         Ok(
-            serde_json::json!({"revision":loaded.catalog.revision, "text":&text[start..end], "next":end,"done":end == text.len()}),
+            serde_json::json!({"revision":generation, "snapshot":snapshot, "text":&text[start..end], "next":end,"done":end == text.len()}),
         )
     }
 
@@ -79,8 +153,6 @@ impl Coordinator {
                 let _ = reply.send(result);
             }
             Command::RunFunction(call) => self.run_function(call).await,
-            Command::CurrentPlugins(reply) => drop(reply.send(self.plugins.clone())),
-            Command::Plugins(reply) => drop(reply.send(self.metadata())),
             Command::RunSignIn(request) => self.start_sign_in(request),
             Command::SignInMethods(reply) => {
                 let result = match &self.plugins {
@@ -90,11 +162,23 @@ impl Coordinator {
                 let _ = reply.send(result);
             }
             Command::HttpAction(id, path, reply) => self.reply_http_route(&id, &path, reply),
+            command => Box::pin(self.control_plugins(command)).await,
+        }
+    }
+
+    async fn control_plugins(&mut self, command: Command) {
+        match command {
+            Command::CurrentPlugins(reply) => drop(reply.send(self.plugins.clone())),
+            Command::Plugins(reply) => drop(reply.send(self.metadata())),
             Command::Asset(revision, id, name, reply) => {
                 drop(reply.send(self.plugin_asset(revision.as_deref(), &id, &name)));
             }
             Command::PreparePluginEdit(guard, reply) => {
-                let _ = reply.send(self.recover_plugin_folders().map(|()| guard));
+                let _ = reply.send(
+                    Box::pin(self.recover_plugin_folders())
+                        .await
+                        .map(|()| guard),
+                );
             }
             Command::ChangePlugins {
                 change,
@@ -105,9 +189,18 @@ impl Coordinator {
                 drop(guard);
                 let _ = reply.send(result);
             }
-            Command::Reload(id, reply) => {
+            Command::LoadLocalPlugin(build, guard, reply) => {
+                let result = Box::pin(self.load_local_plugin(build)).await;
+                drop(guard);
+                let _ = reply.send(result);
+            }
+            Command::PluginBuildProblem(id, message, reply) => {
+                let result = self.set_plugin_problem(id, "build", &message);
+                let _ = reply.send(result);
+            }
+            Command::Reload(id, lease, reply) => {
                 let result = self.reload(&id).await;
-
+                drop(lease);
                 let _ = reply.send(result);
             }
             _ => unreachable!("application commands have their own admission path"),
@@ -194,13 +287,17 @@ impl Coordinator {
         self.reload_plugins(Some(id), None, None).await
     }
 
-    fn recover_plugin_folders(&self) -> Result<(), Failure> {
+    async fn recover_plugin_folders(&self) -> Result<(), Failure> {
         let loaded = self
             .plugins
             .as_ref()
             .ok_or_else(|| Failure::input("No plugin installation"))?;
-        install::recover(&loaded.catalog.plugins_folder, self.database.directory())
-            .map_err(Failure::local)
+        Box::pin(install::recover(
+            &loaded.catalog.plugins_folder,
+            &self.database,
+        ))
+        .await
+        .map_err(Failure::local)
     }
 
     async fn change_plugins(&mut self, change: install::Change) -> Result<(), Failure> {
@@ -235,6 +332,157 @@ impl Coordinator {
         }
         folders.finish();
         Ok(())
+    }
+
+    fn set_plugin_problem(&mut self, id: String, phase: &str, message: &str) -> Result<(), Error> {
+        if !release::valid_id(&id) || release::built_in(&id) {
+            return Err(Error::Invalid(format!(
+                "Invalid or built-in plugin ID: {id}"
+            )));
+        }
+        let loaded = self
+            .plugins
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("No plugin installation".into()))?;
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        self.plugin_problems.set(id, phase, message, at);
+        self.plugin_problems.update_catalog(loaded);
+        self.notify_plugins_changed(Vec::new());
+        Ok(())
+    }
+
+    async fn load_local_plugin(
+        &mut self,
+        build: install::LocalPreparation,
+    ) -> Result<Json, Failure> {
+        let build = match build {
+            Ok(build) => build,
+            Err((id, failure)) => {
+                if let Some(id) = id {
+                    let _ = self.set_plugin_problem(id, "load", &failure.reason);
+                }
+                return Err(failure);
+            }
+        };
+        let id = build.artifact.manifest.plugin.id.clone();
+        let result = self.swap_local_plugin(&id, build).await;
+        if let Err(failure) = &result {
+            let _ = self.set_plugin_problem(id, "load", &failure.reason);
+        }
+        result
+    }
+
+    async fn swap_local_plugin(
+        &mut self,
+        id: &str,
+        build: install::LocalBuild,
+    ) -> Result<Json, Failure> {
+        let previous = self
+            .plugins
+            .clone()
+            .ok_or_else(|| Failure::input("No plugin installation"))?;
+        let catalog = previous
+            .catalog
+            .with_local_build(build.artifact, &previous.skipped)
+            .map_err(|error| Failure::release(error.to_string()))?;
+        let candidate = Loaded::load_reusing(catalog, &self.pool, Some(&previous), None)
+            .await
+            .map_err(|error| Failure::release(error.to_string()))?;
+        check_local_candidate(id, &previous, &candidate)?;
+        let (grants, undo) = Box::pin(candidate.stage_local_grants(&self.database, &previous))
+            .await
+            .map_err(|error| Failure::release(error.to_string()))?;
+        let placed = self.place_local_candidate(
+            id,
+            build.replacing,
+            &previous,
+            &candidate,
+            build.staged.path(),
+            undo,
+        );
+        let committed = match placed {
+            Ok(folders) => Box::pin(grants.commit())
+                .await
+                .map(|()| folders)
+                .map_err(Failure::local),
+            Err(error) => {
+                let error = match Box::pin(grants.rollback()).await {
+                    Ok(()) => error,
+                    Err(rollback) => Failure::local(format!("{}; {rollback}", error.reason)),
+                };
+                Err(error)
+            }
+        };
+        let mut folders = match committed {
+            Ok(folders) => folders,
+            Err(error) => return Err(Box::pin(self.recover_failed_local_swap(error)).await),
+        };
+        #[cfg(test)]
+        if self
+            .database
+            .directory()
+            .is_some_and(|path| path.join(".test-interrupt-local-swap").is_file())
+        {
+            return Err(Failure::local(
+                "Test interruption after the database commit",
+            ));
+        }
+        let discard_backup = match folders.commit_local() {
+            Ok(discard_backup) => discard_backup,
+            Err(error) => {
+                let error = Box::pin(self.recover_failed_local_swap(Failure::local(error))).await;
+                Box::pin(previous.restore_local_references(&self.database, &candidate))
+                    .await
+                    .map_err(|restore| Failure::local(format!("{}; {restore}", error.reason)))?;
+                return Err(error);
+            }
+        };
+        let revision = candidate.catalog.revision.clone();
+        let published = self.publish_reload(Arc::new(candidate), None, &[id]).await;
+        if discard_backup {
+            folders.finish();
+        }
+        published.map_err(Failure::local)?;
+        Ok(serde_json::json!({ "id":id, "revision":revision }))
+    }
+
+    async fn recover_failed_local_swap(&self, error: Failure) -> Failure {
+        match Box::pin(self.recover_plugin_folders()).await {
+            Ok(()) => error,
+            Err(restore) => Failure::local(format!("{}; {}", error.reason, restore.reason)),
+        }
+    }
+
+    fn place_local_candidate(
+        &self,
+        id: &str,
+        replacing: bool,
+        previous: &Loaded,
+        candidate: &Loaded,
+        stage: &Path,
+        undo: GrantUndo,
+    ) -> Result<install::Folders, Failure> {
+        let directory = self.database.directory();
+        let root = &previous.catalog.plugins_folder;
+        let mut folders = install::Folders::new(root, directory).map_err(Failure::local)?;
+        folders
+            .place_local(
+                id,
+                replacing,
+                previous.catalog.sources.get(id).cloned(),
+                stage,
+                undo,
+            )
+            .map_err(Failure::local)?;
+        install::persist_sources(directory, &candidate.catalog.sources).map_err(Failure::local)?;
+        candidate
+            .catalog
+            .persist_install_order(directory)
+            .map_err(Failure::local)?;
+        Ok(folders)
     }
 
     async fn reload_plugins(
@@ -290,20 +538,31 @@ impl Coordinator {
                 }
             }
         }
-        self.commit_reload(candidate, folders).await
+        let clear = change.map_or_else(|| id.into_iter().collect(), install::Change::ids);
+        self.commit_reload(candidate, folders, &clear).await
     }
 
     async fn commit_reload(
         &mut self,
         mut candidate: crate::plugins::Loaded,
         folders: Option<&mut install::Folders>,
+        clear_problems: &[&str],
     ) -> Result<Json, Error> {
         Box::pin(candidate.record_grants(&self.database, self.plugins.as_deref())).await?;
         install::persist_sources(self.database.directory(), &candidate.catalog.sources)?;
         candidate
             .catalog
             .persist_install_order(self.database.directory())?;
-        let candidate = Arc::new(candidate);
+        self.publish_reload(Arc::new(candidate), folders, clear_problems)
+            .await
+    }
+
+    async fn publish_reload(
+        &mut self,
+        candidate: Arc<Loaded>,
+        folders: Option<&mut install::Folders>,
+        clear_problems: &[&str],
+    ) -> Result<Json, Error> {
         self.runner
             .update_plugins(Some(candidate.clone()))
             .map_err(|error| Error::Invalid(error.to_string()))?;
@@ -329,21 +588,34 @@ impl Coordinator {
             Err(error) => eprintln!("Could not remove plugin storage records: {error}"),
         }
 
-        let catalog = self.metadata()?;
-        // Use the same bounded ordered stream as data updates. A stale asset
-        // request carries its catalog revision and cannot mix generations.
-        for session in self.sessions.keys().copied().collect::<Vec<_>>() {
-            self.emit(
-                session,
-                Event::PluginChanged {
-                    plugins: changed.iter().cloned().collect(),
-                    catalog: serde_json::json!({"revision": catalog["revision"], "paged": true}),
-                },
-            );
+        for id in changed
+            .iter()
+            .chain(removed)
+            .map(String::as_str)
+            .chain(clear_problems.iter().copied())
+        {
+            self.plugin_problems.remove(id);
         }
+        self.plugin_problems.update_catalog(&candidate);
+        self.notify_plugins_changed(changed.into_iter().collect());
         self.invalidate(None);
         self.refresh().await;
         self.metadata()
+    }
+
+    fn notify_plugins_changed(&mut self, plugins: Vec<String>) {
+        let Some(loaded) = &self.plugins else {
+            return;
+        };
+        // Use the same bounded ordered stream as data updates. Problem-only
+        // events carry no changed modules and leave the artifact revision alone.
+        let event = Event::PluginChanged {
+            plugins,
+            catalog: serde_json::json!({"revision": loaded.catalog.revision, "paged": true}),
+        };
+        for session in self.sessions.keys().copied().collect::<Vec<_>>() {
+            self.emit(session, event.clone());
+        }
     }
 
     fn changed_plugins(
@@ -403,3 +675,7 @@ impl Coordinator {
         self.respond(session, id, result);
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_control_tests.rs"]
+mod tests;

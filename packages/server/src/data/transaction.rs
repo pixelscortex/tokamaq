@@ -13,6 +13,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use surrealdb_datastore::Transaction as StorageTransaction;
 
 mod indexes;
+pub(crate) use indexes::PluginIndexes;
 mod records;
 mod references;
 pub(crate) use references::Reference;

@@ -4,7 +4,101 @@ use std::collections::BTreeMap;
 use surrealdb_idx::catalog::{Index, IndexDefinition, TableId, providers::*};
 use surrealdb_idx::val::{TableName, Value as StoredValue};
 
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct PluginIndexes {
+    plugin: String,
+    tables: BTreeMap<String, Vec<ValueIndex>>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct ValueIndex {
+    name: String,
+    fields: Vec<String>,
+    unique: bool,
+}
+
+impl ValueIndex {
+    fn capture(index: &IndexDefinition) -> Result<Self> {
+        use surrealdb_idx::expr::Part;
+        let fields = index
+            .cols
+            .iter()
+            .map(|column| match column.0.as_slice() {
+                [Part::Field(field), Part::Flatten] => Ok(field.as_str().to_owned()),
+                _ => Err(Error::Invalid("unsupported plugin index field")),
+            })
+            .collect::<Result<_>>()?;
+        let unique = match index.index {
+            Index::Idx => false,
+            Index::Uniq => true,
+            _ => return Err(Error::Invalid("unsupported plugin index type")),
+        };
+        Ok(Self {
+            name: index.name.as_str().to_owned(),
+            fields,
+            unique,
+        })
+    }
+}
+
+impl PluginIndexes {
+    pub(crate) async fn restore(&self, tx: &mut Transaction) -> Result<()> {
+        let space = DataSpace::plugin(&self.plugin)?;
+        let names = self
+            .tables
+            .iter()
+            .map(|(table, indexes)| {
+                (
+                    table.as_str(),
+                    indexes.iter().map(|index| index.name.as_str()).collect(),
+                )
+            })
+            .collect();
+        tx.drop_undeclared_indexes(&space, &names).await?;
+        for (table, indexes) in &self.tables {
+            if !space.owns_schema_table(table, &BTreeSet::new()) {
+                return Err(Error::Invalid(
+                    "restored index is outside the plugin namespace",
+                ));
+            }
+            let table = Table::new(table)?;
+            for index in indexes {
+                let fields = index.fields.iter().map(String::as_str).collect::<Vec<_>>();
+                tx.define_value_index(&table, &index.name, &fields, index.unique, true)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Transaction {
+    pub(crate) async fn plugin_indexes(&self, plugin: &str) -> Result<PluginIndexes> {
+        let space = DataSpace::plugin(plugin)?;
+        let core = &self.state.storage;
+        let mut tables = BTreeMap::new();
+        for table in self.inner.all_tb(core.ns, core.db, None).await?.iter() {
+            if !space.owns_schema_table(table.name.as_str(), &BTreeSet::new()) {
+                continue;
+            }
+            let indexes = self
+                .inner
+                .all_tb_indexes(core.ns, core.db, &table.name, None)
+                .await?;
+            let indexes = indexes
+                .iter()
+                .map(ValueIndex::capture)
+                .collect::<Result<Vec<_>>>()?;
+            if !indexes.is_empty() {
+                tables.insert(table.name.to_string(), indexes);
+            }
+        }
+        Ok(PluginIndexes {
+            plugin: plugin.to_owned(),
+            tables,
+        })
+    }
+
     /// Define a b-tree value index on application fields (including metadata).
     /// Backfill existing rows in this transaction. Repeating an identical
     /// definition is a no-op; changing it replaces the old index.

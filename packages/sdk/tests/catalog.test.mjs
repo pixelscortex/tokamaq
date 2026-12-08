@@ -129,3 +129,28 @@ test("other server errors are not retried", async () => {
   await expect(wire.transport.plugins()).rejects.toThrow("catalog unavailable");
   expect(wire.sent).toHaveLength(1);
 });
+
+test("problem updates restart catalog paging without changing the artifact revision", async () => {
+  const clean = pagesOf("A", { ...catalogOf("A"), problems: {} }).map((page) => ({
+    ...page,
+    snapshot: "A:0",
+  }));
+  const withProblem = pagesOf("A", {
+    ...catalogOf("A"),
+    problems: { "p-A": { phase: "build", message: "Invalid syntax", at: 123 } },
+  }).map((page) => ({ ...page, snapshot: "A:1" }));
+  let changed = false;
+  const wire = fake((request) => {
+    if (request.type === "plugins") return { Ok: (changed ? withProblem : clean)[0] };
+    if (!changed) {
+      expect(request.revision).toBe("A:0");
+      changed = true;
+      return { Err: "Plugin generation changed" };
+    }
+    expect(request.revision).toBe("A:1");
+    return { Ok: withProblem.find((page) => page.next - page.text.length === request.offset) };
+  });
+  const result = await wire.transport.plugins();
+  expect(result.revision).toBe("A");
+  expect(result.problems["p-A"].message).toBe("Invalid syntax");
+});

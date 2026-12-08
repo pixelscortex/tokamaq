@@ -1,4 +1,4 @@
-# Internal source-only build tooling; no published compiler or product CLI.
+# Plugin tooling and the local load command.
 language: "typescript"
 layer: "library"
 workspace:
@@ -11,6 +11,12 @@ tasks:
       mergeArgs: "replace"
   test:
     command: "sh tests/run.sh"
+    options:
+      cache: false
+      mutex: "cargo"
+      mergeArgs: "replace"
+  test-local-load:
+    command: "proto run bun -- test tests/local-load.test.mjs"
     options:
       cache: false
       mutex: "cargo"
