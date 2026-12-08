@@ -1,0 +1,21 @@
+packages/runtime/js/local.ts
+  s_b42c46cf1c47d6::t_9e88b059150c80 406
+packages/server/src/service/requests.rs
+  s_b42c46cf1c47d6::t_d20425431cdb66 307-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3de3904f09e07bf9cd4c8f53e51bc79e4d00a6c5",
+  "prompts": {},
+  "sessions": {
+    "s_b42c46cf1c47d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25338-6673-74a2-b6a4-5a0604609ce7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
