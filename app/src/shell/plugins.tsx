@@ -301,6 +301,11 @@ function ProblemDetails(props: { problem: PluginProblem }): JSX.Element {
       >
         {props.problem.message}
       </pre>
+      <Show when={props.problem.truncated}>
+        <p class="mt-1 text-label text-ink-3">
+          Output was cut. The full text is in the terminal where the command ran.
+        </p>
+      </Show>
     </>
   );
 }

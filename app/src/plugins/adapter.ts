@@ -23,12 +23,12 @@ export function readPluginProblems(value: unknown): PluginProblems {
   return Object.fromEntries(
     Object.entries(value).flatMap(([id, item]): [string, PluginProblem][] => {
       if (!item || typeof item !== "object") return [];
-      const { phase, message, at } = item as Record<string, unknown>;
+      const { phase, message, at, truncated } = item as Record<string, unknown>;
       return (phase === "build" || phase === "load") &&
         typeof message === "string" &&
         typeof at === "number" &&
         Number.isFinite(new Date(at).getTime())
-        ? [[id, { phase, message, at }]]
+        ? [[id, { phase, message, at, ...(truncated === true && { truncated }) }]]
         : [];
     }),
   );

@@ -271,11 +271,11 @@ const problemCatalog = {
   ...catalog([{ id: "notes", name: "Notes", version: "1.0.0", source }]),
   problems: {
     notes: { phase: "load", at: 1_767_000_000_000, message: "Schema change refused\nLast revision kept" },
-    draft: { phase: "build", at: 1_767_000_000_001, message: "Missing entry point" },
+    draft: { phase: "build", at: 1_767_000_000_001, message: "Missing entry point", truncated: true },
   },
 };
 
-test("the owner sees the full problem and its date without losing the Loaded status", async () => {
+test("the owner sees problem output and its date without losing the Loaded status", async () => {
   let problems: Record<string, unknown> = problemCatalog.problems;
   stubServer({
     "GET https://server.test/account": () => json({ role: "owner" }),
@@ -295,7 +295,11 @@ test("the owner sees the full problem and its date without losing the Loaded sta
     expect(output.tabIndex).toBe(0);
     const draft = within(screen.getByRole("listitem", { name: "draft" }));
     expect(draft.getByText(/Last build failed/)).toBeTruthy();
-    expect(draft.getByText("Missing entry point")).toBeTruthy();
+    const truncatedOutput = draft.getByRole("region", { name: /Last build failed/ });
+    expect(truncatedOutput.textContent).toBe("Missing entry point");
+    const truncationNote = "Output was cut. The full text is in the terminal where the command ran.";
+    expect(draft.getByText(truncationNote)).toBe(truncatedOutput.nextElementSibling);
+    expect(row.queryByText(truncationNote)).toBeNull();
     expect(draft.queryByText("Loaded")).toBeNull();
 
     problems = {};
