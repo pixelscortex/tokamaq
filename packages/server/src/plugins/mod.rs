@@ -106,6 +106,7 @@ pub(crate) use contracts::LocalDataMethods;
 pub(crate) use contracts::MemberEvent;
 mod dependencies;
 mod grants;
+pub(crate) use grants::GrantUndo;
 mod loading;
 mod manifest;
 

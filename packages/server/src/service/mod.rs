@@ -219,7 +219,11 @@ pub(crate) enum Command {
     Plugins(oneshot::Sender<Result<Json, Error>>),
     RunSignIn(sign_in::SignInRequest),
     SignInMethods(oneshot::Sender<Result<Vec<crate::plugins::SignInMethod>, Error>>),
-    Reload(String, oneshot::Sender<Result<Json, Error>>),
+    Reload(
+        String,
+        Option<tokio::sync::OwnedMutexGuard<()>>,
+        oneshot::Sender<Result<Json, Error>>,
+    ),
     PreparePluginEdit(
         tokio::sync::OwnedMutexGuard<()>,
         oneshot::Sender<Result<tokio::sync::OwnedMutexGuard<()>, crate::plugins::release::Failure>>,
@@ -230,7 +234,7 @@ pub(crate) enum Command {
         reply: oneshot::Sender<Result<(), crate::plugins::release::Failure>>,
     },
     LoadLocalPlugin(
-        std::path::PathBuf,
+        crate::plugins::install::LocalPreparation,
         tokio::sync::OwnedMutexGuard<()>,
         oneshot::Sender<Result<Json, crate::plugins::release::Failure>>,
     ),

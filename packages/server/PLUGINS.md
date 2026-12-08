@@ -136,7 +136,8 @@ The new build has no release source.
 A failed load keeps the last good revision on disk and in memory. An
 interrupted local swap is undone at the next start, even if the candidate
 already occupies its destination. An interrupted first install leaves the
-plugin absent. Recovery runs before startup reads the installation.
+plugin absent. Recovery restores the previous source, install order, indexes
+and permission history before startup reads the installation.
 
 These routes are only mounted on the desktop Runner. Requests must come
 from a loopback TCP peer and omit `Origin`. Send `Authorization: Bearer <key>`
@@ -147,7 +148,10 @@ with the current `runner.control` credential or a local owner key.
   `{ "id": "<manifest plugin id>", "revision": "<catalog revision>" }`.
   A failed validation or load records a problem if a valid plugin ID can be
   read from the manifest. A successful load clears only that ID's problem,
-  including when the build is unchanged.
+  including when the build is unchanged. An unchanged build keeps running
+  actions alive. Assets must resolve inside the build directory to regular
+  files, with at most 64 MiB per file and 256 MiB across the build. The
+  manifest itself is limited to 4 MiB.
 - `POST /plugins/problems` takes
   `{ "id": "<plugin id>", "phase": "build", "message": "<compiler output>" }`.
   Success returns HTTP 200 and `{}`. The Runner sets the timestamp. Clients
@@ -155,16 +159,19 @@ with the current `runner.control` credential or a local owner key.
 - Both routes return `{ "error": "<reason>" }` on error: 400 for bad input,
   401 for a missing or invalid key, 403 for a non-owner, a non-loopback peer
   or a request with an Origin, 409 if another plugin edit holds the folder
-  swap, 422 for a refused build, and 500 for a Runner failure. The routes
+  swap, 413 for a body larger than 128 KiB, 422 for a refused build, and
+  500 for a Runner failure. The routes
   are unavailable on a standalone Server.
 
 `GET /plugins` and the paged session catalog include a top-level
-`"problems": { "<plugin id>": { "phase": "build" | "load", "message": string, "at": number } }`.
-`at` is the Runner's Unix timestamp in milliseconds. The map is empty when
-there are no problems. It holds one latest problem per ID in memory and can
-include plugins that have never loaded. An ID may appear in both `plugins`
-and `problems`: its last good build is still active. `skipped` retains its
-separate meaning of failed discovery or startup.
+`"problems": { "<plugin id>": { "phase": "build" | "load", "message": string, "at": number, "truncated"?: true } }`.
+`at` is the Runner's Unix timestamp in milliseconds. Messages longer than
+64 KiB are cut at a UTF-8 character boundary and marked `"truncated": true`.
+The Runner retains the latest problem for up to 64 valid plugin IDs and
+evicts the oldest report when another ID is added. Successful manual reloads,
+release installs, and removals also clear problems for the affected plugins.
+An ID may appear in both `plugins` and `problems`: its last good build is
+still active. `skipped` retains its separate meaning of failed discovery or startup.
 
 Setting or clearing a problem sends
 `{ "type": "pluginchanged", "plugins": [], "catalog": { "revision": "<current revision>", "paged": true } }`

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use server::{
     Event, Server, Session,
     data::{DataSpace, Database, Storage, Table, json_object},
-    websocket::{self, LocalAccess},
+    websocket::{self, HostedWeb, LocalAccess},
 };
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::oneshot};
@@ -40,6 +40,10 @@ impl Workspace {
     }
 
     async fn serve(&self, database: Database) -> Runner {
+        self.serve_mode(database, false).await
+    }
+
+    async fn serve_mode(&self, database: Database, hosted: bool) -> Runner {
         let pool = Arc::new(Pool::new(PoolConfig::default()).unwrap());
         let server = Arc::new(
             Server::load_plugins(database, pool, &self.plugins)
@@ -49,19 +53,35 @@ impl Workspace {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (stop, stopped) = oneshot::channel();
-        let task = tokio::spawn(websocket::serve_runner(
-            listener,
-            server.clone(),
-            async {
-                let _ = stopped.await;
-            },
-            LocalAccess {
-                token: OWNER.into(),
-                identity: json!({}),
-            },
-            CONTROL.into(),
-            axum::routing::get(|| async {}),
-        ));
+        let access = LocalAccess {
+            token: OWNER.into(),
+            identity: json!({}),
+        };
+        let shutdown = async {
+            let _ = stopped.await;
+        };
+        let task = if hosted {
+            let web = self.root.path().join("web");
+            fs::create_dir(&web).unwrap();
+            fs::write(web.join("index.html"), "<html></html>").unwrap();
+            let web = HostedWeb::configure(Some(web), listener.local_addr().unwrap()).unwrap();
+            tokio::spawn(websocket::serve_with_web(
+                listener,
+                server.clone(),
+                shutdown,
+                Some(access),
+                web,
+            ))
+        } else {
+            tokio::spawn(websocket::serve_runner(
+                listener,
+                server.clone(),
+                shutdown,
+                access,
+                CONTROL.into(),
+                axum::routing::get(|| async {}),
+            ))
+        };
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(10))
@@ -138,6 +158,18 @@ impl Runner {
         assert_eq!(status, expected, "{result}");
         result
     }
+    async fn report(&self, id: &str, message: &str) -> reqwest::StatusCode {
+        self.request(
+            "/plugins/problems",
+            json!({"id":id,"phase":"build","message":message}),
+        )
+        .bearer_auth(CONTROL)
+        .send()
+        .await
+        .unwrap()
+        .status()
+    }
+
     async fn catalog(&self) -> Value {
         self.client
             .get(format!("{}/plugins", self.url))
@@ -397,5 +429,151 @@ async fn build_problem_updates_the_catalog_without_retiring_the_working_build() 
         (vec![], json!({"revision":revision,"paged":true}))
     );
     assert_eq!(runner.catalog().await["problems"], json!({}));
+    runner.stop().await;
+}
+
+#[tokio::test]
+async fn hosted_server_does_not_mount_local_plugin_routes() {
+    let workspace = Workspace::new();
+    let runner = workspace
+        .serve_mode(workspace.database().await.unwrap(), true)
+        .await;
+    for (path, body) in [
+        ("/plugins/local", json!({"folder":"/not-opened"})),
+        (
+            "/plugins/problems",
+            json!({"id":"abc","phase":"build","message":"not recorded"}),
+        ),
+    ] {
+        let response = runner
+            .request(path, body)
+            .bearer_auth(OWNER)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 404, "{path}");
+    }
+    runner.stop().await;
+}
+
+#[tokio::test]
+async fn local_routes_limit_json_and_keep_only_the_latest_bounded_problems() {
+    let runner = Workspace::new();
+    let server = runner.start().await;
+    assert_eq!(server.report("invalid/id", "bad").await, 400);
+    let oversize = "x".repeat(128 * 1024);
+    assert_eq!(server.report("large", &oversize).await, 413);
+    assert_eq!(
+        server
+            .request("/plugins/local", json!({"folder":oversize}))
+            .bearer_auth(CONTROL)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        413
+    );
+    assert_eq!(server.catalog().await["problems"], json!({}));
+
+    let message = "a".repeat(64 * 1024 - 1) + "é";
+    assert_eq!(server.report("utf", &message).await, 200);
+    let catalog = server.catalog().await;
+    let problem = &catalog["problems"]["utf"];
+    assert_eq!(problem["truncated"], true);
+    assert_eq!(problem["message"], &message[..64 * 1024 - 1]);
+
+    for id in 0..64 {
+        assert_eq!(server.report(&format!("abc-{id}"), "small").await, 200);
+    }
+    assert_eq!(server.report("abc-0", "updated").await, 200);
+    assert_eq!(server.report("new", "small").await, 200);
+    let catalog = server.catalog().await;
+    let problems = catalog["problems"].as_object().unwrap();
+    assert_eq!(problems.len(), 64);
+    assert!(!problems.contains_key("utf"));
+    assert!(!problems.contains_key("abc-1"));
+    assert_eq!(problems["abc-0"]["message"], "updated");
+    assert!(problems["abc-0"].get("truncated").is_none());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn manual_reload_clears_the_report_for_an_unchanged_build() {
+    let workspace = Workspace::new();
+    let first = workspace.build("first", json!({"id":"abc","version":"1.0.0"}), None);
+    let runner = workspace.start().await;
+    runner.load(&first, 200).await;
+    assert_eq!(runner.report("abc", "failed build").await, 200);
+    let response = runner
+        .request("/plugins/abc/reload", json!({}))
+        .bearer_auth(CONTROL)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(runner.catalog().await["problems"], json!({}));
+    runner.stop().await;
+}
+
+#[tokio::test]
+async fn local_load_bounds_a_large_asset_and_stages_the_verified_bytes() {
+    let workspace = Workspace::new();
+    let source = workspace.build("first", json!({"id":"abc","version":"1.0.0"}), None);
+    let runner = workspace.start().await;
+    let ui = source.join("ui.js");
+    let bytes = fs::read(&ui).unwrap();
+    runner.load(&source, 200).await;
+    assert_eq!(
+        fs::read(workspace.plugins.join("abc/ui.js")).unwrap(),
+        bytes
+    );
+    fs::OpenOptions::new()
+        .write(true)
+        .open(ui)
+        .unwrap()
+        .set_len(64 * 1024 * 1024 + 1)
+        .unwrap();
+    let result = runner.load(&source, 422).await;
+    assert!(
+        result["error"].as_str().unwrap().contains("exceeds 64 MiB"),
+        "{result}"
+    );
+    runner.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn local_load_rejects_nonregular_assets_and_escaping_symlinks() {
+    use std::{os::unix::fs::symlink, process::Command};
+
+    let workspace = Workspace::new();
+    let source = workspace.build("first", json!({"id":"abc","version":"1.0.0"}), None);
+    let runner = workspace.start().await;
+    let ui = source.join("ui.js");
+    fs::remove_file(&ui).unwrap();
+    fs::create_dir(&ui).unwrap();
+    let result = runner.load(&source, 422).await;
+    assert!(
+        result["error"].as_str().unwrap().contains("regular file"),
+        "{result}"
+    );
+    fs::remove_dir(&ui).unwrap();
+
+    let outside = workspace.root.path().join("outside.js");
+    fs::write(&outside, "export {};").unwrap();
+    symlink(outside, &ui).unwrap();
+    let result = runner.load(&source, 422).await;
+    assert!(
+        result["error"].as_str().unwrap().contains("escapes"),
+        "{result}"
+    );
+    fs::remove_file(&ui).unwrap();
+
+    assert!(Command::new("mkfifo").arg(&ui).status().unwrap().success());
+    let result = runner.load(&source, 422).await;
+    assert!(
+        result["error"].as_str().unwrap().contains("regular file"),
+        "{result}"
+    );
     runner.stop().await;
 }

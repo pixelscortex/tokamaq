@@ -1,13 +1,16 @@
 //! Move folders on the plugins volume and keep the old builds until reload commits.
 
-use super::{Artifact, Catalog, Manifest, catalog, invalid, release::manifest_hash};
+use super::{
+    Artifact, Catalog, Manifest, catalog, grants::GrantUndo, invalid, release::manifest_hash,
+};
 use crate::Error;
+use crate::data::Database;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{self, BufReader},
+    io::{self, BufReader, Read},
     path::{Component, Path, PathBuf},
 };
 
@@ -15,6 +18,7 @@ const STAGE_PREFIX: &str = ".install-";
 const BACKUP_PREFIX: &str = ".plugin-backup-";
 const JOURNAL_FILE: &str = ".plugin-swap.json";
 const TEMP_SUFFIX_LEN: usize = 6;
+const LOCAL_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 const SOURCES_FILE: &str = "plugin-sources.json";
 
 pub(crate) type Sources = BTreeMap<String, Source>;
@@ -77,6 +81,13 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    pub fn ids(&self) -> Vec<&str> {
+        match self {
+            Self::Install(builds) => builds.keys().map(String::as_str).collect(),
+            Self::Remove(ids) => ids.iter().map(String::as_str).collect(),
+        }
+    }
+
     pub fn sources(&self, previous: &Sources) -> Sources {
         let mut sources = previous.clone();
         match self {
@@ -204,27 +215,79 @@ fn check_target(
     Ok(target_exists)
 }
 
-pub(crate) fn local_manifest(folder: &Path) -> Result<Manifest, (Option<String>, Error)> {
+pub(crate) struct LocalBuild {
+    pub artifact: std::sync::Arc<Artifact>,
+    pub staged: tempfile::TempDir,
+    pub replacing: bool,
+}
+
+pub(crate) type LocalPreparation = Result<LocalBuild, (Option<String>, super::release::Failure)>;
+
+impl LocalBuild {
+    pub(crate) fn prepare(folder: &Path, catalog: &Catalog) -> LocalPreparation {
+        use super::release::{self, Failure};
+        let manifest = local_manifest(folder).map_err(|(id, error)| {
+            if id
+                .as_ref()
+                .is_some_and(|id| release::valid_id(id) && !release::built_in(id))
+            {
+                (id, Failure::release(error.to_string()))
+            } else {
+                (None, Failure::input(error.to_string()))
+            }
+        })?;
+        let id = manifest.plugin.id.clone();
+        if !release::valid_id(&id) || release::built_in(&id) {
+            return Err((
+                None,
+                Failure::input(format!("Invalid or built-in plugin ID: {id}")),
+            ));
+        }
+        let artifact = Artifact::read_local(folder, manifest)
+            .map_err(|error| (Some(id.clone()), Failure::release(error.to_string())))?;
+        let replacing = check_local_target(catalog, &id)
+            .map_err(|error| (Some(id.clone()), Failure::release(error.to_string())))?;
+        let staged = stage(&catalog.plugins_folder)
+            .map_err(|error| (Some(id.clone()), Failure::local(error)))?;
+        artifact
+            .write_local_build(staged.path())
+            .map_err(|error| (Some(id), Failure::local(error)))?;
+        Ok(Self {
+            artifact: std::sync::Arc::new(artifact),
+            staged,
+            replacing,
+        })
+    }
+}
+
+fn local_manifest(folder: &Path) -> Result<Manifest, (Option<String>, Error)> {
     if !folder.is_absolute() {
         return Err((
             None,
             invalid("Expected an absolute path to the built plugin folder"),
         ));
     }
-    if !folder
-        .join("manifest.json")
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file())
-    {
-        return Err((
-            None,
-            invalid("The built plugin folder must contain manifest.json"),
-        ));
+    let root = folder
+        .canonicalize()
+        .map_err(|error| (None, invalid(error.to_string())))?;
+    let file = super::assets::open_local_asset(&root, &root.join("manifest.json"))
+        .map_err(|error| (None, error))?;
+    let mut bytes = Vec::new();
+    file.take(LOCAL_MANIFEST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| (None, invalid(error.to_string())))?;
+    if bytes.len() as u64 > LOCAL_MANIFEST_BYTES {
+        return Err((None, invalid("Local plugin manifest exceeds 4 MiB")));
     }
-    Manifest::read(folder).map_err(|error| (catalog::read_identity(folder), error))
+    serde_json::from_slice(&bytes).map_err(|error| {
+        let id = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|value| value["plugin"]["id"].as_str().map(str::to_owned));
+        (id, invalid(format!("Invalid plugin manifest: {error}")))
+    })
 }
 
-pub(crate) fn check_local_target(catalog: &Catalog, id: &str) -> Result<bool, Error> {
+fn check_local_target(catalog: &Catalog, id: &str) -> Result<bool, Error> {
     let root = &catalog.plugins_folder;
     if catalog::artifact_directory(root).is_some()
         || catalog.folders.values().any(|folder| folder == root)
@@ -323,10 +386,12 @@ struct Journal {
 }
 
 #[derive(Deserialize, Serialize)]
-struct LocalSwap {
+pub(crate) struct LocalSwap {
     id: String,
     source: Option<Source>,
     order: Vec<String>,
+    #[serde(default)]
+    undo: GrantUndo,
 }
 
 fn journal_path(root: &Path, directory: Option<&Path>) -> PathBuf {
@@ -344,7 +409,8 @@ fn is_child(path: &Path) -> bool {
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
 }
 
-pub(crate) fn recover(root: &Path, directory: Option<&Path>) -> io::Result<()> {
+pub(crate) async fn recover(root: &Path, database: &Database) -> io::Result<()> {
+    let directory = database.directory();
     let root = std::path::absolute(root)?;
     let path = journal_path(&root, directory);
     match File::open(&path) {
@@ -390,6 +456,9 @@ pub(crate) fn recover(root: &Path, directory: Option<&Path>) -> io::Result<()> {
             }
             sync_dir(&root)?;
             if let Some(local) = &journal.local {
+                Box::pin(local.undo.restore(database))
+                    .await
+                    .map_err(io::Error::other)?;
                 let mut sources = read_sources(directory).map_err(io::Error::other)?;
                 match &local.source {
                     Some(source) => sources.insert(local.id.clone(), source.clone()),
@@ -449,6 +518,7 @@ impl Folders {
         replacing: bool,
         source: Option<Source>,
         stage: &Path,
+        undo: GrantUndo,
     ) -> io::Result<()> {
         let target = self.root.join(id);
         let originals = if replacing {
@@ -464,6 +534,7 @@ impl Folders {
                 id: id.into(),
                 source,
                 order,
+                undo,
             }),
         )?;
         if replacing {
@@ -531,13 +602,19 @@ impl Folders {
         self.recorded = false;
     }
 
-    pub fn commit_local(&mut self) -> io::Result<()> {
+    pub fn commit_local(&mut self) -> io::Result<bool> {
+        let directory = parent(&self.journal);
+        sync_dir(directory)?;
         fs::remove_file(&self.journal)?;
         self.recorded = false;
-        if let Err(error) = sync_dir(parent(&self.journal)) {
-            eprintln!("Could not sync local plugin swap journal directory: {error}");
+        match sync_dir(directory) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                // Keep the backup if startup might still see the journal.
+                eprintln!("Could not sync local plugin swap journal directory: {error}");
+                Ok(false)
+            }
         }
-        Ok(())
     }
 
     pub fn finish(self) {
@@ -589,12 +666,12 @@ fn parent(path: &Path) -> &Path {
 }
 
 #[cfg(unix)]
-fn sync_dir(path: &Path) -> io::Result<()> {
+pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 
 #[cfg(not(unix))]
-fn sync_dir(_path: &Path) -> io::Result<()> {
+pub(super) fn sync_dir(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
@@ -614,10 +691,13 @@ fn exists(path: &Path) -> Result<bool, Error> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_unfinished_swap_keeps_a_journal_and_restores_the_missing_folder() {
+    #[tokio::test]
+    async fn an_unfinished_swap_keeps_a_journal_and_restores_the_missing_folder() {
         let plugins = tempfile::tempdir().unwrap();
         let private = tempfile::tempdir().unwrap();
+        let mut database = Database::open(crate::data::Storage::Disk(private.path().join("db")))
+            .await
+            .unwrap();
         let old = plugins.path().join("example");
         fs::create_dir(&old).unwrap();
         fs::write(old.join("marker"), "previous build").unwrap();
@@ -631,12 +711,13 @@ mod tests {
 
         assert!(private.path().join(JOURNAL_FILE).is_file());
         assert!(!old.exists());
-        recover(plugins.path(), Some(private.path())).unwrap();
+        recover(plugins.path(), &database).await.unwrap();
         assert_eq!(
             fs::read_to_string(old.join("marker")).unwrap(),
             "previous build"
         );
         assert_eq!(fs::read_dir(plugins.path()).unwrap().count(), 1);
         assert!(!private.path().join(JOURNAL_FILE).exists());
+        database.close().await.unwrap();
     }
 }

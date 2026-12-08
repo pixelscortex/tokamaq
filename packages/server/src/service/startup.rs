@@ -110,7 +110,7 @@ impl Server {
         root: &std::path::Path,
         policy: StartupPolicy,
     ) -> Result<Self, Error> {
-        if let Err(error) = crate::plugins::install::recover(root, database.directory()) {
+        if let Err(error) = Box::pin(crate::plugins::install::recover(root, &database)).await {
             let error = Error::Invalid(format!("Recover plugin folders: {error}"));
             return Err(startup_error(&mut database, error).await);
         }

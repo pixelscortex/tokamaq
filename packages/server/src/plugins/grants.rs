@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::{Id, Table, Transaction, json_object};
+use crate::data::{Database, Id, PluginIndexes, Table, Transaction, json_object};
 
 struct Grant {
     id: String,
@@ -10,6 +10,56 @@ struct Grant {
 pub(crate) struct LocalGrants {
     tx: Transaction,
     granted: Vec<Grant>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub(crate) struct GrantUndo {
+    inserted: Vec<(String, String)>,
+    indexes: Vec<PluginIndexes>,
+}
+
+impl GrantUndo {
+    pub(crate) async fn restore(&self, database: &Database) -> Result<(), Error> {
+        if self.inserted.is_empty() && self.indexes.is_empty() {
+            return Ok(());
+        }
+        let mut tx = database
+            .begin()
+            .await
+            .map_err(|error| invalid(error.to_string()))?;
+        let result = async {
+            let table = grant_table()?;
+            for (id, version) in &self.inserted {
+                let record = grant_id(&table, &format!("{id}@{version}"))?;
+                if tx
+                    .get(&record)
+                    .await
+                    .map_err(|e| invalid(e.to_string()))?
+                    .is_some()
+                {
+                    tx.delete(&record)
+                        .await
+                        .map_err(|e| invalid(e.to_string()))?;
+                }
+            }
+            for indexes in &self.indexes {
+                Box::pin(indexes.restore(&mut tx))
+                    .await
+                    .map_err(|e| invalid(e.to_string()))?;
+            }
+            Ok::<_, Error>(())
+        }
+        .await;
+        match result {
+            Ok(()) => tx.commit().await.map_err(|e| invalid(e.to_string())),
+            Err(error) => {
+                tx.rollback()
+                    .await
+                    .map_err(|e| invalid(format!("{error}; undo rollback failed: {e}")))?;
+                Err(error)
+            }
+        }
+    }
 }
 
 impl LocalGrants {
@@ -138,19 +188,66 @@ impl Loaded {
     /// load cannot recover by skipping a plugin on a failed index backfill.
     pub(crate) async fn stage_local_grants(
         &self,
-        database: &crate::data::Database,
+        database: &Database,
         previous: &Self,
-    ) -> Result<LocalGrants, Error> {
+    ) -> Result<(LocalGrants, GrantUndo), Error> {
         let mut tx = Box::pin(database.begin())
             .await
             .map_err(|e| invalid(e.to_string()))?;
-        match Box::pin(self.stage_grants(&mut tx, Some(previous), &self.catalog.order)).await {
-            Ok((granted, _)) => Ok(LocalGrants { tx, granted }),
-            Err(failure) => {
-                Box::pin(tx.rollback()).await.map_err(|e| {
-                    invalid(format!("{}; grant rollback failed: {e}", failure.error))
-                })?;
-                Err(failure.error)
+        let result = async {
+            let mut indexes = Vec::new();
+            for id in &self.catalog.order {
+                indexes.push(
+                    tx.plugin_indexes(id)
+                        .await
+                        .map_err(|e| invalid(e.to_string()))?,
+                );
+            }
+            let (granted, _) =
+                Box::pin(self.stage_grants(&mut tx, Some(previous), &self.catalog.order))
+                    .await
+                    .map_err(|failure| failure.error)?;
+            let inserted = granted
+                .iter()
+                .map(|grant| (grant.id.clone(), grant.version.clone()))
+                .collect();
+            Ok::<_, Error>((granted, GrantUndo { inserted, indexes }))
+        }
+        .await;
+        match result {
+            Ok((granted, undo)) => Ok((LocalGrants { tx, granted }, undo)),
+            Err(error) => {
+                Box::pin(tx.rollback())
+                    .await
+                    .map_err(|e| invalid(format!("{error}; grant rollback failed: {e}")))?;
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) async fn restore_local_references(
+        &self,
+        database: &Database,
+        attempted: &Self,
+    ) -> Result<(), Error> {
+        let mut tx = Box::pin(database.begin())
+            .await
+            .map_err(|e| invalid(e.to_string()))?;
+        let result = async {
+            self.clear_removed_references(&mut tx, Some(attempted))?;
+            for id in &self.catalog.order {
+                Box::pin(self.stage_schema(&mut tx, id, false)).await?;
+            }
+            Ok::<_, Error>(())
+        }
+        .await;
+        match result {
+            Ok(()) => tx.commit().await.map_err(|e| invalid(e.to_string())),
+            Err(error) => {
+                tx.rollback()
+                    .await
+                    .map_err(|e| invalid(format!("{error}; schema rollback failed: {e}")))?;
+                Err(error)
             }
         }
     }
@@ -161,10 +258,7 @@ impl Loaded {
         previous: Option<&Self>,
         ids: &[String],
     ) -> Result<(Vec<Grant>, Vec<(String, String)>), InstallFailure> {
-        let table = DataSpace::plugin("tokamaq.host")
-            .map_err(|e| invalid(e.to_string()))?
-            .table(&Table::new("grants").map_err(|e| invalid(e.to_string()))?)
-            .map_err(|e| invalid(e.to_string()))?;
+        let table = grant_table()?;
 
         self.clear_removed_references(tx, previous)?;
         let mut resets = Vec::new();
@@ -280,6 +374,20 @@ impl Loaded {
     }
 }
 
+fn grant_table() -> Result<Table, Error> {
+    DataSpace::plugin("tokamaq.host")
+        .and_then(|space| space.table(&Table::new("grants")?))
+        .map_err(|e| invalid(e.to_string()))
+}
+
+fn grant_id(table: &Table, key: &str) -> Result<Id, Error> {
+    Id::new(
+        table.clone(),
+        format!("{:x}", Sha256::digest(key.as_bytes())),
+    )
+    .map_err(|e| invalid(e.to_string()))
+}
+
 async fn stage_grant(
     tx: &mut Transaction,
     table: &Table,
@@ -301,11 +409,7 @@ async fn stage_grant(
 
     let key = format!("{id}@{}", definition.version);
 
-    let record_id = Id::new(
-        table.clone(),
-        format!("{:x}", Sha256::digest(key.as_bytes())),
-    )
-    .map_err(|e| invalid(e.to_string()))?;
+    let record_id = grant_id(table, &key)?;
 
     let existing = Box::pin(tx.get(&record_id))
         .await
