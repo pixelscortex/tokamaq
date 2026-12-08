@@ -1,0 +1,92 @@
+packages/server/src/identity/accounts.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 43
+packages/server/src/actions/machines.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 71,96,98-101,105-108,110-111,115-119,121-124,126,135
+  s_ac695d24eb10b1::t_81c1d5f9bdfa49 19,69-70,97,102,109
+packages/server/tests/build-http-actions.mjs
+  s_ac695d24eb10b1::t_1025ac2e4f5356 80-82,100-103,107-141,234-240,249-252
+  s_ac695d24eb10b1::t_7bf08bcfad1dfb 7,19,28,30-32,47,72-79,253-254,268,281
+packages/sdk/README.md
+  s_ac695d24eb10b1::t_2a7a3791051b62 492-493
+  s_ac695d24eb10b1::t_0f846b196f4885 484-487,491,505-510
+packages/server/PLUGINS.md
+  s_ac695d24eb10b1::t_2a7a3791051b62 459-461
+  s_ac695d24eb10b1::t_604d276c0e93e0 434-458,462-473
+packages/server/tests/http_actions.rs
+  s_ac695d24eb10b1::t_7a09ba3d9fed50 630,632,646-652,654-655,658-660,685-687,689-691,699,747,749-765,767-778,795-796,805,816-817
+  s_ac695d24eb10b1::t_c498a4bb847f4f 701-715,719,729-736,739-741,745,779,782-784,789,800
+  s_ac695d24eb10b1::t_d3fe3caa66d9ce 653,677-679,681-684,688,692-698,700,737-738,742-744,746,748,766,780-781,785-788,790-794,797-799,801-804,806-815,818-828
+packages/server/src/identity/call.rs
+  s_ac695d24eb10b1::t_8d243f01835983 145-148
+  s_ac695d24eb10b1::t_ad06c724bf8c90 32,149-159,192,238-240
+  s_ac695d24eb10b1::t_041a06975b1029 31
+packages/server/src/actions.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 706,831,836,839,844,850,904,1001
+  s_ac695d24eb10b1::t_a7f1afc4746dff 422
+packages/server/src/identity.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 172-173,252,307,345-357,487-492
+  s_ac695d24eb10b1::t_1025ac2e4f5356 486
+packages/server/src/actions/caller_grants.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 8,18-44,47,68,77,79-91,95-103,122,133-138,145,149,156-157,161-165,174
+  s_ac695d24eb10b1::t_041a06975b1029 53,108
+  s_ac695d24eb10b1::t_66fb7fff7f689f 201-269
+packages/server/src/plugins/mod.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 16-17
+packages/server/src/actions/http.rs
+  s_ac695d24eb10b1::t_cc3d5fe5b2b647 197-200,207-213,224-232,241-249,252,255,261-262,264-265,267-268,271-275,282,284-292,297-298,307-308
+  s_ac695d24eb10b1::t_8d243f01835983 201-206,214-221,233-240,276-281,293-295,299-305
+  s_ac695d24eb10b1::t_ad06c724bf8c90 170-172,251
+  s_ac695d24eb10b1::t_363c3bdbc016ff 222-223,250,253-254,256-260,263,266,269-270,283,296,306
+packages/server/tests/connected-runner.mjs
+  s_ac695d24eb10b1::t_319b99998e4861 65,311-314
+  s_ac695d24eb10b1::t_7a09ba3d9fed50 50-63
+  s_ac695d24eb10b1::t_8d243f01835983 66-67
+  s_ac695d24eb10b1::t_87051e4041cb4c 64,315
+packages/server/src/service/action_coordination.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 19-22,289
+packages/server/tests/plugin_releases.rs
+  s_ac695d24eb10b1::t_c498a4bb847f4f 859,870,877,881,886-887
+  s_ac695d24eb10b1::t_7a09ba3d9fed50 39,61-73,792,864,873-874
+  s_ac695d24eb10b1::t_ebe808be66cfad 860-863,865-869,875-876
+packages/server/src/service/requests.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 121,129-130,165-172,178
+  s_ac695d24eb10b1::t_fbcb13bf35816a 334-343
+packages/server/src/host.rs
+  s_ac695d24eb10b1::t_ad06c724bf8c90 353-356,358,412
+packages/sdk/tests/acceptance.test.mjs
+  s_ac695d24eb10b1::t_2a7a3791051b62 693-696,698,710-716
+  s_ac695d24eb10b1::t_cc3d5fe5b2b647 690-692,697,699-709,717
+packages/server/tests/caller-grant-http.mjs
+  s_ac695d24eb10b1::t_8d243f01835983 111,115,219-220
+  s_ac695d24eb10b1::t_1025ac2e4f5356 114,116-119,122,199,213
+  s_ac695d24eb10b1::t_4241052d2e0d3c 4,50-53,103,109-110,112-113,120-121,123-174,181,186-198,200-212,214-218,221-241,252-253
+packages/sdk/src/functions.ts
+  s_ac695d24eb10b1::t_2a7a3791051b62 253,418,467,745-748
+  s_ac695d24eb10b1::t_e83eeba8c77b29 82,85,760
+packages/sdk/src/host.ts
+  s_ac695d24eb10b1::t_a06aec9911d886 52-54
+packages/sdk/src/public-functions.ts
+  s_ac695d24eb10b1::t_66dd070acad32b 28
+packages/server/src/actions/runner_upstream.rs
+  s_ac695d24eb10b1::t_02d099a329ad84 114-116,229
+packages/server/src/plugins/install.rs
+  s_ac695d24eb10b1::t_ad930d0b125a47 161,191-226
+packages/server/src/websocket/machine.rs
+  s_ac695d24eb10b1::t_92ef2e5a8f7685 162-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6cf9ae5b29ac734ab424987faf7a610b72fae275",
+  "prompts": {},
+  "sessions": {
+    "s_ac695d24eb10b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2535f-18c3-7302-bb64-cd6ee12c307c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
