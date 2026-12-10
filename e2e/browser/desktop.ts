@@ -55,7 +55,6 @@ export async function asDesktop(
   const opened: string[] = [];
   let revealed = 0;
   /** Return listeners the window opened, each ended by its cancel. */
-  const listening = new Map<string, () => void>();
 
   await context.exposeBinding(
     "__tokamaqDesktop",
@@ -81,25 +80,12 @@ export async function asDesktop(
           await runner.stop();
           quitAnswers.push("confirm");
           return null;
-        // The sign-in return (app/src-tauri/src/sign_in_return.rs): the test desktop opens no
-        // browser, and its listener waits until cancelled without a return ever coming, so the
-        // dialog shows the desktop's wording and the test finishes each sign-in by pasting.
         case "reveal_plugins_folder":
           revealed++;
           return null;
         case "sign_in_open_browser":
           opened.push(args.url!);
           return "opened";
-        case "sign_in_return_listen": {
-          const { requestId } = args as unknown as { requestId: string };
-          return new Promise((done) => listening.set(requestId, () => done({ status: "cancelled" })));
-        }
-        case "sign_in_return_cancel": {
-          const { requestId } = args as unknown as { requestId: string };
-          listening.get(requestId)?.();
-          listening.delete(requestId);
-          return null;
-        }
         default:
           throw new Error(`The test desktop has no ${command}`);
       }
