@@ -1,0 +1,18 @@
+app/src-tauri/permissions/main-window.toml
+  h_51b7a781d7f2c3 16-17
+app/src-tauri/src/sign_in_return.rs
+  h_51b7a781d7f2c3 1,37,43,45-46,49-50
+design/shell.md
+  h_51b7a781d7f2c3 213,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5985347dc31a71a87766661bbc972cee816cb13d",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
