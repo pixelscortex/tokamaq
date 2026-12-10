@@ -13,8 +13,8 @@ commands.allow = [
 
 [[permission]]
 identifier = "allow-sign-in-return"
-description = "Listen for and cancel a subscription sign-in return and open its HTTPS page."
-commands.allow = ["sign_in_return_listen", "sign_in_return_cancel", "sign_in_open_browser"]
+description = "Open an HTTPS sign-in page in the system browser."
+commands.allow = ["sign_in_open_browser"]
 
 [[permission]]
 identifier = "allow-reveal-plugins-folder"

@@ -19,7 +19,6 @@ fn main() {
             Ok(())
         })
         .manage(quit::Quit::default())
-        .manage(sign_in_return::Returns::default())
         .on_menu_event(|app, event| {
             if event.id() == quit::MENU_ID {
                 quit::request(app);
@@ -44,8 +43,6 @@ fn main() {
             quit::quit_hold,
             quit::quit_cancel,
             quit::quit_confirm,
-            sign_in_return::sign_in_return_listen,
-            sign_in_return::sign_in_return_cancel,
             sign_in_return::sign_in_open_browser
         ])
         .build(tauri::generate_context!())
