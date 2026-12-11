@@ -219,7 +219,26 @@ main window can use it to open an HTTPS sign-in page.
 
 Nothing inside plugin parts. It frames them: the stage is `surface-stage`
 with radius 12 on the window tone, 8 px from the window's right and bottom
-edges (4 px when the panel is open).
+edges (4 px when the panel is open), ringed with `inset-ring-edge-soft`.
+
+### Tones and hairlines
+
+The dark ladder (Paper `Flow · Contrast + agent picker (proposal)`, Tokens):
+window `#070707`, stage `#131313`, tray `#1A1A1A`, card `#222222`, band
+`#2A2A2A`, lifted `#353535` (chip `#262626`, between card and band). Each step
+is 1.07 to 1.11 against the one below, so neighbouring tones read apart on
+their own. Text: ink `#EDEDED`, ink-2 `#B8B8B8`, ink-3 `#969696` (4.85 on band).
+
+Edges are one inset ring of translucent ink, so a token fits every tone:
+
+| Token         | Ink | Used for                                              |
+| ------------- | --- | ----------------------------------------------------- |
+| `edge-soft`   | 7%  | a resting surface: stage, panel, tray, card, composer |
+| `edge`        | 12% | a floating surface, an input, a divider between rows  |
+| `edge-strong` | 40% | the outline button (unchanged)                        |
+
+Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
+(0 12 32, black 50% in dark, 12% in light) under their `edge` ring.
 
 ## If you change X, check Y
 
@@ -234,6 +253,10 @@ edges (4 px when the panel is open).
   and composer; ai's work lines; code's change card.
 - Panel default width (600) or the 1280 px rule (a panel hides the sidebar
   below it): code's review panel.
+- The tone ladder or the edge tokens in `packages/ui/src/theme.css`: chat's
+  composer (tray with `edge-soft`, its box a card with `edge-soft`), ai's agent
+  picker (a floating card with the `edge` divider under its search), and every
+  plugin that draws its own tray or card.
 - `--tk-nav` / `w-nav`: the tabs start at the stage's left edge; resizing the
   sidebar moves them.
 - Footer (`h-8`, connection, unsaved line): every page's bottom spacing,

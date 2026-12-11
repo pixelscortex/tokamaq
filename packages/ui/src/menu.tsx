@@ -23,7 +23,7 @@ import { icons } from "./icons.ts";
 type Classed<T extends (props: any) => JSX.Element> = Omit<ComponentProps<T>, "class"> & { class?: string };
 
 export const popupClass = [
-  "z-50 m-0 flex min-w-menu flex-col rounded-md border-0 surface-card p-1 inset-ring inset-ring-edge outline-none",
+  "z-50 m-0 flex min-w-menu flex-col rounded-md border-0 surface-card p-1 inset-ring inset-ring-edge shadow-float outline-none",
   // The positioner sets --available-height: a long list (many models, say) scrolls inside the window.
   "max-h-(--available-height) overflow-y-auto overscroll-contain",
   "transition duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0",

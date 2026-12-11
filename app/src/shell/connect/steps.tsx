@@ -225,7 +225,7 @@ export function CustomizeStep(props: {
         <div
           role="group"
           aria-label="Message preview"
-          class="flex flex-col gap-2 rounded-md surface-tray p-4"
+          class="flex flex-col gap-2 rounded-md surface-tray inset-ring inset-ring-edge-soft p-4"
         >
           <div class="flex items-center gap-2">
             <Avatar name={shown() || "?"} size={16} />

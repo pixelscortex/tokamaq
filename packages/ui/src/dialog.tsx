@@ -64,7 +64,7 @@ export function Content(props: Classed<typeof Base.DialogContent> & { variant?: 
     <Base.DialogContent
       {...omit(props, "class", "variant")}
       class={cn(
-        "fixed z-50 flex w-full max-w-dialog flex-col border-0 inset-ring inset-ring-edge",
+        "fixed z-50 flex w-full max-w-dialog flex-col border-0 inset-ring inset-ring-edge shadow-float",
         props.variant === "palette"
           ? "inset-x-0 top-16 bottom-auto mx-auto max-h-3/4 overflow-hidden rounded-md surface-card p-1 backdrop:bg-transparent data-ending-style:pointer-events-none"
           : "inset-0 m-auto h-fit max-h-dvh gap-2 overflow-auto rounded-lg surface-stage p-6 backdrop:bg-window/70",

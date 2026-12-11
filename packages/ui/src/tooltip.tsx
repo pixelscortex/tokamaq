@@ -32,7 +32,7 @@ export function Content(
     <Base.TooltipContent
       {...omit(props, "class")}
       class={cn(
-        "z-50 m-0 rounded-sm border-0 bg-band px-2 py-1 text-label text-ink inset-ring inset-ring-edge",
+        "z-50 m-0 rounded-sm border-0 bg-band px-2 py-1 text-label text-ink inset-ring inset-ring-edge shadow-float",
         props.class,
       )}
     />

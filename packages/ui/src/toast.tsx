@@ -40,7 +40,7 @@ export function Region(
       expanded
     >
       {(item) => (
-        <Base.Toast class="toast-swipe pointer-events-auto mt-2 flex items-start gap-2 rounded-lg surface-stage p-3 inset-ring inset-ring-edge motion-safe:transition-opacity data-starting-style:opacity-0 data-ending-style:pointer-events-none data-ending-style:opacity-0">
+        <Base.Toast class="toast-swipe pointer-events-auto mt-2 flex items-start gap-2 rounded-lg surface-stage p-3 inset-ring inset-ring-edge shadow-float motion-safe:transition-opacity data-starting-style:opacity-0 data-ending-style:pointer-events-none data-ending-style:opacity-0">
           <div class="min-w-0 flex-1 self-center ps-1 wrap-anywhere">
             <Base.ToastTitle class="text-row font-semibold text-ink" />
             <Base.ToastDescription class="text-row text-ink-2" />

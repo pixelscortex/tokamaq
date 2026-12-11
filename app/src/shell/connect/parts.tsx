@@ -82,7 +82,10 @@ export function Actions(props: {
 
 export function Checks(props: { children: JSX.Element }): JSX.Element {
   return (
-    <ul aria-label="Checks" class="flex flex-col gap-1 rounded-md surface-tray px-4 py-3">
+    <ul
+      aria-label="Checks"
+      class="flex flex-col gap-1 rounded-md surface-tray inset-ring inset-ring-edge-soft px-4 py-3"
+    >
       {props.children}
     </ul>
   );
@@ -133,7 +136,7 @@ export function Check(props: {
 
 export function ServerCard(props: { name: string; address: string }): JSX.Element {
   return (
-    <div class="flex items-center gap-3 rounded-md surface-tray p-4">
+    <div class="flex items-center gap-3 rounded-md surface-tray inset-ring inset-ring-edge-soft p-4">
       <span class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-edge/50">
         <Icon path={shellIcons.cloud} class="text-ink" />
       </span>

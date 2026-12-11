@@ -7,7 +7,7 @@ export function CommandList(props: { theme: string }): JSX.Element {
     <Section label="Primitive · Command, Menu.RadioItem" title="Search and choices">
       <Caption>A search row over 32 rows; in the app it sits in a dialog opened with ⌘K.</Caption>
       <div class="flex items-start gap-8">
-        <div class="w-full max-w-dialog rounded-md surface-card p-1 inset-ring inset-ring-edge">
+        <div class="w-full max-w-dialog rounded-md surface-card p-1 inset-ring inset-ring-edge shadow-float">
           <Command.Root>
             <Command.Search label={`Search, ${props.theme}`} placeholder="Search views and commands" />
             <Command.Empty>Nothing matches.</Command.Empty>
