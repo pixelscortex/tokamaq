@@ -1,0 +1,45 @@
+packages/ui/src/cn.ts
+  s_ff43b11ab407ae::t_b350ef8a1e1c18 30,47
+packages/ui/src/dialog.tsx
+  s_ff43b11ab407ae::t_ea5580043151a5 67
+packages/ui/src/kit/command.tsx
+  s_ff43b11ab407ae::t_ea5580043151a5 10
+packages/ui/src/tooltip.tsx
+  s_ff43b11ab407ae::t_ea5580043151a5 35
+app/src/shell/connect/steps.tsx
+  s_ff43b11ab407ae::t_882b3c43bac85a 228
+packages/ui/src/theme.css
+  s_ff43b11ab407ae::t_b350ef8a1e1c18 16-23,25,27-30,48-53,355
+  s_ff43b11ab407ae::t_aa2b712e17eab2 139-140,322,362
+packages/ui/src/menu.tsx
+  s_ff43b11ab407ae::t_ea5580043151a5 26
+app/src/shell/frame.tsx
+  s_ff43b11ab407ae::t_882b3c43bac85a 47,123
+design/shell.md
+  s_ff43b11ab407ae::t_9b8608566be20f 256-259
+  s_ff43b11ab407ae::t_b57acfc77e1a09 222-233,239-241
+  s_ff43b11ab407ae::t_ed426dd22a990c 234-238
+app/src/shell/connect/parts.tsx
+  s_ff43b11ab407ae::t_882b3c43bac85a 139
+  s_ff43b11ab407ae::t_ed426dd22a990c 85-88
+packages/ui/tests/lint.test.ts
+  s_ff43b11ab407ae::t_d67599785304ac 20
+packages/ui/src/toast.tsx
+  s_ff43b11ab407ae::t_ea5580043151a5 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da8dd51410fa5f1b615d942a17f00eae9ffaad83",
+  "prompts": {},
+  "sessions": {
+    "s_ff43b11ab407ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d9d17a-9b01-4b01-8842-b83cf6500315",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
