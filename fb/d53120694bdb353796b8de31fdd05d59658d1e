@@ -1,0 +1,14 @@
+packages/ui/src/status-icon.tsx
+  h_51b7a781d7f2c3 7,26,41,44-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbd53120694bdb353796b8de31fdd05d59658d1e",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
