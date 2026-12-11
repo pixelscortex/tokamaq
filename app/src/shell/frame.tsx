@@ -44,7 +44,7 @@ export function Frame(): JSX.Element {
     <section
       aria-label="Panel"
       hidden={!panelFilled()}
-      class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage"
+      class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage inset-ring inset-ring-edge-soft"
     >
       <RegionOutlet name="panel" />
     </section>
@@ -120,7 +120,7 @@ function Stage(): JSX.Element {
   const pageTitle = usePageTitleValue();
   const connection = shell.session.connection;
   return (
-    <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage">
+    <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage inset-ring inset-ring-edge-soft">
       <header aria-label="Page header" class="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
         <RegionOutlet name="header" />
         <Show when={!headerFilled() && shell.navigation.current()}>

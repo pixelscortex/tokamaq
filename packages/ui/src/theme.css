@@ -13,18 +13,21 @@
 
 @theme {
   --color-*: initial;
-  --color-window: oklch(13.44% 0 0);
-  --color-stage: oklch(17.3% 0 0);
-  --color-tray: oklch(20.02% 0 0);
-  --color-card: oklch(22.64% 0 0);
-  --color-band: oklch(25.2% 0 0);
+  /* The dark ladder: #070707, #131313, #1A1A1A, #222222, #2A2A2A. Each step is a
+     contrast of 1.07 to 1.11 against the one below, so neighbouring tones read
+     apart before any edge is drawn. */
+  --color-window: oklch(12.86% 0 0);
+  --color-stage: oklch(18.67% 0 0);
+  --color-tray: oklch(21.78% 0 0);
+  --color-card: oklch(25.2% 0 0);
+  --color-band: oklch(28.5% 0 0);
   /* A chip on the stage (the branch and folder in a thread's header). */
-  --color-chip: oklch(23.5% 0 0);
+  --color-chip: oklch(26.86% 0 0);
   /* Raised above a card: an initial's disc, the pressed half of a segmented control. */
-  --color-lifted: oklch(28.5% 0 0);
-  --color-ink: oklch(92.49% 0 0);
-  --color-ink-2: oklch(74.76% 0 0);
-  --color-ink-3: oklch(63.34% 0 0);
+  --color-lifted: oklch(32.9% 0 0);
+  --color-ink: oklch(94.61% 0 0);
+  --color-ink-2: oklch(78.26% 0 0);
+  --color-ink-3: oklch(67.31% 0 0);
   --color-added: oklch(80.03% 0.182 151.7);
   --color-removed: oklch(71.06% 0.166 22.2);
   --color-warn: oklch(83.686% 0.1644 84.43);
@@ -42,8 +45,12 @@
   --color-brand-text: oklch(66.04% 0.201 302.3);
   --color-brand-ink: oklch(100% 0 0);
   --color-brand-tint: oklch(26.42% 0.052 305.3);
-  --color-edge: oklch(92.49% 0 0 / 0.12);
-  --color-edge-strong: oklch(92.49% 0 0 / 0.4);
+  /* Hairlines are translucent ink, so one token fits every tone it sits on.
+     edge-soft rings a resting surface (stage, tray, card, composer); edge rings a
+     floating one (menu, dialog, toast, tooltip), an input, and divides rows. */
+  --color-edge-soft: oklch(94.61% 0 0 / 0.07);
+  --color-edge: oklch(94.61% 0 0 / 0.12);
+  --color-edge-strong: oklch(94.61% 0 0 / 0.4);
   --color-lip: oklch(14.08% 0.004 285.8 / 0.5);
   --color-highlight: oklch(100% 0 0 / 0.08);
 
@@ -129,6 +136,8 @@
   --color-selected: var(--tk-selected);
   --radius-inner: var(--tk-inner);
   --inset-shadow-highlight: inset 0 1px 0 var(--color-highlight);
+  /* Under a floating surface (menu, dialog, toast, tooltip), with its edge ring. */
+  --shadow-float: 0 12px 32px var(--tk-float-shade);
 }
 
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
@@ -310,6 +319,7 @@
     --tk-row-x: 12px;
     --tk-key-side: 0px;
     --tk-thumb: var(--color-edge);
+    --tk-float-shade: oklch(0% 0 0 / 0.5);
     font: 400 var(--text-row) / var(--text-row--line-height) var(--font-sans);
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
@@ -342,12 +352,14 @@
     --color-brand-text: oklch(49% 0.24 300.8);
     --color-brand-ink: oklch(100% 0 0);
     --color-brand-tint: oklch(95.56% 0.02 308.2);
+    --color-edge-soft: oklch(20.46% 0 0 / 0.07);
     --color-edge: oklch(20.46% 0 0 / 0.12);
     --color-edge-strong: oklch(20.46% 0 0 / 0.5);
     --color-lip: oklch(14.08% 0.004 285.8 / 0.4);
     --color-highlight: oklch(100% 0 0 / 0.25);
     --tk-window-selected: var(--color-stage);
     --tk-key-side: 1px;
+    --tk-float-shade: oklch(0% 0 0 / 0.12);
   }
   /* Every native scroller gets the quiet thumb (option B): a 4 px thumb in a 12 px lane.
      WebKit (Tauri on macOS and Linux) and Chromium (Tauri on Windows). Setting either
