@@ -4,6 +4,7 @@
   One shape per state. Only needs you (amber) and failed (red) are coloured;
   running and done take the row's tone. The word is in the name, not on screen.
 */
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { cn, tv } from "./cn.ts";
 import { Icon } from "./icon.tsx";
@@ -22,7 +23,7 @@ const statusVariants = tv({
   base: "inline-flex shrink-0",
   variants: {
     status: {
-      running: "motion-safe:*:animate-spin",
+      running: "",
       "needs-you": "text-warn",
       done: "",
       failed: "text-removed",
@@ -37,13 +38,35 @@ export function StatusIcon(props: {
   class?: string;
 }): JSX.Element {
   const shape = () => shapes[props.status];
+  const ariaLabel = () => (props.label ? `${props.label}, ${shape().word}` : shape().word);
   return (
     <span data-slot="status-icon" class={cn(statusVariants({ status: props.status }), props.class)}>
-      <Icon
-        path={shape().path}
-        size={props.size}
-        label={props.label ? `${props.label}, ${shape().word}` : shape().word}
-      />
+      <Show
+        when={props.status === "running"}
+        fallback={<Icon path={shape().path} size={props.size} label={ariaLabel()} />}
+      >
+        <svg
+          data-slot="icon"
+          viewBox="0 0 24 24"
+          class={cn(
+            "block shrink-0 origin-center motion-safe:animate-spin",
+            props.size === 12 ? "size-3" : "size-4",
+          )}
+          role="img"
+          aria-label={ariaLabel()}
+        >
+          <circle
+            cx="12"
+            cy="12"
+            r="8.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.25"
+            stroke-linecap="round"
+            stroke-dasharray="38 16"
+          />
+        </svg>
+      </Show>
     </span>
   );
 }
