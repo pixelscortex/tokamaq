@@ -39,6 +39,7 @@ export interface PluginView {
   /** A single-colour 24 × 24 SVG path from the view's options, if it named one. */
   icon?: string;
   generation: number;
+  placement?: "settings";
 }
 export interface PluginRouting {
   router: AnyRouter;
@@ -81,6 +82,7 @@ export function createPluginShell(
         title: String(c.options.title ?? c.id),
         ...(typeof c.options.icon === "string" ? { icon: c.options.icon } : {}),
         generation: loader.version(c.plugin),
+        ...(c.options.placement === "settings" ? { placement: "settings" } : {}),
       })),
     );
     const shell: PluginShell = {

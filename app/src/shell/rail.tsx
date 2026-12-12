@@ -13,7 +13,9 @@ export function Rail(): JSX.Element {
   const shell = useShell();
   const views = () => {
     const connection = shell.session.connection();
-    return connection.state === "connected" ? connection.plugins.views() : [];
+    return connection.state === "connected"
+      ? connection.plugins.views().filter((view) => view.placement !== "settings")
+      : [];
   };
   return (
     <div class="flex w-12 shrink-0 flex-col items-center gap-1 pt-1 pb-3">

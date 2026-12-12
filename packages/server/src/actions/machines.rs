@@ -93,10 +93,25 @@ impl Machines {
         operation: &str,
         payload: &Value,
     ) -> Result<Value, String> {
-        if operation == "callerGrant.mint" && self.desktop_runner.get() != Some(&true) {
+        // Hosted actions need a configured HTTPS origin. A remote Runner still
+        // cannot mint directly (checked at the transport boundary).
+        if operation == "callerGrant.mint"
+            && self.desktop_runner.get() != Some(&true)
+            && !self
+                .url
+                .get()
+                .and_then(Option::as_deref)
+                .is_some_and(|url| url.starts_with("https://"))
+        {
             return Err(caller_grants::CONNECTED_RUNNER_ERROR.into());
         }
+        // A delegated HTTP action may close its own grant, never mint a new one.
         let auth = caller_grants::person(note)
+            .or_else(|| {
+                note.auth.as_ref().filter(|auth| {
+                    operation == "callerGrant.revoke" && auth.is_person() && note.is_http()
+                })
+            })
             .filter(|_| {
                 !note
                     .session_revoked
@@ -121,7 +136,11 @@ impl Machines {
         if operation == "callerGrant.mint" {
             self.grants.mint(artifact, note, credentials, payload)
         } else {
-            Ok(json!(self.grants.revoke(artifact, note, payload)))
+            let revoked = self.grants.revoke(artifact, note, payload);
+            if note.is_http() && !revoked {
+                return Err("Caller grants require an active signed-in caller".into());
+            }
+            Ok(json!(revoked))
         }
     }
 

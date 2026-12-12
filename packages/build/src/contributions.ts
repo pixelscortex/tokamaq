@@ -198,7 +198,10 @@ function pageOptions(declaration: ts.Declaration, checker: ts.TypeChecker): Reco
   const init = exportedInitializer(declaration);
   const options = init && ts.isCallExpression(init) ? unwrap(init.arguments[0]) : undefined;
   const fail = (): never => {
-    throw problem(options ?? declaration, "Use a literal view route and optional title and icon");
+    throw problem(
+      options ?? declaration,
+      'Use a literal view route and optional title, icon or placement: "settings"',
+    );
   };
   if (!options || !ts.isObjectLiteralExpression(options)) return fail();
   const values: Record<string, string> = {};
@@ -206,13 +209,18 @@ function pageOptions(declaration: ts.Declaration, checker: ts.TypeChecker): Reco
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return fail();
     const name = property.name;
     const key = ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : fail();
-    if (!["route", "title", "icon"].includes(key) || key in values) return fail();
+    if (!["route", "title", "icon", "placement"].includes(key) || key in values) return fail();
     values[key] = pageOptionValue(property, key, checker, fail);
   }
+  validatePageOptions(values, fail);
+  return values;
+}
+
+function validatePageOptions(values: Record<string, string>, fail: () => never): void {
   if (values.route === undefined) return fail();
   validateRoute(values.route, fail);
+  if (values.placement !== undefined && values.placement !== "settings") return fail();
   if (values.icon !== undefined) validateIcon(values.icon, fail);
-  return values;
 }
 
 function pageOptionValue(
