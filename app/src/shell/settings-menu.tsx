@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { authCaller } from "@tokamaq/sdk";
 import { Menu } from "@tokamaq/ui";
 import { useShell } from "./context";
@@ -9,6 +9,12 @@ import type { ThemeChoice } from "./theme";
 
 export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
   const shell = useShell();
+  const pages = () => {
+    const connection = shell.session.connection();
+    return connection.state === "connected"
+      ? connection.plugins.views().filter((view) => view.placement === "settings")
+      : [];
+  };
   const [manager, setManager] = createSignal(false);
   createEffect(shell.session.connection, (connection) => {
     setManager(false);
@@ -23,6 +29,8 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
   return (
     <Menu.Root
       onAction={(value) => {
+        const page = pages().find((view) => value === "view:" + view.route);
+        if (page) shell.navigation.openView(page);
         if (value === "kit") shell.navigation.go("/kit");
         if (value === "members") shell.navigation.openView(shellPages.members);
         if (value === "devices") shell.navigation.openView(shellPages.devices);
@@ -48,6 +56,7 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
           <Menu.Item value="devices">Devices</Menu.Item>
         </Show>
         <Menu.Item value="plugins">Plugins</Menu.Item>
+        <For each={pages()}>{(page) => <Menu.Item value={"view:" + page.route}>{page.title}</Menu.Item>}</For>
         <Menu.Item value="kit">UI kit</Menu.Item>
       </Menu.Content>
     </Menu.Root>

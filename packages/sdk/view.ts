@@ -5,6 +5,7 @@ const viewBrand: unique symbol = Symbol("tokamaq.view");
 export interface ViewOptions {
   readonly route: string;
   readonly title?: string;
+  readonly placement?: "settings";
   /** Single-colour SVG path in a 24 × 24 box for a page in the rail. */
   readonly icon?: string;
 }

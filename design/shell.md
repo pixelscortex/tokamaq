@@ -31,7 +31,11 @@ The kit artboard copies only the Input and Switch section of `/kit` (Controls
 tab, dark column), the first primitives with a Paper copy; the rest of the kit is
 not drawn. Focus rings are drawn as the same 2 px gap and 2 px ring in a shadow.
 
-Not drawn yet: devices on This Mac ("Devices are managed on a shared server."), devices loading or reconnecting, members on This Mac ("Members are managed on a shared server."), the server menu, the settings menu, the search palette, connecting, can't reach a server (without the dialog), no
+Settings lists connected plugin views with `placement: "settings"` below Plugins.
+They open as tabs and remain searchable, without duplicating their icons in the
+rail. See Shell · Plugin settings on the App 1:1 page.
+
+Not drawn yet: devices on This Mac ("Devices are managed on a shared server."), devices loading or reconnecting, members on This Mac ("Members are managed on a shared server."), the server menu, the search palette, connecting, can't reach a server (without the dialog), no
 plugins, nothing here, the quit dialog, the add-member and rename dialogs,
 connect steps 2 to 4, the frame without the rail or with the sidebar hidden,
 the other plugins page states in the browser build (no "Reveal in Finder"),
