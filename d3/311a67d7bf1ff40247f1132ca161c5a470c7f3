@@ -1,0 +1,31 @@
+packages/server/src/actions/machines.rs
+  s_f9f05a504986af::t_f176a9a1764415 100-104
+  s_f9f05a504986af::t_7bab057a7cc695 96-99,105,108,110-114,139-143
+packages/server/src/identity/call.rs
+  s_f9f05a504986af::t_f176a9a1764415 165-173
+  s_f9f05a504986af::t_4b8ccc7b63fd73 174-175
+app/README.md
+  s_f9f05a504986af::t_3164a0805dab0a 93-96
+packages/sdk/README.md
+  s_f9f05a504986af::t_a788a8845f8b68 486-487,509-510
+packages/server/PLUGINS.md
+  s_f9f05a504986af::t_caf2fa964aa7ed 454-455,471-473
+packages/server/src/actions/caller_grants.rs
+  s_f9f05a504986af::t_cb8a5a8db28d11 133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3311a67d7bf1ff40247f1132ca161c5a470c7f3",
+  "prompts": {},
+  "sessions": {
+    "s_f9f05a504986af": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26904-eb42-7481-9200-a040a3b7d6dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
