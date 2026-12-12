@@ -36,11 +36,12 @@ export const itemClass = [
 export const Root = Base.Menu;
 
 export function Trigger(
-  props: Omit<ComponentProps<typeof Base.MenuTrigger>, "children" | "class"> & ButtonLook,
+  props: Omit<ComponentProps<typeof Base.MenuTrigger>, "children" | "class"> &
+    ButtonLook & { class?: string },
 ) {
-  const rest = omit(props, ...lookKeys);
+  const rest = omit(props, "class", ...lookKeys);
   return (
-    <Base.MenuTrigger {...rest} class={buttonClass(props)} aria-label={props.label}>
+    <Base.MenuTrigger {...rest} class={cn(buttonClass(props), props.class)} aria-label={props.label}>
       <ButtonContent {...props} />
     </Base.MenuTrigger>
   );
