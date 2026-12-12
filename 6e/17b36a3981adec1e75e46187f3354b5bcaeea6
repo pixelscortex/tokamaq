@@ -1,0 +1,14 @@
+packages/ui/src/menu.tsx
+  h_51b7a781d7f2c3 39,41,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6e17b36a3981adec1e75e46187f3354b5bcaeea6",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
