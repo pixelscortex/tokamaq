@@ -1,0 +1,19 @@
+design/shell.md
+  s_6dd412d914dabe::t_a74ed3cce5cdfa 262-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74d2b86e0326fa2bb99c70d9a6b6a504928cfa0c",
+  "prompts": {},
+  "sessions": {
+    "s_6dd412d914dabe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d80-360e-7433-b6a4-4405c424088d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
