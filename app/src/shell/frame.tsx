@@ -164,28 +164,33 @@ function Footer(): JSX.Element {
     return connection.state === "connected" ? new URL(connection.endpoint.http).host : undefined;
   };
   return (
-    <footer class="flex h-8 shrink-0 items-center gap-4 px-4 text-label text-ink-3">
-      <p role="status" aria-label="Connection status" class="flex items-center gap-2">
-        <Switch>
-          <Match when={host()}>
-            {(address) => (
-              <>
-                <Icon path={icons.done} size={12} label="Connected" />
-                <span class="text-data">{address()}</span>
-              </>
-            )}
-          </Match>
-          <Match when={shell.session.connection().state === "connecting"}>
-            <StatusIcon status="running" size={12} label="Connecting" />
-          </Match>
-          <Match when={shell.session.connection().state === "failed"}>
-            <Icon path={icons.failed} size={12} label="Not connected" class="text-removed" />
-          </Match>
-        </Switch>
-      </p>
-      <p role="status" aria-label="Save status" class="text-ink-2">
-        <Show when={unsaved()}>Your changes haven’t been saved yet.</Show>
-      </p>
+    <footer class="flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-label text-ink-3">
+      <div class="flex min-w-0 items-center gap-2">
+        <RegionOutlet name="footer" />
+      </div>
+      <div class="flex shrink-0 items-center gap-4">
+        <p role="status" aria-label="Save status" class="text-ink-2">
+          <Show when={unsaved()}>Your changes haven’t been saved yet.</Show>
+        </p>
+        <p role="status" aria-label="Connection status" class="flex items-center gap-2">
+          <Switch>
+            <Match when={host()}>
+              {(address) => (
+                <>
+                  <Icon path={icons.done} size={12} label="Connected" />
+                  <span class="text-data">{address()}</span>
+                </>
+              )}
+            </Match>
+            <Match when={shell.session.connection().state === "connecting"}>
+              <StatusIcon status="running" size={12} label="Connecting" />
+            </Match>
+            <Match when={shell.session.connection().state === "failed"}>
+              <Icon path={icons.failed} size={12} label="Not connected" class="text-removed" />
+            </Match>
+          </Switch>
+        </p>
+      </div>
     </footer>
   );
 }

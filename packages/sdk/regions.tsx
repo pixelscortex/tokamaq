@@ -1,7 +1,7 @@
 import { createContext, createSignal, onCleanup, Show, useContext, type Accessor } from "solid-js";
 import { Portal, type JSX } from "@solidjs/web";
 
-export type RegionName = "sidebar" | "header" | "panel";
+export type RegionName = "sidebar" | "header" | "panel" | "footer";
 type Children = { children?: JSX.Element };
 function createRegionState() {
   const [outlet, setOutlet] = createSignal<HTMLDivElement>();
@@ -14,6 +14,7 @@ function createRegions() {
     sidebar: createRegionState(),
     header: createRegionState(),
     panel: createRegionState(),
+    footer: createRegionState(),
     titles,
     setTitles,
   };
@@ -67,6 +68,7 @@ export const Region = {
   Sidebar: regionComponent("sidebar"),
   Header: regionComponent("header"),
   Panel: regionComponent("panel"),
+  Footer: regionComponent("footer"),
 };
 
 /**
