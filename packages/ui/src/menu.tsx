@@ -36,7 +36,8 @@ export const itemClass = [
 export const Root = Base.Menu;
 
 export function Trigger(
-  props: Omit<ComponentProps<typeof Base.MenuTrigger>, "children" | "class"> & ButtonLook & { class?: string },
+  props: Omit<ComponentProps<typeof Base.MenuTrigger>, "children" | "class"> &
+    ButtonLook & { class?: string },
 ) {
   const rest = omit(props, "class", ...lookKeys);
   return (
