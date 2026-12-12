@@ -451,7 +451,8 @@ caller action, with a signed-in caller and the `caller-grants:manage`
 manifest permission can use `ctx.callerGrant.mint(ttlMs)` and
 `ctx.callerGrant.revoke(grant)`. Queries and mutations cannot use either
 operation because the grant registry lives outside their transactions.
-Functions reached through an HTTP action cannot manage grants.
+Functions reached through an HTTP action cannot mint grants. They can revoke
+only the grant used for that request, subject to the same plugin and identity checks.
 
 A request to the minting plugin can present its secret in the
 `Tokamaq-Caller-Grant` header. The host strips the header and uses the
@@ -467,10 +468,9 @@ restarting the server also invalidate affected grants. Each new nested call
 checks grant validity again. There are at most 64 active grants per plugin
 and member, and 4,096 per server.
 
-The embedded desktop Runner supports caller grants. A Runner connected to a
-hosted Server has no local HTTP listener for this delegation. In that mode
-minting fails with `caller grants are not available on a Runner connected to a
-hosted Server yet`. See the [SDK examples](../sdk/README.md#caller-grants-for-http-actions).
+The embedded desktop Runner supports caller grants. A connected Runner cannot
+mint them directly. A hosted Server with an HTTPS public URL can mint them in
+a signed-in server action. See the [SDK examples](../sdk/README.md#caller-grants-for-http-actions).
 
 ### File storage
 

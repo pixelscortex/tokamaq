@@ -162,6 +162,17 @@ impl CallNote {
         self
     }
 
+    pub(crate) fn may_revoke(
+        &self,
+        validity: &std::sync::Arc<crate::actions::caller_grants::Validity>,
+    ) -> bool {
+        !self.is_http()
+            || self
+                .grant
+                .as_ref()
+                .is_some_and(|grant| std::sync::Arc::ptr_eq(grant, validity))
+    }
+
     pub(crate) fn is_http(&self) -> bool {
         self.http_owner.is_some()
     }

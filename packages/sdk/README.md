@@ -483,8 +483,8 @@ references or change their dependency rules.
 
 Declare `caller-grants:manage` in the plugin manifest. A signed-in action
 (including a caller action) can use `await ctx.callerGrant.mint(ttlMs)` to get
-an opaque `CallerGrant`. Queries, mutations, and functions reached through
-an HTTP action cannot mint or revoke grants. Choose a lifetime of 1 millisecond to 6 hours. Pass it
+an opaque `CallerGrant`. Queries and mutations cannot manage grants. An HTTP action cannot mint grants;
+it can revoke only the grant presented on its own request. Choose a lifetime of 1 millisecond to 6 hours. Pass it
 as the `Tokamaq-Caller-Grant` HTTP header to one of the minting plugin's
 HTTP actions. The host consumes the header before the handler receives the
 request and supplies the original member, device, and thread to its nested
@@ -506,7 +506,8 @@ A change to the member's role, member removal, device or session revocation,
 plugin reload or removal, and a server restart invalidate affected grants.
 Running actions must still present valid grant authority for each new nested
 call. The embedded desktop Runner can mint grants; a Runner connected to a
-hosted Server cannot mint them yet. Treat grants as secrets: do not log them
+hosted Server cannot mint directly. On a hosted Server with an HTTPS public
+URL, mint from a signed-in server action instead. Treat grants as secrets: do not log them
 or expose them to the window.
 
 ## Internal functions and expected failures

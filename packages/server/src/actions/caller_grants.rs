@@ -130,7 +130,7 @@ impl Grants {
                 .as_ref()
                 .zip(note.auth.as_ref())
                 .is_some_and(|(a, b)| a.user.id == b.user.id && a.device.id == b.device.id);
-            if matches && minter {
+            if matches && minter && note.may_revoke(&entry.validity) {
                 entry.validity.revoked.cancel();
                 false
             } else {
