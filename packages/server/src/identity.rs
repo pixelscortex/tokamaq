@@ -363,8 +363,32 @@ impl Identities {
     /// Admit an externally verified identity (e.g. Cloud JWT) into the active member
     /// table so sessions, device presence, and caller grants work identically.
     pub(crate) fn ensure_external_session(&self, auth: &AuthContext) -> Option<AuthContext> {
+        // Fast path: already admitted active member + active device with unchanged role
+        // avoids a remote SurrealDB write on every authenticated request.
+        if let Some(cached) = self.cached_external_session(auth) {
+            return cached;
+        }
         self.change(|_| (), |members| upsert_external_member(members, auth))
             .ok()
+    }
+
+    fn cached_external_session(&self, auth: &AuthContext) -> Option<Option<AuthContext>> {
+        let members = self.members.lock().expect("members lock");
+        let member = members.iter().find(|m| {
+            m.user.id == auth.user.id
+                || (auth.user.role == Role::Owner && m.user.role == Role::Owner)
+        })?;
+        if member.revoked_at.is_some() {
+            return Some(None);
+        }
+        let device = member.devices.iter().find(|d| d.id() == auth.device.id)?;
+        if !device.is_active() {
+            return Some(None);
+        }
+        if member.user.role == Role::Owner || member.user.role == auth.user.role {
+            return Some(Some(device.caller(&member.user)));
+        }
+        None
     }
 
     /// Resolve a credential to the member and the particular device it belongs to.
@@ -592,7 +616,9 @@ fn upsert_external_member(
         if member.revoked_at.is_some() {
             return Err(());
         }
-        member.user.name = auth.user.name.clone();
+        if member.user.name == "Owner" && !auth.user.name.is_empty() {
+            member.user.name = auth.user.name.clone();
+        }
         if member.user.role != Role::Owner {
             member.user.role = auth.user.role;
         }
