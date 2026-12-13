@@ -1,0 +1,27 @@
+docs/research/tokamaq-product-quality.md
+  s_6dd412d914dabe::t_fef7612e1f93b4 1-72
+.agents/skills/no-comments/SKILL.md
+  s_6dd412d914dabe::t_b3cbde1588fb3c 1-26
+.agents/skills/why/SKILL.md
+  s_6dd412d914dabe::t_9e809eecdb7f38 1-9
+.claude/skills/no-comments
+  s_6dd412d914dabe::t_521519ab35d8ad 1
+.claude/skills/why
+  s_6dd412d914dabe::t_a8e80f309360bf 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "364c052485026c0264786a707cbc6ec79a6b0efa",
+  "prompts": {},
+  "sessions": {
+    "s_6dd412d914dabe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d80-360e-7433-b6a4-4405c424088d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
