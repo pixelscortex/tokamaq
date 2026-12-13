@@ -1,0 +1,20 @@
+app/src/host/cloud.ts
+  h_51b7a781d7f2c3 172-200
+app/src/host/external-links.ts
+  h_51b7a781d7f2c3 1-38
+app/src/main.tsx
+  h_51b7a781d7f2c3 2,8
+app/src/shell/switcher.tsx
+  h_51b7a781d7f2c3 3,14,126-137,227-229,352-357,385-390,417-422,425-429,436,438-458,465,467-472,474-479,481-490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b64be289510b16a3a917165e3bc7e6db7b460eb8",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
