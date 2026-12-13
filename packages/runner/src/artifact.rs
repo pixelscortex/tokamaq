@@ -1,24 +1,85 @@
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 
+use reqwest::{Client, Url, header};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs::File,
+    fs::{self, File},
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    time::Duration,
 };
 use tempfile::{NamedTempFile, TempPath};
 use tokamaq_worker::WORKER_FRAME_BYTES;
+
+#[derive(Clone)]
+pub(crate) struct RemotePluginSource {
+    pub(crate) base_url: Url,
+    pub(crate) auth: header::HeaderValue,
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub(super) fn cache_dir(cache_root: &Path, request: &crate::local::Artifact) -> Option<PathBuf> {
+    if request.id.is_empty()
+        || matches!(request.id.as_str(), "." | "..")
+        || request.id.len() > 128
+        || !request
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+        || !is_sha256_hex(&request.entry_hash)
+        || !is_sha256_hex(&request.code_hash)
+    {
+        return None;
+    }
+    Some(
+        cache_root
+            .join(&request.id)
+            .join(format!("{}-{}", request.entry_hash, request.code_hash)),
+    )
+}
+
+pub(super) fn quickjs_bundle_checked(
+    root: &Path,
+    cache_root: &Path,
+    request: &crate::local::Artifact,
+) -> Result<TempPath, ArtifactError> {
+    match quickjs_bundle_inner(root, request) {
+        Ok(code) => Ok(code),
+        Err(ArtifactError::Missing(plugin)) => {
+            if let Some(dir) = cache_dir(cache_root, request)
+                && dir.is_dir()
+                && let Ok(code) = quickjs_bundle_inner(&dir, request)
+            {
+                return Ok(code);
+            }
+            Err(ArtifactError::Missing(plugin))
+        }
+        Err(error) => Err(error),
+    }
+}
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(super) fn quickjs_bundle(
     root: &Path,
     request: &crate::local::Artifact,
 ) -> Result<TempPath, String> {
+    quickjs_bundle_inner(root, request).map_err(|error| error.to_string())
+}
+
+fn quickjs_bundle_inner(
+    root: &Path,
+    request: &crate::local::Artifact,
+) -> Result<TempPath, ArtifactError> {
     let (folder, manifest) =
-        artifact_folder(root, &request.id, &request.entry_hash, &request.code_hash)
-            .map_err(|error| error.to_string())?;
+        artifact_folder(root, &request.id, &request.entry_hash, &request.code_hash)?;
     for contract in ["contracts", "contractProviders"]
         .into_iter()
         .flat_map(|field| manifest[field].as_array().into_iter().flatten())
@@ -26,15 +87,144 @@ pub(super) fn quickjs_bundle(
         if contract["on"] == "caller" && contract["dataMethods"] != true {
             let name = contract["name"].as_str().unwrap_or("<unnamed>");
             let owner = contract["owner"].as_str().unwrap_or(&request.id);
-            return Err(format!(
+            return Err(ArtifactError::Invalid(format!(
                 "Local contract {owner}/{name} is not all plain data; QuickJS requires dataMethods: true. Rebuild or update this plugin."
-            ));
+            )));
         }
     }
     // Verify both assets as part of the build identity, even though QuickJS
     // only evaluates the local bundle.
-    let _entry = snapshot(&folder, "local-entry.js", &request.entry_hash)?;
-    snapshot(&folder, "local.js", &request.code_hash)
+    let _entry =
+        snapshot(&folder, "local-entry.js", &request.entry_hash).map_err(ArtifactError::Invalid)?;
+    snapshot(&folder, "local.js", &request.code_hash).map_err(ArtifactError::Invalid)
+}
+
+async fn fetch_runner_file(
+    client: &Client,
+    source: &RemotePluginSource,
+    plugin_id: &str,
+    file: &'static str,
+) -> Result<Vec<u8>, String> {
+    let url = source
+        .base_url
+        .join(&format!("plugins/{plugin_id}/runner/{file}"))
+        .map_err(|error| format!("Invalid plugin asset URL: {error}"))?;
+    let response = client
+        .get(url)
+        .header(header::AUTHORIZATION, source.auth.clone())
+        .send()
+        .await
+        .map_err(|error| format!("Could not download {plugin_id}/{file}: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Could not download {plugin_id}/{file} (HTTP {})",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("Could not read {plugin_id}/{file}: {error}"))?;
+    Ok(bytes.to_vec())
+}
+
+fn verify_downloaded_bundle(
+    request: &crate::local::Artifact,
+    manifest_bytes: &[u8],
+    entry_bytes: &[u8],
+    code_bytes: &[u8],
+) -> Result<(), String> {
+    let manifest: Value = serde_json::from_slice(manifest_bytes)
+        .map_err(|error| format!("Invalid downloaded plugin manifest: {error}"))?;
+    if manifest["plugin"]["id"] != request.id
+        || manifest["entries"]["local"]["entry"] != "local-entry.js"
+        || manifest["entries"]["local"]["code"] != "local.js"
+        || manifest["hashes"]["local-entry.js"] != request.entry_hash
+        || manifest["hashes"]["local.js"] != request.code_hash
+    {
+        return Err(format!(
+            "Downloaded plugin manifest for {} does not match expected build hashes",
+            request.id
+        ));
+    }
+    if format!("{:x}", Sha256::digest(entry_bytes)) != request.entry_hash {
+        return Err(format!(
+            "Downloaded local-entry.js for {} failed SHA-256 verification",
+            request.id
+        ));
+    }
+    if format!("{:x}", Sha256::digest(code_bytes)) != request.code_hash {
+        return Err(format!(
+            "Downloaded local.js for {} failed SHA-256 verification",
+            request.id
+        ));
+    }
+    Ok(())
+}
+
+fn write_cached_bundle(
+    parent: &Path,
+    target: PathBuf,
+    manifest_bytes: &[u8],
+    entry_bytes: &[u8],
+    code_bytes: &[u8],
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let stage = tempfile::Builder::new()
+        .prefix(".fetch-")
+        .tempdir_in(parent)
+        .map_err(|error| error.to_string())?;
+    fs::write(stage.path().join("manifest.json"), manifest_bytes)
+        .map_err(|error| error.to_string())?;
+    fs::write(stage.path().join("local-entry.js"), entry_bytes)
+        .map_err(|error| error.to_string())?;
+    fs::write(stage.path().join("local.js"), code_bytes).map_err(|error| error.to_string())?;
+    let staged_path = stage.keep();
+    match fs::rename(&staged_path, &target) {
+        Ok(()) => Ok(target),
+        Err(_) if target.is_dir() => {
+            let _ = fs::remove_dir_all(&staged_path);
+            Ok(target)
+        }
+        Err(error) => {
+            let _ = fs::remove_dir_all(&staged_path);
+            Err(error.to_string())
+        }
+    }
+}
+
+pub(super) async fn fetch_and_cache(
+    source: &RemotePluginSource,
+    cache_root: &Path,
+    request: &crate::local::Artifact,
+) -> Result<PathBuf, String> {
+    let target =
+        cache_dir(cache_root, request).ok_or_else(|| "Invalid local plugin identity".to_owned())?;
+    if target.is_dir() {
+        return Ok(target);
+    }
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|error| format!("Could not initialize plugin cache client: {error}"))?;
+
+    let (manifest_bytes, entry_bytes, code_bytes) = tokio::try_join!(
+        fetch_runner_file(&client, source, &request.id, "manifest.json"),
+        fetch_runner_file(&client, source, &request.id, "local-entry.js"),
+        fetch_runner_file(&client, source, &request.id, "local.js"),
+    )?;
+    verify_downloaded_bundle(request, &manifest_bytes, &entry_bytes, &code_bytes)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| "Invalid plugin cache path".to_owned())?
+        .to_owned();
+    tokio::task::spawn_blocking(move || {
+        write_cached_bundle(&parent, target, &manifest_bytes, &entry_bytes, &code_bytes)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Debug)]

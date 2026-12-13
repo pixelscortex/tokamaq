@@ -5,8 +5,6 @@ pub(super) mod quickjs;
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use crate::artifact::client_env;
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-use crate::artifact::quickjs_bundle;
 use axum::{
     extract::{
         State, WebSocketUpgrade,

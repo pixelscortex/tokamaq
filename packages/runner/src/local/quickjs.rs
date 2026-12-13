@@ -5,7 +5,10 @@ mod storage;
 
 pub(crate) use session::{action, connection};
 
-use super::{Artifact, TIMEOUT, client_env, quickjs_bundle, stderr_tail, write};
+use super::{Artifact, TIMEOUT, client_env, stderr_tail, write};
+use crate::artifact::{
+    ArtifactError, RemotePluginSource, fetch_and_cache, quickjs_bundle, quickjs_bundle_checked,
+};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::{
@@ -48,6 +51,8 @@ type Slots = HashMap<Artifact, Entry>;
 #[derive(Clone)]
 pub(crate) struct Pool {
     plugins: Arc<PathBuf>,
+    cache_root: Arc<PathBuf>,
+    remote_source: Arc<Mutex<Option<RemotePluginSource>>>,
     env: Arc<BTreeMap<String, String>>,
     slots: Arc<Mutex<Slots>>,
     stopping: CancellationToken,
@@ -267,8 +272,11 @@ impl Pool {
         if let Ok(path) = std::env::join_paths(tokamaq_worker::search_paths()) {
             env.insert("PATH".into(), path.to_string_lossy().into_owned());
         }
+        let cache_root = Arc::new(app_data.join("plugin-cache"));
         let pool = Self {
             plugins,
+            cache_root,
+            remote_source: Arc::new(Mutex::new(None)),
             env: Arc::new(env),
             slots: Arc::default(),
             stopping,
@@ -279,6 +287,14 @@ impl Pool {
         };
         pool.sweep_idle();
         pool
+    }
+
+    pub(crate) fn set_remote_source(&self, source: Option<RemotePluginSource>) {
+        *lock(&self.remote_source) = source;
+    }
+
+    fn remote_source(&self) -> Option<RemotePluginSource> {
+        lock(&self.remote_source).clone()
     }
 
     pub(super) async fn wait(&self) {
@@ -358,6 +374,41 @@ impl Pool {
             .map_err(|error| error.message(&build.id))
     }
 
+    async fn resolve_bundle(&self, build: &Artifact) -> Result<TempPath, StartError> {
+        let root = self.plugins.clone();
+        let cache_root = self.cache_root.clone();
+        let request = build.clone();
+        let verified = tokio::task::spawn_blocking(move || {
+            quickjs_bundle_checked(&root, &cache_root, &request)
+        });
+        match tokio::time::timeout(TIMEOUT, verified)
+            .await
+            .map_err(|_| "local artifact verification stalled")?
+            .map_err(|error| error.to_string())?
+        {
+            Ok(code) => Ok(code),
+            Err(ArtifactError::Missing(plugin)) => {
+                let Some(source) = self.remote_source() else {
+                    return Err(StartError::Artifact(
+                        ArtifactError::Missing(plugin).to_string(),
+                    ));
+                };
+                let cached_dir = Box::pin(fetch_and_cache(&source, &self.cache_root, build))
+                    .await
+                    .map_err(StartError::Artifact)?;
+                let request = build.clone();
+                let verified =
+                    tokio::task::spawn_blocking(move || quickjs_bundle(&cached_dir, &request));
+                tokio::time::timeout(TIMEOUT, verified)
+                    .await
+                    .map_err(|_| "local artifact verification stalled")?
+                    .map_err(|error| error.to_string())?
+                    .map_err(StartError::Artifact)
+            }
+            Err(error) => Err(StartError::Artifact(error.to_string())),
+        }
+    }
+
     async fn start_or_reuse(
         &self,
         build: &Artifact,
@@ -393,14 +444,7 @@ impl Pool {
                     () = tokio::time::sleep_until(retry) => continue,
                 }
             }
-            let root = self.plugins.clone();
-            let request = build.clone();
-            let verified = tokio::task::spawn_blocking(move || quickjs_bundle(&root, &request));
-            let code = tokio::time::timeout(TIMEOUT, verified)
-                .await
-                .map_err(|_| "local artifact verification stalled")?
-                .map_err(|error| error.to_string())?
-                .map_err(StartError::Artifact)?;
+            let code = self.resolve_bundle(build).await?;
             if self.stopping.is_cancelled() {
                 return Err("Runner stopped".into());
             }

@@ -353,7 +353,8 @@ fn routes(adapter: Adapter, worker: Option<axum::routing::MethodRouter>) -> Rout
             post(upload_file).patch(upload_file).head(upload_status),
         )
         .route(storage_http::FILE, get(download_file).head(download_file))
-        .route("/plugins/{id}/{revision}/assets/{*name}", get(plugin_asset));
+        .route("/plugins/{id}/{revision}/assets/{*name}", get(plugin_asset))
+        .route("/plugins/{id}/runner/{file}", get(plugin_runner_asset));
     if adapter.hosted {
         app = app
             .route("/health", get(|| async { "ok" }))
@@ -992,6 +993,31 @@ async fn plugin_asset(
                     ("cache-control", "private, max-age=31536000, immutable"),
                 ],
                 axum::body::Body::from_stream(stream),
+            )
+                .into_response()
+        }
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => plugin_result(Err(error)),
+    }
+}
+
+async fn plugin_runner_asset(
+    State(adapter): State<Adapter>,
+    Path((id, file)): Path<(String, String)>,
+) -> Response {
+    match adapter.server.plugin_runner_asset(id, file.clone()).await {
+        Ok(Some(bytes)) => {
+            let content_type = if file.ends_with(".js") {
+                "text/javascript"
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    ("content-type", content_type),
+                    ("cache-control", "private, no-store"),
+                ],
+                bytes,
             )
                 .into_response()
         }

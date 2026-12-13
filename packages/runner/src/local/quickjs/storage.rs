@@ -17,7 +17,9 @@ use std::{
 };
 use tokio::{fs::File, io::AsyncWriteExt};
 
-const REQUEST_BYTES: u64 = 4 * 1024 * 1024;
+// Stay under Fly Replay's 1 MiB request ceiling so chunked uploads route cleanly
+// through dynamic edge routers while keeping per-chunk overhead modest.
+const REQUEST_BYTES: u64 = 512 * 1024;
 const BUFFER_BYTES: u64 = 64 * 1024;
 const RETRY_LIMIT: u32 = 4;
 
@@ -39,7 +41,7 @@ where
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(120))
         .build()
         .context("Could not initialize the storage HTTP client")?;
 
@@ -126,7 +128,25 @@ fn server_origin(address: &str) -> Result<Url> {
         "http" | "https" => {}
         _ => bail!("Storage requires an HTTP or HTTPS server origin"),
     }
-    url.set_path("/");
+    let path = url.path().trim_end_matches('/');
+    let prefix = path
+        .strip_suffix("/ws")
+        .or_else(|| path.strip_suffix(server::machine_wire::PATH))
+        .unwrap_or(path);
+    let normalized = if prefix.is_empty() || prefix == "/" {
+        "/".to_owned()
+    } else if let Some(id) = prefix.strip_prefix("/w/")
+        && !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        format!("{prefix}/")
+    } else {
+        "/".to_owned()
+    };
+    url.set_path(&normalized);
     url.set_query(None);
     url.set_fragment(None);
     Ok(url)
@@ -138,7 +158,8 @@ fn storage_url(origin: &Url, path: &str, prefix: &str) -> Result<Url> {
             .is_some_and(|id| id.len() == 32 && id.bytes().all(|ch| ch.is_ascii_hexdigit())),
         "Invalid storage resource path from server"
     );
-    origin.join(path).context("Invalid storage resource URL")
+    let relative = path.trim_start_matches('/');
+    origin.join(relative).context("Invalid storage resource URL")
 }
 
 #[derive(Default)]
@@ -438,6 +459,56 @@ struct Download {
     sha256: String,
 }
 
+fn redirect_target(response: &Response) -> Result<Url> {
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .context("Storage redirect missing Location header")?;
+    let redirect_url = Url::parse(location).context("Invalid storage redirect URL")?;
+    let is_loopback_http = redirect_url.scheme() == "http"
+        && redirect_url.host_str().is_some_and(|host| {
+            host == "localhost"
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        });
+    ensure!(
+        redirect_url.scheme() == "https" || is_loopback_http,
+        "Refusing insecure storage redirect URL"
+    );
+    Ok(redirect_url)
+}
+
+async fn send_download_request(
+    client: &Client,
+    url: &Url,
+    start: u64,
+) -> Result<Option<Response>> {
+    let build = |target: Url| {
+        let mut req = client
+            .request(Method::GET, target)
+            .header(header::ACCEPT_ENCODING, "identity");
+        if start != 0 {
+            req = req.header(header::RANGE, format!("bytes={start}-"));
+        }
+        req
+    };
+    let response = match build(url.clone()).send().await {
+        Ok(response) if !transient(response.status()) => response,
+        _ => return Ok(None),
+    };
+    if response.status() != StatusCode::TEMPORARY_REDIRECT {
+        return Ok(Some(response));
+    }
+    let next_url = redirect_target(&response)?;
+    match build(next_url).send().await {
+        Ok(res) if !transient(res.status()) => Ok(Some(res)),
+        _ => Ok(None),
+    }
+}
+
 async fn download(client: &Client, url: Url, path: &Path, record: Download) -> Result<()> {
     let parent = path.parent().context("Expected a destination file path")?;
     let (file, temp) = tempfile::Builder::new()
@@ -452,20 +523,11 @@ async fn download(client: &Client, url: Url, path: &Path, record: Download) -> R
 
     loop {
         let start = offset;
-        let mut request = client
-            .request(Method::GET, url.clone())
-            .header(header::ACCEPT_ENCODING, "identity");
-        if start != 0 {
-            request = request.header(header::RANGE, format!("bytes={start}-"));
-        }
-        let mut response = match request.send().await {
-            Ok(response) if !transient(response.status()) => response,
-            _ => {
-                retries
-                    .wait("Storage download connection was interrupted")
-                    .await?;
-                continue;
-            }
+        let Some(mut response) = send_download_request(client, &url, start).await? else {
+            retries
+                .wait("Storage download connection was interrupted")
+                .await?;
+            continue;
         };
         check_download_response(&response, start, record.size)?;
         let complete = loop {
@@ -492,6 +554,9 @@ async fn download(client: &Client, url: Url, path: &Path, record: Download) -> R
             offset < record.size,
             "Storage download connection failed before the response finished"
         );
+        if offset > start {
+            retries = Retries::default();
+        }
         retries
             .wait("Storage download was interrupted or had a short read")
             .await?;

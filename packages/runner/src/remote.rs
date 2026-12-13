@@ -1,4 +1,7 @@
-use crate::local::{Local, quickjs};
+use crate::{
+    artifact::RemotePluginSource,
+    local::{Local, quickjs},
+};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::{StatusCode, header};
@@ -165,6 +168,28 @@ pub(super) async fn desktop(
     .await
 }
 
+struct RemoteSourceGuard<'a> {
+    local: &'a Local,
+}
+
+impl Drop for RemoteSourceGuard<'_> {
+    fn drop(&mut self) {
+        self.local.pool.set_remote_source(None);
+    }
+}
+
+fn remote_base_url(machine: &reqwest::Url) -> reqwest::Url {
+    let mut base = machine.clone();
+    let prefix = machine
+        .path()
+        .strip_suffix(machine_wire::PATH)
+        .unwrap_or_default();
+    base.set_path(&format!("{prefix}/"));
+    base.set_query(None);
+    base.set_fragment(None);
+    base
+}
+
 async fn reconnect(
     local: &Local,
     url: &reqwest::Url,
@@ -173,6 +198,11 @@ async fn reconnect(
     stop: CancellationToken,
     mut status: impl FnMut(bool),
 ) -> Result<()> {
+    local.pool.set_remote_source(Some(RemotePluginSource {
+        base_url: remote_base_url(url),
+        auth: key.clone(),
+    }));
+    let _remote_source = RemoteSourceGuard { local };
     let mut client = reqwest::Client::builder()
         .http1_only()
         .redirect(reqwest::redirect::Policy::none());

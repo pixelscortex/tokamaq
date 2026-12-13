@@ -253,6 +253,11 @@ pub(crate) enum Command {
         String,
         oneshot::Sender<Result<Option<Arc<crate::plugins::Asset>>, Error>>,
     ),
+    RunnerAsset(
+        String,
+        String,
+        oneshot::Sender<Result<Option<Vec<u8>>, Error>>,
+    ),
 }
 
 pub(crate) enum Action {

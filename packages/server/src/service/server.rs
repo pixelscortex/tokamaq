@@ -150,6 +150,16 @@ impl Server {
         wait.await.map_err(|_| Error::Closed)?
     }
 
+    pub async fn plugin_runner_asset(
+        &self,
+        id: String,
+        name: String,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let (reply, wait) = oneshot::channel();
+        admit(&self.commands, Command::RunnerAsset(id, name, reply))?;
+        wait.await.map_err(|_| Error::Closed)?
+    }
+
     pub fn functions(&self) -> &[Json] {
         self.descriptor["functions"]
             .as_array()

@@ -475,7 +475,9 @@ export class LocalFunctions implements LocalTransport {
   private storageCall(callerId: string, operation: string, payload: JsonValue, continuation?: Continuation) {
     if (operation === "storage.origin") {
       if (!this.server.serverAddress) throw new Error("Window storage requires a server HTTP origin");
-      return new URL(this.server.serverAddress).origin;
+      const parsed = new URL(this.server.serverAddress);
+      const prefix = parsed.pathname.match(/^(\/w\/[A-Za-z0-9_-]+)(?:\/|$)/)?.[1] ?? "";
+      return `${parsed.origin}${prefix}`;
     }
     switch (operation) {
       case "storage.get":

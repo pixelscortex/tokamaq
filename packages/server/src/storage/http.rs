@@ -316,8 +316,10 @@ async fn failed(
     response: Response,
 ) -> Response {
     record.state = UploadState::Failed;
-    record.received = part_size(part).await.unwrap_or(record.received);
-    settle(server, record, part, response).await
+    record.received = 0;
+    let settled = settle(server, record, part, response).await;
+    discard(part).await;
+    settled
 }
 
 async fn refuse(
@@ -342,12 +344,34 @@ async fn discard(path: &Path) {
     }
 }
 
+async fn redirect_broker_download(broker: &super::StorageBroker, id: &str) -> Response {
+    match broker.presign_get(id).await {
+        Ok(presigned_url) => Response::builder()
+            .status(StatusCode::TEMPORARY_REDIRECT)
+            .header(header::LOCATION, presigned_url)
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(Body::empty())
+            .unwrap_or_else(internal),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            StatusCode::NOT_FOUND.into_response()
+        }
+        Err(error) => internal(error),
+    }
+}
+
 pub(crate) async fn get(server: &Server, id: &str, method: Method, headers: HeaderMap) -> Response {
     let record = match server.storage_file(id).await {
         Ok(Some(record)) => record,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return storage_error(error),
     };
+    if let Some(broker) = server.storage_folder.broker()
+        && method == Method::GET
+        && record.size > 0
+    {
+        return redirect_broker_download(broker, id).await;
+    }
     let local_file = if server.storage_folder.broker().is_none() {
         match File::open(server.storage_folder.blob(id)).await {
             Ok(file) => Some(file),

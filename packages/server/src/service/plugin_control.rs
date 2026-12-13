@@ -173,6 +173,9 @@ impl Coordinator {
             Command::Asset(revision, id, name, reply) => {
                 drop(reply.send(self.plugin_asset(revision.as_deref(), &id, &name)));
             }
+            Command::RunnerAsset(id, name, reply) => {
+                drop(reply.send(self.plugin_runner_asset(&id, &name)));
+            }
             Command::PreparePluginEdit(guard, reply) => {
                 let _ = reply.send(
                     Box::pin(self.recover_plugin_folders())
@@ -225,6 +228,41 @@ impl Coordinator {
             .plugins
             .get(id)
             .and_then(|plugin| plugin.ui_asset(name)))
+    }
+
+    fn plugin_runner_asset(&self, id: &str, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        const MAX_RUNNER_ASSET_BYTES: u64 = 16 * 1024 * 1024;
+        if !matches!(name, "manifest.json" | "local-entry.js" | "local.js") {
+            return Ok(None);
+        }
+        let loaded = self
+            .plugins
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("No plugin installation".into()))?;
+        let Some(plugin) = loaded.catalog.plugins.get(id) else {
+            return Ok(None);
+        };
+        if plugin.manifest.entries.local.is_none() {
+            return Ok(None);
+        }
+        let Some(folder) = loaded.catalog.folders.get(id) else {
+            return Ok(None);
+        };
+        let Ok(canonical_root) = folder.canonicalize() else {
+            return Ok(None);
+        };
+        let Ok(canonical_file) = folder.join(name).canonicalize() else {
+            return Ok(None);
+        };
+        if !canonical_file.starts_with(&canonical_root) {
+            return Ok(None);
+        }
+        let meta = std::fs::metadata(&canonical_file).map_err(|e| Error::Invalid(e.to_string()))?;
+        if !meta.is_file() || meta.len() > MAX_RUNNER_ASSET_BYTES {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&canonical_file).map_err(|e| Error::Invalid(e.to_string()))?;
+        Ok(Some(bytes))
     }
 
     async fn member_hooks(&mut self, event: MemberEvent, user: &crate::identity::User) {

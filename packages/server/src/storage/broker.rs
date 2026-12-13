@@ -143,13 +143,20 @@ impl StorageBroker {
             .send()
             .await
             .map_err(io::Error::other)?;
-        if !confirm.status().is_success() && confirm.status() != reqwest::StatusCode::NOT_FOUND {
+        if !confirm.status().is_success() {
             return Err(io::Error::other(format!(
                 "storage broker confirm failed: HTTP {}",
                 confirm.status()
             )));
         }
         Ok(())
+    }
+
+    pub(crate) async fn presign_get(&self, file_id: &str) -> io::Result<String> {
+        let presigned = self
+            .post_json::<_, PresignResponse>("/presign-get", &PresignGetRequest { file_id })
+            .await?;
+        Ok(presigned.url)
     }
 
     pub(crate) async fn fetch_range(
