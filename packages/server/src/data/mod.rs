@@ -5,6 +5,7 @@
 
 mod changes;
 mod query;
+mod remote;
 mod space;
 mod storage;
 mod transaction;
@@ -18,6 +19,7 @@ mod ownership_tests;
 
 pub use changes::{ReadSet, RecordChange, json_equal};
 pub use query::Query;
+pub use remote::{RemoteConfig, RemoteSync};
 pub use space::{DataSpace, json_object};
 pub use surrealdb_types::{Object, SurrealValue, Value};
 pub use transaction::Transaction;
@@ -34,6 +36,7 @@ use tokio::sync::{Mutex, broadcast};
 pub enum Storage {
     Memory,
     Disk(PathBuf),
+    Remote(RemoteConfig),
 }
 
 /// One successful transaction's deduplicated, sorted write footprint.
@@ -80,27 +83,40 @@ impl Database {
     }
 
     async fn open_owned(storage: Storage) -> Result<Self> {
-        let directory = match &storage {
-            Storage::Memory => None,
-            Storage::Disk(path) => Some(
-                path.parent()
+        let (directory, path, remote) = match storage {
+            Storage::Memory => (None, "mem://".to_owned(), None),
+            Storage::Disk(path) => {
+                let dir = path
+                    .parent()
                     .filter(|path| !path.as_os_str().is_empty())
                     .unwrap_or(std::path::Path::new("."))
-                    .to_owned(),
-            ),
-        };
-        let path = match storage {
-            Storage::Memory => "mem://".to_owned(),
-            Storage::Disk(path) => format!(
-                "surrealkv://{}",
-                path.to_str()
-                    .ok_or(Error::Invalid("database path must be UTF-8"))?
-            ),
+                    .to_owned();
+                let uri = format!(
+                    "surrealkv://{}",
+                    path.to_str()
+                        .ok_or(Error::Invalid("database path must be UTF-8"))?
+                );
+                (Some(dir), uri, None)
+            }
+            Storage::Remote(config) => {
+                let sync = Arc::new(RemoteSync::connect(config).await?);
+                (None, "mem://".to_owned(), Some(sync))
+            }
         };
 
-        let storage = StorageCore::open(&path)
+        let mut storage = StorageCore::open(&path)
             .await
             .map_err(|e| Error::Startup(e.to_string()))?;
+
+        if let Some(remote) = remote {
+            let docs = remote.load_all().await?;
+            storage
+                .hydrate(docs)
+                .await
+                .map_err(|e| Error::Startup(format!("hydrate remote database failed: {e}")))?;
+            storage.remote = Some(remote);
+            storage.remote_write_lock = Some(Arc::new(tokio::sync::Mutex::new(())));
+        }
 
         let (changes, _) = broadcast::channel(256);
 
@@ -108,6 +124,13 @@ impl Database {
             state: Lifecycle::Open(Arc::new(DatabaseState { storage, changes })),
             directory,
         })
+    }
+
+    pub fn remote(&self) -> Option<Arc<RemoteSync>> {
+        match &self.state {
+            Lifecycle::Open(state) => state.storage.remote.clone(),
+            Lifecycle::Closing(_) | Lifecycle::Closed(_) => None,
+        }
     }
 
     pub(crate) fn directory(&self) -> Option<&std::path::Path> {
@@ -151,6 +174,18 @@ impl Database {
     async fn transaction(&self, read_only: bool) -> Result<Transaction> {
         let state = self.state()?;
 
+        // In remote write-through mode, serialize writers from snapshot
+        // acquisition through commit so a losing concurrent writer can never
+        // commit to remote storage and fail locally with a write conflict.
+        let remote_write_guard = if !read_only {
+            match &state.storage.remote_write_lock {
+                Some(lock) => Some(lock.clone().lock_owned().await),
+                None => None,
+            }
+        } else {
+            None
+        };
+
         let epochs = state.storage.epochs();
 
         let kind = if read_only {
@@ -165,7 +200,13 @@ impl Database {
             .transaction(kind, state.storage.sequences.clone())
             .await?;
 
-        Ok(Transaction::new(tx, Arc::clone(state), read_only, epochs))
+        Ok(Transaction::new(
+            tx,
+            Arc::clone(state),
+            read_only,
+            epochs,
+            remote_write_guard,
+        ))
     }
 
     /// Busy leaves the database open. Once shutdown starts, data operations

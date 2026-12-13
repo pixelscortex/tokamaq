@@ -1,4 +1,5 @@
 //! Host-owned file storage. The coordinator owns metadata; HTTP moves bytes.
+mod broker;
 pub(crate) mod http;
 mod records;
 mod uploads;
@@ -99,6 +100,7 @@ pub(crate) enum UploadState {
 pub(crate) struct Folder {
     root: PathBuf,
     _temp: Option<tempfile::TempDir>,
+    broker: Option<broker::StorageBroker>,
 }
 
 impl Folder {
@@ -111,7 +113,16 @@ impl Folder {
         };
         tokio::fs::create_dir_all(root.join("files")).await?;
         tokio::fs::create_dir_all(root.join("uploads")).await?;
-        Ok(Self { root, _temp: temp })
+        let broker = broker::StorageBroker::from_env()?;
+        Ok(Self {
+            root,
+            _temp: temp,
+            broker,
+        })
+    }
+
+    pub(crate) fn broker(&self) -> Option<&broker::StorageBroker> {
+        self.broker.as_ref()
     }
 
     pub fn part(&self, id: &str) -> PathBuf {

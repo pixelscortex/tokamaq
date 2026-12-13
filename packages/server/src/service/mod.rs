@@ -123,6 +123,7 @@ impl std::error::Error for Error {}
 /// belongs on that runtime, outside the JavaScript executors.
 pub struct Server {
     pub(crate) storage_folder: Arc<crate::storage::Folder>,
+    remote: Option<Arc<crate::data::RemoteSync>>,
     commands: mpsc::Sender<Command>,
     // Shutdown must never compete for space with application calls.
     closing: mpsc::Sender<oneshot::Sender<Result<(), Error>>>,

@@ -51,7 +51,7 @@ export async function checkAccess(
 ): Promise<Access> {
   return withTimeout(options, async (signal) => {
     try {
-      const url = new URL("/plugins", origin);
+      const url = `${origin.replace(/\/+$/, "")}/plugins`;
       const response = await fetch(url, { cache: "no-store", headers: bearerHeaders(token), signal });
       if (response.ok) return "accepted";
       return response.status === 401 ? "rejected" : "unknown";

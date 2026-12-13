@@ -62,12 +62,21 @@ function parseAddress(text: string): { ok: true; address: ServerAddress } | { ok
   if (!url.hostname || url.username || url.password) return bad;
   if (url.protocol === "http:" && !isLoopback(url.hostname))
     return { ok: false, reason: "Use an https:// address for a server on another computer." };
-  return { ok: true, address: { origin: url.origin, host: url.host, secure: url.protocol === "https:" } };
+  const workspacePrefix = url.pathname.match(/^(\/w\/[A-Za-z0-9_-]+)(?:\/|$)/)?.[1] ?? "";
+  return {
+    ok: true,
+    address: {
+      origin: `${url.origin}${workspacePrefix}`,
+      host: `${url.host}${workspacePrefix}`,
+      secure: url.protocol === "https:",
+    },
+  };
 }
 
 /** The one invite format: `https://<address>/join#<token>`. */
 export function buildInvite(origin: string, token: string): string {
-  return `${new URL(origin).origin}/join#${encodeURIComponent(token)}`;
+  const base = origin.replace(/\/+$/, "");
+  return `${base}/join#${encodeURIComponent(token)}`;
 }
 
 /**

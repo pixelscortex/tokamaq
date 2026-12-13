@@ -363,7 +363,7 @@ fn read_standalone_bundle(path: &Path) -> Result<Bundle, Box<dyn std::error::Err
 }
 
 async fn start_backend(
-    data: PathBuf,
+    storage: Storage,
     javascript: PoolConfig,
     plugins: Option<PathBuf>,
     source: Option<Bundle>,
@@ -371,9 +371,9 @@ async fn start_backend(
 ) -> Result<(Backend, String), Box<dyn std::error::Error>> {
     let result = if let Some(root) = plugins {
         let backend = if hosted {
-            Backend::start_shared_plugins(Storage::Disk(data), javascript, &root).await?
+            Backend::start_shared_plugins(storage, javascript, &root).await?
         } else {
-            Backend::start_plugins(Storage::Disk(data), javascript, &root).await?
+            Backend::start_plugins(storage, javascript, &root).await?
         };
         let hash = backend.server().plugins().await?["revision"]
             .as_str()
@@ -384,7 +384,7 @@ async fn start_backend(
         let source = source.expect("validated legacy source");
         let hash = format!("{:x}", Sha256::digest(source.source().as_bytes()));
         let backend = Backend::start(BackendConfig {
-            storage: Storage::Disk(data),
+            storage,
             bundle: Arc::new(source),
             javascript,
         })
@@ -470,11 +470,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         hosted_token
     };
-    let identities = Arc::new(server::identity::Identities::configure(
-        &data,
-        token.as_deref(),
-        hosted,
-    )?);
+    let storage = match server::data::RemoteConfig::from_env()? {
+        Some(remote) => Storage::Remote(remote),
+        None => Storage::Disk(data.clone()),
+    };
     // Keep ownership until AFTER ready-file removal. The database lock alone
     // releases during close(): a replacement could otherwise publish readiness
     // in that gap and have this process remove the replacement's descriptor.
@@ -486,7 +485,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let plugin_root = plugins.as_ref().map(std::fs::canonicalize).transpose()?;
     let build_id = build_id()?;
-    let (backend, bundle_hash) = start_backend(data, javascript, plugins, source, hosted).await?;
+    let (backend, bundle_hash) =
+        start_backend(storage, javascript, plugins, source, hosted).await?;
+    let identities = resolve_identities(backend.server(), &data, token.as_deref(), hosted).await?;
     let identity = serde_json::json!({
         "url": format!("ws://{}/ws", listener.local_addr()?),
         "pid": std::process::id(),
@@ -529,6 +530,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Ok(()), Err(error)) => Err(error.into()),
         (Err(error), Err(close)) => Err(format!("{error}; shutdown failed: {close}").into()),
     }
+}
+
+async fn resolve_identities(
+    server: &server::Server,
+    data: &Path,
+    token: Option<&str>,
+    hosted: bool,
+) -> Result<Arc<server::identity::Identities>, Box<dyn std::error::Error>> {
+    if let Some(remote) = server.remote() {
+        let owner_token = token.ok_or("Remote hosted mode requires TOKAMAQ_ACCESS_TOKEN")?;
+        let owner_name = std::env::var("TOKAMAQ_OWNER_NAME").unwrap_or_else(|_| "Owner".into());
+        return Ok(Arc::new(
+            server::identity::Identities::hosted_remote(remote, owner_token, &owner_name).await?,
+        ));
+    }
+    Ok(Arc::new(server::identity::Identities::configure(
+        data, token, hosted,
+    )?))
 }
 
 #[cfg(test)]

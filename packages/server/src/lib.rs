@@ -7,6 +7,7 @@
 #![recursion_limit = "256"]
 
 mod actions;
+pub mod auth_provider;
 mod backend;
 pub mod data;
 mod environment;

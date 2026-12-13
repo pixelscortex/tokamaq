@@ -6,6 +6,7 @@ use super::*;
 #[must_use]
 pub(crate) struct Savepoint {
     written: BTreeSet<Table>,
+    pending_remote: BTreeMap<String, RemoteWrite>,
     changes: Option<Vec<RecordChange>>,
     change_bytes: usize,
 }
@@ -19,6 +20,7 @@ impl Transaction {
             tx.inner.new_save_point().await?;
             Ok(Savepoint {
                 written: tx.written.clone(),
+                pending_remote: tx.pending_remote.clone(),
                 changes: tx.changes.clone(),
                 change_bytes: tx.change_bytes,
             })
@@ -36,6 +38,7 @@ impl Transaction {
                 tx.inner.rollback_to_save_point().await?;
                 // Only writes that survive the savepoint may invalidate subscriptions.
                 tx.written = mark.written;
+                tx.pending_remote = mark.pending_remote;
                 tx.changes = mark.changes;
                 tx.change_bytes = mark.change_bytes;
             } else {

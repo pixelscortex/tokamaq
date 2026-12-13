@@ -409,6 +409,7 @@ mod tests {
             runner_control: None,
             plugin_edits: Arc::default(),
             identities: Arc::new(Identities::local(None)),
+            cloud_auth: None,
             profile_updates: Arc::default(),
             member_edits: Arc::default(),
             credentials: Arc::default(),

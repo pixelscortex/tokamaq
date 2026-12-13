@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { bearerHeaders } from "./auth";
+import { endpointUrl } from "./endpoint";
 
 type FieldKind = "text" | "email" | "password";
 export type SignInFormFields = Record<string, FieldKind>;
@@ -27,7 +28,7 @@ async function call(
   body?: object,
   key?: string,
 ): Promise<Response> {
-  const url = new URL(path, origin);
+  const url = endpointUrl(origin, path);
   return fetch(url, {
     method: body ? "POST" : "GET",
     headers: { ...bearerHeaders(key ?? null), ...(body ? { "content-type": "application/json" } : {}) },

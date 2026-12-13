@@ -1,5 +1,5 @@
 import { bearerHeaders } from "./auth";
-import type { Endpoint } from "./endpoint";
+import { endpointUrl, type Endpoint } from "./endpoint";
 
 /**
  * The window's side of the server's release-build routes (packages/server/PLUGINS.md,
@@ -54,7 +54,7 @@ async function call(
   signal: AbortSignal,
   body?: object,
 ): Promise<{ status: number; value: Record<string, unknown> }> {
-  const response = await fetch(new URL(path, endpoint.http), {
+  const response = await fetch(endpointUrl(endpoint.http, path), {
     method: body ? "POST" : "GET",
     headers: { ...bearerHeaders(endpoint.token), ...(body && { "content-type": "application/json" }) },
     body: body && JSON.stringify(body),

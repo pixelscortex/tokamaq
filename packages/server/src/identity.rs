@@ -175,6 +175,7 @@ pub struct Member {
 
 pub struct Identities {
     path: Option<PathBuf>,
+    remote: Option<std::sync::Arc<crate::data::RemoteSync>>,
     plugin_machines: plugin_machines::Store,
     members: Mutex<Vec<Member>>,
     writer: Mutex<()>,
@@ -228,6 +229,7 @@ impl Identities {
     pub fn bootstrap(token: &str) -> Self {
         Self {
             path: None,
+            remote: None,
             plugin_machines: Default::default(),
             members: Mutex::new(vec![Self::owner(
                 token,
@@ -241,6 +243,7 @@ impl Identities {
     pub fn local(token: Option<&str>) -> Self {
         Self {
             path: None,
+            remote: None,
             plugin_machines: Default::default(),
             members: Mutex::new(vec![Member {
                 user: User::local(),
@@ -255,6 +258,50 @@ impl Identities {
             writer: Mutex::new(()),
             device_changes: watch::Sender::new(()),
         }
+    }
+
+    pub async fn hosted_remote(
+        remote: std::sync::Arc<crate::data::RemoteSync>,
+        token: &str,
+        owner_name: &str,
+    ) -> io::Result<Self> {
+        let mut members: Vec<Member> = match remote
+            .get_host_blob("members")
+            .await
+            .map_err(io::Error::other)?
+        {
+            Some(value) => serde_json::from_value(value).map_err(io::Error::other)?,
+            None => Vec::new(),
+        };
+        for member in &mut members {
+            member.migrate_device();
+        }
+        if let Some(owner) = members.iter_mut().find(|m| m.user.id == "owner") {
+            if owner.user.role != Role::Owner {
+                return Err(io::Error::other("The bootstrap account must be the owner"));
+            }
+            owner.set_bootstrap_key(token);
+            owner.revoked_at = None;
+        } else {
+            members.push(Self::owner(
+                token,
+                name(owner_name).map_err(io::Error::other)?,
+            ));
+        }
+        let payload = serde_json::to_value(&members).map_err(io::Error::other)?;
+        remote
+            .set_host_blob("members", payload)
+            .await
+            .map_err(io::Error::other)?;
+        Ok(Self {
+            path: None,
+            remote: Some(remote),
+            plugin_machines: Default::default(),
+            members: Mutex::new(members),
+            anonymous: false,
+            writer: Mutex::new(()),
+            device_changes: watch::Sender::new(()),
+        })
     }
 
     pub fn hosted(path: PathBuf, token: &str, owner_name: &str) -> io::Result<Self> {
@@ -283,6 +330,7 @@ impl Identities {
                 path.with_file_name(plugin_machines::FILE_NAME),
             )?,
             path: Some(path),
+            remote: None,
             members: Mutex::new(members),
             anonymous: false,
             writer: Mutex::new(()),
@@ -312,6 +360,13 @@ impl Identities {
         self.authenticate(token).map(|auth| auth.user)
     }
 
+    /// Admit an externally verified identity (e.g. Cloud JWT) into the active member
+    /// table so sessions, device presence, and caller grants work identically.
+    pub(crate) fn ensure_external_session(&self, auth: &AuthContext) -> Option<AuthContext> {
+        self.change(|_| (), |members| upsert_external_member(members, auth))
+            .ok()
+    }
+
     /// Resolve a credential to the member and the particular device it belongs to.
     pub(crate) fn authenticate(&self, token: &str) -> Option<AuthContext> {
         let actual = hash(token);
@@ -319,7 +374,8 @@ impl Identities {
         let mut found = None;
         for member in members.iter() {
             for device in &member.devices {
-                let matches = bool::from(actual.as_bytes().ct_eq(device.token_hash.as_bytes()));
+                let matches = !device.token_hash.is_empty()
+                    && bool::from(actual.as_bytes().ct_eq(device.token_hash.as_bytes()));
                 if (matches || (self.anonymous && device.is_local()))
                     && member.revoked_at.is_none()
                     && device.is_active()
@@ -506,6 +562,10 @@ impl Identities {
                 "The workspace must have exactly one active owner",
             ));
         }
+        if let Some(remote) = &self.remote {
+            let payload = serde_json::to_value(members).map_err(io::Error::other)?;
+            remote.set_host_blob_blocking("members", payload)?;
+        }
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -517,6 +577,48 @@ impl Identities {
         file.persist(path).map_err(|e| e.error)?;
         Ok(())
     }
+}
+
+fn upsert_external_member(
+    members: &mut Vec<Member>,
+    auth: &AuthContext,
+) -> Result<AuthContext, ()> {
+    // Preserve the single-owner invariant: an external Owner maps onto the
+    // workspace's owner record rather than adding a second Owner entry.
+    let existing = members.iter_mut().find(|m| {
+        m.user.id == auth.user.id || (auth.user.role == Role::Owner && m.user.role == Role::Owner)
+    });
+    if let Some(member) = existing {
+        if member.revoked_at.is_some() {
+            return Err(());
+        }
+        member.user.name = auth.user.name.clone();
+        if member.user.role != Role::Owner {
+            member.user.role = auth.user.role;
+        }
+        if let Some(device) = member.devices.iter().find(|d| d.id() == auth.device.id) {
+            return device
+                .is_active()
+                .then(|| device.caller(&member.user))
+                .ok_or(());
+        }
+        let record = devices::DeviceRecord::external(auth.device.clone());
+        let caller = record.caller(&member.user);
+        member.devices.push(record);
+        return Ok(caller);
+    }
+    let record = devices::DeviceRecord::external(auth.device.clone());
+    let caller = record.caller(&auth.user);
+    members.push(Member {
+        user: auth.user.clone(),
+        token_hash: None,
+        devices: vec![record],
+        accounts: Vec::new(),
+        created_at: now(),
+        revoked_at: None,
+        caller_grants: CancellationToken::new(),
+    });
+    Ok(caller)
 }
 
 #[cfg(test)]

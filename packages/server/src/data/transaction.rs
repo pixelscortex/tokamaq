@@ -7,9 +7,13 @@ use super::{
     changes::encoded_size,
 };
 use std::sync::atomic::Ordering;
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard};
+use tokio::sync::{OwnedMutexGuard, OwnedRwLockReadGuard, OwnedRwLockWriteGuard};
 
-use std::{collections::BTreeSet, sync::Arc};
+use super::remote::RemoteWrite;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use surrealdb_datastore::Transaction as StorageTransaction;
 
 mod indexes;
@@ -65,6 +69,7 @@ pub struct Transaction {
     // Unlike a borrowed sender, this fits a 'static runtime callback safely.
     pub(super) state: Arc<DatabaseState>,
     written: BTreeSet<Table>,
+    pending_remote: BTreeMap<String, RemoteWrite>,
     changes: Option<Vec<RecordChange>>,
     change_bytes: usize,
     read_only: bool,
@@ -73,6 +78,7 @@ pub struct Transaction {
     catalog_guard: Option<CatalogGuard>,
     catalog_changed: bool,
     references: Option<References>,
+    _remote_write_guard: Option<OwnedMutexGuard<()>>,
 }
 
 impl Transaction {
@@ -81,11 +87,13 @@ impl Transaction {
         state: Arc<DatabaseState>,
         read_only: bool,
         epochs: (u64, u64),
+        remote_write_guard: Option<OwnedMutexGuard<()>>,
     ) -> Self {
         Self {
             inner: Arc::new(inner),
             state,
             written: BTreeSet::new(),
+            pending_remote: BTreeMap::new(),
             changes: Some(Vec::new()),
             change_bytes: 0,
             read_only,
@@ -94,6 +102,7 @@ impl Transaction {
             catalog_guard: None,
             catalog_changed: false,
             references: None,
+            _remote_write_guard: remote_write_guard,
         }
     }
 
@@ -215,7 +224,43 @@ impl Transaction {
             // read-only commit, while the application API permits it.
             self.inner.cancel().await?;
         } else {
-            self.inner.commit().await?;
+            if !self.pending_remote.is_empty()
+                && let Some(remote) = &self.state.storage.remote
+                && let Err(error) = remote.commit_batch(&self.pending_remote).await
+            {
+                let _ = self.inner.cancel().await;
+                let touched: BTreeSet<String> = self.pending_remote.keys().cloned().collect();
+                if let Ok(tables) = self
+                    .state
+                    .storage
+                    .reconcile_from_remote(&touched, remote)
+                    .await
+                    && !tables.is_empty()
+                {
+                    self.state
+                        .storage
+                        .write_epoch
+                        .fetch_add(1, Ordering::Release);
+                    let _ = self.state.changes.send(ChangeEvent {
+                        tables,
+                        records: None,
+                    });
+                }
+                return Err(error);
+            }
+            if let Err(error) = self.inner.commit().await {
+                if !self.pending_remote.is_empty()
+                    && let Some(remote) = &self.state.storage.remote
+                {
+                    let touched: BTreeSet<String> = self.pending_remote.keys().cloned().collect();
+                    let _ = self
+                        .state
+                        .storage
+                        .reconcile_from_remote(&touched, remote)
+                        .await;
+                }
+                return Err(error.into());
+            }
         }
         // Publish epochs after storage success and before releasing the catalog
         // gate, without an await, so snapshots cannot miss committed changes.

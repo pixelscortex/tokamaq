@@ -76,6 +76,11 @@ impl DeviceRecord {
         )
     }
 
+    /// External JWT sessions authenticate via signature verification, never a stored token hash.
+    pub(super) fn external(public: Device) -> Self {
+        Self::new(public, Kind::Issued, String::new())
+    }
+
     pub(super) fn is_active(&self) -> bool {
         self.revoked_at.is_none()
     }
@@ -90,6 +95,10 @@ impl DeviceRecord {
 
     pub(super) fn is_local(&self) -> bool {
         self.kind == Kind::Local
+    }
+
+    pub(super) fn id(&self) -> &str {
+        &self.public.id
     }
 
     pub(super) fn caller(&self, user: &User) -> AuthContext {

@@ -72,3 +72,33 @@ test("a page served by a hosted server has only that server, with the token it s
   expect(servers.list()).toHaveLength(1);
   dispose();
 });
+
+test("prefixed hosted workspaces on one origin keep isolated credentials and ignore legacy token", async () => {
+  localStorage.setItem(hostedTokenKey, "legacy-token");
+  const wsA = make({ origin: "https://edge.example.app/w/ws_alpha" });
+  expect(wsA.servers.current()).toMatchObject({
+    id: "origin:https://edge.example.app/w/ws_alpha",
+    token: "",
+  });
+  join(wsA.servers, "https://edge.example.app/w/ws_alpha", "token-alpha");
+  flush();
+  wsA.dispose();
+
+  const wsB = make({ origin: "https://edge.example.app/w/ws_beta" });
+  expect(wsB.servers.current()).toMatchObject({
+    id: "origin:https://edge.example.app/w/ws_beta",
+    token: "",
+  });
+  join(wsB.servers, "https://edge.example.app/w/ws_beta", "token-beta");
+  flush();
+  wsB.dispose();
+
+  const wsAAgain = make({ origin: "https://edge.example.app/w/ws_alpha" });
+  expect(await wsAAgain.servers.endpointOf(wsAAgain.servers.current())).toEqual({
+    http: "https://edge.example.app/w/ws_alpha",
+    ws: "wss://edge.example.app/w/ws_alpha/ws",
+    token: "token-alpha",
+  });
+  expect(localStorage.getItem(hostedTokenKey)).toBe("legacy-token");
+  wsAAgain.dispose();
+});

@@ -2,6 +2,17 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type Endpoint = { http: string; ws: string; token: string | null };
 
+/**
+ * Resolve an absolute or server-root path against an endpoint base URL while
+ * preserving any path prefix (such as `/w/<workspaceId>` on a shared edge origin).
+ */
+export function endpointUrl(base: string, path: string): URL {
+  if (/^https?:\/\//i.test(path)) return new URL(path);
+  const cleanBase = base.replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return new URL(`${cleanBase}${cleanPath}`);
+}
+
 export const hosted = () => !isTauri() && !import.meta.env.DEV && !import.meta.env.VITE_TOKAMAQ_HTTP;
 export const hostedTokenKey = "tokamaq.access-token";
 

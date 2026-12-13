@@ -147,6 +147,8 @@ impl Transaction {
                 )
                 .await?;
             tx.written.insert(table.clone());
+            tx.pending_remote
+                .insert(row.id.to_string(), RemoteWrite::Upsert(row.clone()));
             tx.record(None, Some(&row));
 
             Ok(row)
@@ -220,6 +222,10 @@ impl Transaction {
                 )
                 .await?;
             tx.written.insert(id.table().clone());
+            tx.pending_remote.insert(
+                persisted.id.to_string(),
+                RemoteWrite::Upsert(persisted.clone()),
+            );
             tx.record(Some(&old), Some(&persisted));
 
             Ok(Some((old, persisted)))
@@ -269,6 +275,8 @@ impl Transaction {
             .await?;
 
         self.written.insert(id.table().clone());
+        self.pending_remote
+            .insert(id.to_string(), RemoteWrite::Delete);
         self.record(Some(&old), None);
 
         Ok(Some(old))

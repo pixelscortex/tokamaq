@@ -17,6 +17,10 @@ impl Server {
         &self.runner
     }
 
+    pub fn remote(&self) -> Option<Arc<crate::data::RemoteSync>> {
+        self.remote.clone()
+    }
+
     pub fn descriptor(&self) -> &Json {
         &self.descriptor
     }

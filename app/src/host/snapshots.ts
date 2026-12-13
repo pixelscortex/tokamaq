@@ -1,5 +1,5 @@
 import { bearerHeaders } from "./auth";
-import type { Endpoint } from "./endpoint";
+import { endpointUrl, type Endpoint } from "./endpoint";
 
 export async function readSnapshots<T>(
   endpoint: Endpoint,
@@ -7,7 +7,7 @@ export async function readSnapshots<T>(
   signal: AbortSignal,
   update: (snapshot: T) => void,
 ) {
-  const response = await fetch(new URL(path, endpoint.http), {
+  const response = await fetch(endpointUrl(endpoint.http, path), {
     headers: bearerHeaders(endpoint.token),
     cache: "no-store",
     signal,

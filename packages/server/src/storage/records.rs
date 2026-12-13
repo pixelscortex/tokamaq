@@ -72,6 +72,21 @@ impl Removed {
             settled.cancelled().await;
         }
         let mut result = Ok(());
+        if let Some(broker) = folder.broker() {
+            if !self.files.is_empty()
+                && let Err(error) = broker.delete_files(&self.files).await
+            {
+                eprintln!("Could not remove brokered storage files: {error}");
+                result = Err(error);
+            }
+            for path in self.uploads.iter().map(|id| folder.part(id)) {
+                if let Err(error) = unlink(&path).await {
+                    eprintln!("Could not remove upload part {}: {error}", path.display());
+                    result = Err(error);
+                }
+            }
+            return result;
+        }
         for path in self
             .files
             .iter()

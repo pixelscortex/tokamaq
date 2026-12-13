@@ -1,6 +1,6 @@
 import { bearerHeaders } from "../host/auth";
 import type { JsonValue } from "@tokamaq/sdk";
-import type { Endpoint as ServerEndpoint } from "../host/endpoint";
+import { endpointUrl, type Endpoint as ServerEndpoint } from "../host/endpoint";
 export type { Endpoint as ServerEndpoint } from "../host/endpoint";
 import type { PluginAssets, PluginCatalog, PluginManifest } from "../../../packages/runtime/js/plugins";
 
@@ -9,7 +9,7 @@ export interface CatalogSource {
   onPluginsChanged(listener: (event: { plugins: string[]; catalog: JsonValue }) => void): () => void;
 }
 export function assetURL(endpoint: ServerEndpoint, path: string): string {
-  const url = new URL(path, endpoint.http);
+  const url = endpointUrl(endpoint.http, path);
   if (url.origin !== new URL(endpoint.http).origin)
     throw new Error("Plugin assets must use the server origin");
   return url.href;

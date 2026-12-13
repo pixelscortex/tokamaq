@@ -26,7 +26,12 @@ const devices = createRoute({ getParentRoute: () => root, path: "/settings/devic
 const members = createRoute({ getParentRoute: () => root, path: "/settings/members", component: Members });
 const plugins = createRoute({ getParentRoute: () => root, path: "/settings/plugins", component: Plugins });
 const base = [home, kit, connect, welcome, join, devices, members, plugins];
+const detectedBasepath =
+  typeof window !== "undefined"
+    ? window.location.pathname.match(/^\/w\/[A-Za-z0-9_-]+/)?.[0] || "/"
+    : "/";
 export const router = createRouter({
+  basepath: detectedBasepath,
   routeTree: root.addChildren(base),
   defaultNotFoundComponent: NotFound,
 });
@@ -52,9 +57,28 @@ function Home() {
 function Join() {
   const shell = useShell();
   const invite = window.location.href;
-  window.history.replaceState(window.history.state, "", "/join");
-  if (invite.includes("#")) shell.openConnect(invite);
-  else void router.navigate({ href: "/", replace: true });
+  const cleanJoin = detectedBasepath === "/" ? "/join" : `${detectedBasepath}/join`;
+  window.history.replaceState(window.history.state, "", cleanJoin);
+  const hashIndex = invite.indexOf("#");
+  if (hashIndex >= 0) {
+    const rawToken = decodeURIComponent(invite.slice(hashIndex + 1)).trim();
+    const isJwt = rawToken.split(".").length === 3;
+    const own = shell.servers.list().find((server) => server.kind === "origin");
+    if (isJwt && own && own.kind === "origin") {
+      shell.servers.save({
+        address: own.address,
+        token: rawToken,
+        name: own.name,
+        displayName: shell.servers.displayName() || "Owner",
+      });
+      shell.session.retry();
+      void router.navigate({ href: "/", replace: true });
+      return null;
+    }
+    shell.openConnect(invite);
+  } else {
+    void router.navigate({ href: "/", replace: true });
+  }
   return null;
 }
 

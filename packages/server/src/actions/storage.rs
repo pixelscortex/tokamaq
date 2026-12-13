@@ -347,11 +347,18 @@ async fn read_chunk(
         .ok_or("storage read offset is past the end of the file")?;
     let mut bytes = vec![0; remaining.min(CHUNK_SIZE as u64) as usize];
     if !bytes.is_empty() {
-        let mut file = File::open(folder.blob(&record.id)).await.map_err(message)?;
-        file.seek(std::io::SeekFrom::Start(offset))
-            .await
-            .map_err(message)?;
-        file.read_exact(&mut bytes).await.map_err(message)?;
+        if let Some(broker) = folder.broker() {
+            bytes = broker
+                .read_range(&record.id, offset, bytes.len() as u64)
+                .await
+                .map_err(message)?;
+        } else {
+            let mut file = File::open(folder.blob(&record.id)).await.map_err(message)?;
+            file.seek(std::io::SeekFrom::Start(offset))
+                .await
+                .map_err(message)?;
+            file.read_exact(&mut bytes).await.map_err(message)?;
+        }
     }
     Ok(json!({ "size": record.size, "chunk": hex::encode(bytes) }))
 }

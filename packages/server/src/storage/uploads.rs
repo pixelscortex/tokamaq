@@ -20,6 +20,18 @@ pub(crate) async fn publish<F: Future<Output = Result<()>>>(
     file: FileRecord,
     finish: impl FnOnce(FileRecord) -> F,
 ) -> Result<()> {
+    if let Some(broker) = folder.broker() {
+        let id = file.id.clone();
+        broker.upload_part(&file, part).await?;
+        if let Err(error) = finish(file).await {
+            if let Err(cleanup) = broker.delete_files(&[id]).await {
+                eprintln!("Could not discard brokered storage file: {cleanup}");
+            }
+            return Err(error);
+        }
+        let _ = unlink(part).await;
+        return Ok(());
+    }
     let blob = folder.blob(&file.id);
     fs::rename(part, &blob).await?;
     if let Err(error) = finish(file).await {

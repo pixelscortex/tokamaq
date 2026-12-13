@@ -4,7 +4,7 @@ import type { User } from "@tokamaq/sdk";
 import { Button, Icon } from "@tokamaq/ui";
 import { bearerHeaders } from "../host/auth";
 import { readSnapshots } from "../host/snapshots";
-import type { Endpoint } from "../host/endpoint";
+import { endpointUrl, type Endpoint } from "../host/endpoint";
 import { useShell } from "./context";
 import { shellIcons } from "./icons";
 import { Unreachable } from "./states";
@@ -105,7 +105,7 @@ export function DevicesList(props: { endpoint: Endpoint }): JSX.Element {
   async function signOut(device: DeviceEntry) {
     setProblem(undefined);
     try {
-      const url = new URL(`/devices/${encodeURIComponent(device.id)}/revoke`, endpoint.http);
+      const url = endpointUrl(endpoint.http, `/devices/${encodeURIComponent(device.id)}/revoke`);
       const response = await fetch(url, {
         method: "POST",
         headers: bearerHeaders(endpoint.token),

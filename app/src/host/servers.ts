@@ -36,11 +36,26 @@ export interface ServersOptions {
   storage?: Storage;
 }
 
+export function hostedBaseOrigin(): string {
+  const prefix = window.location.pathname.match(/^(\/w\/[A-Za-z0-9_-]+)(?:\/|$)/)?.[1] ?? "";
+  return `${window.location.origin}${prefix}`;
+}
+
 export function defaultServers(local?: () => Endpoint | Promise<Endpoint>): ServersOptions {
-  return hosted() ? { origin: window.location.origin } : { local: local ?? configuredEndpoint };
+  return hosted() ? { origin: hostedBaseOrigin() } : { local: local ?? configuredEndpoint };
 }
 
 export const thisMac: Server = { id: "local", kind: "local", name: "This Mac" };
+
+function originEntryId(origin: string): string {
+  const parsed = new URL(origin);
+  return parsed.pathname && parsed.pathname !== "/" ? `origin:${origin}` : "origin";
+}
+
+function isPrefixedOrigin(origin: string): boolean {
+  const parsed = new URL(origin);
+  return Boolean(parsed.pathname && parsed.pathname !== "/");
+}
 
 export function createServers(options: ServersOptions): Servers {
   const storage = options.storage ?? localStorage;
@@ -56,11 +71,13 @@ export function createServers(options: ServersOptions): Servers {
   const listOf = (saved: readonly SavedServer[]): readonly Server[] => {
     if (options.origin) {
       const origin = options.origin;
+      const prefixed = isPrefixedOrigin(origin);
+      const id = originEntryId(origin);
       const entry = saved.find((server) => server.address === origin);
-      const legacy = storage.getItem(hostedTokenKey) ?? "";
+      const legacy = prefixed ? "" : (storage.getItem(hostedTokenKey) ?? "");
       return [
         {
-          id: "origin",
+          id,
           name: nameFromHost(new URL(origin).host),
           address: origin,
           token: legacy,
@@ -94,7 +111,7 @@ export function createServers(options: ServersOptions): Servers {
     },
     save(entry) {
       const existing = latest.servers.find((server) => server.address === entry.address);
-      const id = existing?.id ?? (options.origin ? "origin" : crypto.randomUUID());
+      const id = existing?.id ?? (options.origin ? originEntryId(options.origin) : crypto.randomUUID());
       const saved: SavedServer = {
         id,
         name: existing?.name ?? entry.name,
@@ -110,7 +127,9 @@ export function createServers(options: ServersOptions): Servers {
           ? previous.servers.map((server) => (server.id === id ? saved : server))
           : [...previous.servers, saved],
       }));
-      if (options.origin) storage.setItem(hostedTokenKey, entry.token);
+      if (options.origin && !isPrefixedOrigin(options.origin)) {
+        storage.setItem(hostedTokenKey, entry.token);
+      }
       return listOf(latest.servers).find((server) => server.id === id)!;
     },
     rename(id, name) {
@@ -136,10 +155,11 @@ export function createServers(options: ServersOptions): Servers {
         if (!options.local) throw new Error("This window has no local server.");
         return options.local();
       }
-      const http = new URL(server.address);
-      const ws = new URL("/ws", http);
-      ws.protocol = http.protocol === "https:" ? "wss:" : "ws:";
-      return { http: http.origin, ws: ws.href, token: server.token };
+      const base = server.address.replace(/\/+$/, "");
+      const http = new URL(base);
+      const wsProtocol = http.protocol === "https:" ? "wss:" : "ws:";
+      const ws = `${wsProtocol}//${http.host}${http.pathname.replace(/\/+$/, "")}/ws`;
+      return { http: base, ws, token: server.token };
     },
   };
 }

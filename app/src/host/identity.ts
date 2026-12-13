@@ -1,5 +1,5 @@
 import { bearerHeaders } from "./auth";
-import type { Endpoint } from "./endpoint";
+import { endpointUrl, type Endpoint } from "./endpoint";
 
 export class AuthenticationRejected extends Error {
   constructor() {
@@ -10,7 +10,7 @@ export class AuthenticationRejected extends Error {
 /** Sync the existing connect form's saved name before opening the session. */
 export async function syncDisplayName(endpoint: Endpoint, name?: string, request = fetch): Promise<void> {
   if (!name?.trim()) return;
-  const url = new URL("/account", endpoint.http);
+  const url = endpointUrl(endpoint.http, "/account");
   const headers = bearerHeaders(endpoint.token);
   const response = await request(url, { headers, signal: AbortSignal.timeout(5_000) });
   if (response.status === 401) throw new AuthenticationRejected();

@@ -24,6 +24,8 @@ pub(super) struct StorageCore {
     pub catalog_epoch: AtomicU64,
     pub write_epoch: AtomicU64,
     pub references: SyncRwLock<super::transaction::References>,
+    pub remote: Option<Arc<super::remote::RemoteSync>>,
+    pub remote_write_lock: Option<Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl StorageCore {
@@ -80,6 +82,8 @@ impl StorageCore {
                 catalog_epoch: AtomicU64::new(0),
                 write_epoch: AtomicU64::new(0),
                 references: SyncRwLock::default(),
+                remote: None,
+                remote_write_lock: None,
             }),
             Err(error) => {
                 // A failed open must release the disk lock too. Retain both
@@ -92,6 +96,91 @@ impl StorageCore {
                 }
             }
         }
+    }
+    pub(super) async fn hydrate(
+        &self,
+        docs: Vec<super::remote::HydratedDoc>,
+    ) -> anyhow::Result<()> {
+        if docs.is_empty() {
+            return Ok(());
+        }
+        use surrealdb_idx::catalog::{Record, providers::TableProvider};
+        let tx = self
+            .factory
+            .transaction(TransactionType::Write, self.sequences.clone())
+            .await?;
+        for doc in docs {
+            let row = super::Document {
+                id: doc.id,
+                creation_time: doc.creation_time,
+                fields: doc.fields,
+            };
+            let rid = row.id.record();
+            tx.get_or_add_tb(None, "tokamaq", "tokamaq", &rid.table, None)
+                .await?;
+            tx.set_record(
+                self.ns,
+                self.db,
+                &rid.table,
+                &rid.key,
+                Arc::new(Record::new(row.stored())),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Reconcile local records touched by an uncertain remote commit against
+    /// authoritative remote state so the in-memory cache cannot diverge.
+    pub(super) async fn reconcile_from_remote(
+        &self,
+        touched: &std::collections::BTreeSet<String>,
+        remote: &super::remote::RemoteSync,
+    ) -> anyhow::Result<Vec<super::Table>> {
+        if touched.is_empty() {
+            return Ok(Vec::new());
+        }
+        use surrealdb_idx::catalog::{Record, providers::TableProvider};
+        let remote_docs: std::collections::BTreeMap<String, super::remote::HydratedDoc> = remote
+            .load_all()
+            .await?
+            .into_iter()
+            .map(|doc| (doc.id.to_string(), doc))
+            .collect();
+        let tx = self
+            .factory
+            .transaction(TransactionType::Write, self.sequences.clone())
+            .await?;
+        let mut tables = std::collections::BTreeSet::new();
+        for full_id in touched {
+            let Ok(id) = full_id.parse::<super::Id>() else {
+                continue;
+            };
+            tables.insert(id.table().clone());
+            let rid = id.record();
+            if let Some(doc) = remote_docs.get(full_id) {
+                let row = super::Document {
+                    id: doc.id.clone(),
+                    creation_time: doc.creation_time,
+                    fields: doc.fields.clone(),
+                };
+                tx.get_or_add_tb(None, "tokamaq", "tokamaq", &rid.table, None)
+                    .await?;
+                tx.set_record(
+                    self.ns,
+                    self.db,
+                    &rid.table,
+                    &rid.key,
+                    Arc::new(Record::new(row.stored())),
+                )
+                .await?;
+            } else {
+                let _ = tx.del_record(self.ns, self.db, &rid.table, &rid.key).await;
+            }
+        }
+        tx.commit().await?;
+        Ok(tables.into_iter().collect())
     }
 }
 

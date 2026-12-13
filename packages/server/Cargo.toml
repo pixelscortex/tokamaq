@@ -35,8 +35,14 @@ subtle = "2.6.1"
 mime_guess = "2.0.5"
 percent-encoding = "2.3.2"
 semver = "1.0.28"
-# Match the Runner's JSON support for a shared reqwest build.
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+# Match the Runner's JSON and stream support for a shared reqwest build.
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+jsonwebtoken = { version = "10.4.0", default-features = false, features = ["rust_crypto"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = [
+  "connect",
+  "handshake",
+  "rustls-tls-webpki-roots",
+] }
 axum = { version = "0.8.9", default-features = false, features = [
   "ws",
   "http1",
@@ -81,8 +87,9 @@ tokio = { version = "1.54.1", default-features = false, features = [
 libc = "0.2"
 
 [dev-dependencies]
+base64 = "0.22"
+ed25519-dalek = "2"
 tokio = { version = "1.54.1", features = ["test-util"] }
-tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "handshake"] }
 
 [lints]
 workspace = true

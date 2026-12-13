@@ -1,6 +1,6 @@
 import type { User } from "@tokamaq/sdk";
 import { bearerHeaders } from "./auth";
-import type { Endpoint } from "./endpoint";
+import { endpointUrl, type Endpoint } from "./endpoint";
 
 export type MemberEntry = User & { hasAccount: boolean };
 export interface MembersSnapshot {
@@ -16,7 +16,7 @@ export async function updateMembers(
   signal: AbortSignal,
   body?: object,
 ): Promise<string | undefined> {
-  const response = await fetch(new URL(path, endpoint.http), {
+  const response = await fetch(endpointUrl(endpoint.http, path), {
     method: "POST",
     headers: { ...bearerHeaders(endpoint.token), ...(body && { "content-type": "application/json" }) },
     body: body && JSON.stringify(body),

@@ -74,6 +74,7 @@ struct Adapter {
     runner_control: Option<Arc<str>>,
     plugin_edits: Arc<tokio::sync::Mutex<()>>,
     identities: Arc<Identities>,
+    cloud_auth: Option<Arc<crate::auth_provider::CloudJwtVerifier>>,
     profile_updates: Arc<tokio::sync::Mutex<()>>,
     // Keep management permission checks and writes ordered while a provider runs.
     member_edits: Arc<tokio::sync::Mutex<()>>,
@@ -240,6 +241,7 @@ async fn serve_inner(
     let stopping = CancellationToken::new();
     let connections = Arc::new(Semaphore::new(CONNECTIONS as usize));
     let hosted = web.is_some();
+    let cloud_auth = crate::auth_provider::CloudJwtVerifier::from_env()?.map(Arc::new);
     let storage_uploads = TaskTracker::new();
     let adapter = Adapter {
         server,
@@ -247,6 +249,7 @@ async fn serve_inner(
         runner_control,
         plugin_edits: Arc::default(),
         identities: identities.clone(),
+        cloud_auth,
         profile_updates: Arc::default(),
         member_edits: Arc::default(),
         credentials: Arc::default(),
@@ -269,7 +272,7 @@ async fn serve_inner(
     )?;
     // Catch-all plugin paths belong in a fallback router so Axum can keep
     // the core asset and reload paths registered independently.
-    let app = routes(adapter, worker).fallback_service(http_actions);
+    let app = wrap_workspace_prefix(routes(adapter, worker).fallback_service(http_actions));
     // The listener owns and awaits HTTP connection tasks, but graceful HTTP shutdown
     // alone can wait forever on an incomplete upgrade header. Give EVERY
     // accepted socket cancellable I/O before handing it to Hyper, not just the
@@ -515,7 +518,7 @@ async fn authorize(
             return with_origin(next.run(request).await, origin);
         }
         let actual = bearer.or(socket_bearer.as_deref()).unwrap_or_default();
-        let Some(auth) = adapter.identities.authenticate(actual) else {
+        let Some(auth) = authenticate_bearer(&adapter, actual).await else {
             // An allowed origin may read the 401, so a client can tell a rejected
             // token from a refused origin or an unreachable server.
             return reject(StatusCode::UNAUTHORIZED, "A valid bearer key is required");
@@ -531,6 +534,65 @@ async fn authorize(
         request.extensions_mut().insert(auth);
     }
     with_origin(next.run(request).await, origin)
+}
+
+async fn authenticate_bearer(adapter: &Adapter, token: &str) -> Option<AuthContext> {
+    if let Some(auth) = adapter.identities.authenticate(token) {
+        return Some(auth);
+    }
+    let verifier = adapter.cloud_auth.as_ref()?;
+    let verified = verifier.verify(token).await?;
+    adapter.identities.ensure_external_session(&verified)
+}
+
+fn wrap_workspace_prefix(app: Router) -> Router {
+    let workspace_id = std::env::var("TOKAMAQ_WORKSPACE_ID")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let Some(expected_workspace) = workspace_id else {
+        return app;
+    };
+    let prefix = format!("/w/{expected_workspace}");
+    Router::new().fallback(move |mut req: axum::extract::Request| {
+        let app = app.clone();
+        let prefix = prefix.clone();
+        async move {
+            if !rewrite_workspace_path(&mut req, &prefix) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            tower::ServiceExt::oneshot(app, req)
+                .await
+                .unwrap_or_else(|e| match e {})
+        }
+    })
+}
+
+fn rewrite_workspace_path(req: &mut axum::extract::Request, prefix: &str) -> bool {
+    let path = req.uri().path().to_owned();
+    if !path.starts_with("/w/") {
+        return true;
+    }
+    let rest = if path == prefix {
+        Some("/")
+    } else {
+        path.strip_prefix(prefix).filter(|r| r.starts_with('/'))
+    };
+    let Some(rest) = rest else {
+        return false;
+    };
+    let pq = match req.uri().query() {
+        Some(query) => format!("{rest}?{query}"),
+        None => rest.to_owned(),
+    };
+    let mut parts = req.uri().clone().into_parts();
+    if let Ok(path_and_query) = pq.parse() {
+        parts.path_and_query = Some(path_and_query);
+        if let Ok(uri) = axum::http::Uri::from_parts(parts) {
+            *req.uri_mut() = uri;
+        }
+    }
+    true
 }
 
 fn refuse_nonlocal_control(request: &axum::extract::Request) -> Option<Response> {

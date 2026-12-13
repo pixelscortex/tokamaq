@@ -348,12 +348,16 @@ pub(crate) async fn get(server: &Server, id: &str, method: Method, headers: Head
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return storage_error(error),
     };
-    let mut file = match File::open(server.storage_folder.blob(id)).await {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return StatusCode::NOT_FOUND.into_response();
+    let local_file = if server.storage_folder.broker().is_none() {
+        match File::open(server.storage_folder.blob(id)).await {
+            Ok(file) => Some(file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            Err(error) => return internal(error),
         }
-        Err(error) => return internal(error),
+    } else {
+        None
     };
     let mut response = Response::builder()
         .header(header::CONTENT_TYPE, record.content_type)
@@ -401,20 +405,43 @@ pub(crate) async fn get(server: &Server, id: &str, method: Method, headers: Head
     } else {
         (0, record.size)
     };
-    let body = if method == Method::HEAD || len == 0 {
-        Body::empty()
-    } else {
-        if start != 0
-            && let Err(error) = file.seek(io::SeekFrom::Start(start)).await
-        {
-            return internal(error);
-        }
-        Body::from_stream(ReaderStream::new(file.take(len)))
+    let body = match open_download_body(server, id, method, local_file, start, len).await {
+        Ok(body) => body,
+        Err(response) => return response,
     };
     response
         .header(header::CONTENT_LENGTH, len)
         .body(body)
         .unwrap_or_else(internal)
+}
+
+async fn open_download_body(
+    server: &Server,
+    id: &str,
+    method: Method,
+    mut local_file: Option<File>,
+    start: u64,
+    len: u64,
+) -> Result<Body, Response> {
+    if method == Method::HEAD || len == 0 {
+        return Ok(Body::empty());
+    }
+    if let Some(broker) = server.storage_folder.broker() {
+        return match broker.fetch_range(id, start, len).await {
+            Ok(upstream) => Ok(Body::from_stream(upstream.bytes_stream())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(StatusCode::NOT_FOUND.into_response())
+            }
+            Err(error) => Err(internal(error)),
+        };
+    }
+    let mut file = local_file.take().expect("local storage file");
+    if start != 0
+        && let Err(error) = file.seek(io::SeekFrom::Start(start)).await
+    {
+        return Err(internal(error));
+    }
+    Ok(Body::from_stream(ReaderStream::new(file.take(len))))
 }
 
 fn byte_range(value: &str, size: u64) -> Option<(u64, u64)> {

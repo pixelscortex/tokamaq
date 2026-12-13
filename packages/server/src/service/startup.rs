@@ -180,6 +180,7 @@ impl Server {
             Err(error) => return Err(startup_error(&mut database, error).await),
         };
 
+        let remote = database.remote();
         let changes = database.subscribe(); // Before any initial subscription run.
         let (commands, receiver) = mpsc::channel(COMMANDS);
 
@@ -225,6 +226,7 @@ impl Server {
 
         Ok(Self {
             storage_folder,
+            remote,
             commands,
             closing,
             descriptor,

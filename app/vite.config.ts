@@ -9,6 +9,7 @@ import { pluginModules, pluginFixtures } from "./src/plugins/vite.ts";
 const require = createRequire(import.meta.url);
 const solidRoot = dirname(require.resolve("solid-js/package.json"));
 export default defineConfig(({ mode }) => ({
+  base: "./",
   plugins: [solid(), tailwind(), pluginModules(), pluginFixtures()],
   resolve: {
     alias: [

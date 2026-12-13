@@ -10,6 +10,7 @@ import { parse } from "virtual:plugin-lexer";
 import type { ModuleExports, PluginManifest, PluginModuleHost } from "../../../packages/runtime/js/plugins";
 import { expandImporters } from "../../../packages/runtime/js/plugins";
 import { bearerHeaders } from "../host/auth";
+import { endpointUrl } from "../host/endpoint";
 import { assetURL, type ServerEndpoint } from "./adapter";
 
 type Generation = {
@@ -155,7 +156,7 @@ export class WebPluginHost implements PluginModuleHost {
         const suffix = rest.join("/");
         const path = ["", "ui", "client", "src/client/api", "src/client/api.ts"].includes(suffix)
           ? manifest.entries.ui.code
-          : new URL(suffix, new URL(manifest.entries.ui.code, this.endpoint.http)).href;
+          : new URL(suffix, endpointUrl(this.endpoint.http, manifest.entries.ui.code)).href;
         target = await this.prepare(dependency, path, stack);
       } else if (/^(\.|\/|https?:)/.test(target)) {
         target = await this.prepare(name, new URL(target, url).href, stack);
