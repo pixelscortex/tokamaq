@@ -1,0 +1,96 @@
+Cargo.lock
+  h_51b7a781d7f2c3 3734,6155,6158,6168,7821-7822,7824,7826,8108-8109,8552-8560
+app/src/host/cloud.ts
+  h_51b7a781d7f2c3 1-77
+app/src/host/endpoint.ts
+  h_51b7a781d7f2c3 5-15
+app/src/host/identity.ts
+  h_51b7a781d7f2c3 2,13
+app/src/host/invite.ts
+  h_51b7a781d7f2c3 65-73,78-79
+app/src/host/members.ts
+  h_51b7a781d7f2c3 3,19
+app/src/host/plugin-releases.ts
+  h_51b7a781d7f2c3 2,57
+app/src/host/reach.ts
+  h_51b7a781d7f2c3 54
+app/src/host/servers.ts
+  h_51b7a781d7f2c3 39-43,45,50-59,74-75,77,80,114,130-132,158-162
+app/src/host/sign-in.ts
+  h_51b7a781d7f2c3 3,31
+app/src/host/snapshots.ts
+  h_51b7a781d7f2c3 2,10
+app/src/plugins/adapter.ts
+  h_51b7a781d7f2c3 3,12
+app/src/plugins/web-host.ts
+  h_51b7a781d7f2c3 13,159
+app/src/router.tsx
+  h_51b7a781d7f2c3 29-32,34,60-81
+app/src/shell/devices.tsx
+  h_51b7a781d7f2c3 7,108
+app/tests/servers.test.ts
+  h_51b7a781d7f2c3 75-104
+app/vite.config.ts
+  h_51b7a781d7f2c3 12
+packages/engine/src/web/network.rs
+  h_51b7a781d7f2c3 60-71,77-78,80-87,164-195
+packages/server/Cargo.toml
+  h_51b7a781d7f2c3 38-45,90-91
+packages/server/src/actions/storage.rs
+  h_51b7a781d7f2c3 350-361
+packages/server/src/auth_provider.rs
+  h_51b7a781d7f2c3 1-391
+packages/server/src/data/mod.rs
+  h_51b7a781d7f2c3 8,22,39,86-90,93-104,107,111-120,129-135,177-188,203-209
+packages/server/src/data/remote.rs
+  h_51b7a781d7f2c3 1-367
+packages/server/src/data/storage.rs
+  h_51b7a781d7f2c3 27-28,85-86,100-184
+packages/server/src/data/transaction.rs
+  h_51b7a781d7f2c3 10,12-16,72,81,90,96,105,227-263
+packages/server/src/data/transaction/records.rs
+  h_51b7a781d7f2c3 150-151,225-228,278-279
+packages/server/src/data/transaction/savepoints.rs
+  h_51b7a781d7f2c3 9,23,41
+packages/server/src/identity.rs
+  h_51b7a781d7f2c3 178,232,246,263-306,333,363-369,377-378,565-568,582-623
+packages/server/src/identity/devices.rs
+  h_51b7a781d7f2c3 79-83,100-103
+packages/server/src/lib.rs
+  h_51b7a781d7f2c3 10
+packages/server/src/main.rs
+  h_51b7a781d7f2c3 366,374,376,387,473-476,488-490,535-552
+packages/server/src/service/mod.rs
+  h_51b7a781d7f2c3 126
+packages/server/src/service/server.rs
+  h_51b7a781d7f2c3 20-23
+packages/server/src/service/startup.rs
+  h_51b7a781d7f2c3 183,229
+packages/server/src/storage/broker.rs
+  h_51b7a781d7f2c3 1-230
+packages/server/src/storage/http.rs
+  h_51b7a781d7f2c3 351-357,359-360,408-410,418-446
+packages/server/src/storage/mod.rs
+  h_51b7a781d7f2c3 2,103,116-125
+packages/server/src/storage/records.rs
+  h_51b7a781d7f2c3 75-89
+packages/server/src/storage/uploads.rs
+  h_51b7a781d7f2c3 23-34
+packages/server/src/websocket.rs
+  h_51b7a781d7f2c3 77,244,252,275,521,539-597
+packages/server/src/websocket/plugin_releases.rs
+  h_51b7a781d7f2c3 412
+packages/server/tests/cloud_seams.rs
+  h_51b7a781d7f2c3 1-398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d311e0a41a620a60b4e23f56511fd250a4e232cb",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
