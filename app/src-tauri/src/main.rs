@@ -43,7 +43,8 @@ fn main() {
             quit::quit_hold,
             quit::quit_cancel,
             quit::quit_confirm,
-            sign_in_return::sign_in_open_browser
+            sign_in_return::sign_in_open_browser,
+            sign_in_return::platform_sign_in
         ])
         .build(tauri::generate_context!())
         .expect("Tauri application failed")

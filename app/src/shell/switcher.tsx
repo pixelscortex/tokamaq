@@ -1,7 +1,19 @@
-import { For, Show, createEffect, createSignal, untrack } from "solid-js";
+import { For, Show, createEffect, createSignal, flush, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { isTauri } from "@tauri-apps/api/core";
 import { MenuTrigger } from "@ui-sdk/solid/menu";
-import { Button, Dialog, Icon, Menu, cn, icons } from "@tokamaq/ui";
+import { Button, Dialog, Icon, Menu, Toast, cn, icons } from "@tokamaq/ui";
+import {
+  clearPlatformAccount,
+  createPlatformWorkspace,
+  defaultPlatformUrl,
+  desktopSignIn,
+  listPlatformWorkspaces,
+  loadPlatformAccount,
+  openPlatformWorkspaceSession,
+  type PlatformAccount,
+  type PlatformWorkspace,
+} from "../host/cloud";
 import { reach } from "../host/reach";
 import type { Server } from "../host/servers";
 import { serverKey, useShell } from "./context";
@@ -90,9 +102,119 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
   });
 
   const [renaming, setRenaming] = createSignal(false, { ownedWrite: true });
+  const [account, setAccount] = createSignal<PlatformAccount | null>(
+    servers.canAdd ? loadPlatformAccount() : null,
+    { ownedWrite: true },
+  );
+  const [cloudWorkspaces, setCloudWorkspaces] = createSignal<PlatformWorkspace[]>([], {
+    ownedWrite: true,
+  });
+  const [signingIn, setSigningIn] = createSignal(false, { ownedWrite: true });
+  const [platformDialog, setPlatformDialog] = createSignal(false, { ownedWrite: true });
+  const [createDialog, setCreateDialog] = createSignal(false, { ownedWrite: true });
+  const canCloudSignIn = () => servers.canAdd && isTauri();
+
+  const refreshCloudWorkspaces = async (acc: PlatformAccount | null = untrack(account)) => {
+    if (!acc) {
+      setCloudWorkspaces([]);
+      return [];
+    }
+    try {
+      const list = await listPlatformWorkspaces(acc.platformUrl, acc.token);
+      setCloudWorkspaces(list);
+      return list;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("expired")) {
+        clearPlatformAccount();
+        setAccount(null);
+        setCloudWorkspaces([]);
+      }
+      return [];
+    }
+  };
+
+  // Load cloud workspaces on boot and whenever the switcher menu opens.
+  createEffect(account, (acc) => {
+    if (acc) void refreshCloudWorkspaces(acc);
+  });
+  createEffect(shell.serverMenuOpen, (open) => {
+    if (open && untrack(account)) void refreshCloudWorkspaces();
+  });
+
+  const openCloudWorkspace = async (workspace: PlatformWorkspace) => {
+    const acc = untrack(account);
+    if (!acc) return;
+    if (workspace.status !== "ready") {
+      Toast.toast(`${workspace.name} is still ${workspace.status}`);
+      return;
+    }
+    try {
+      const session = await openPlatformWorkspaceSession(acc.platformUrl, workspace.id, acc.token);
+      const saved = servers.save({
+        address: session.httpUrl.replace(/\/+$/, ""),
+        token: session.token,
+        name: workspace.name,
+        displayName: acc.user.name || servers.displayName(),
+      });
+      flush();
+      if (saved.id === untrack(servers.current).id) shell.session.retry();
+      else shell.switchServer(saved.id);
+    } catch (error) {
+      Toast.toast("Couldn't open workspace", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  const runCloudSignIn = async (platformUrl: string) => {
+    if (untrack(signingIn)) return;
+    setSigningIn(true);
+    try {
+      const signedIn = await desktopSignIn(platformUrl);
+      setAccount(signedIn);
+      const list = await refreshCloudWorkspaces(signedIn);
+      const firstReady = list.find((w) => w.status === "ready");
+      if (firstReady) {
+        await openCloudWorkspace(firstReady);
+      } else {
+        Toast.toast(`Signed in as ${signedIn.user.name}`, {
+          description: "Your workspace is provisioning — open the switcher to connect.",
+        });
+      }
+    } catch (error) {
+      Toast.toast("Sign in cancelled or failed", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  // Filter out manually saved duplicates of cloud workspaces so each cloud workspace appears once cleanly.
+  const cloudUrls = () => new Set(cloudWorkspaces().map((w) => w.httpUrl.replace(/\/+$/, "")));
+  const localAndManualServers = () =>
+    servers.list().filter((server) => {
+      if (server.kind === "local" || server.kind === "origin") return true;
+      return !cloudUrls().has(server.address.replace(/\/+$/, ""));
+    });
+
   const act = (value: string) => {
     if (value.startsWith("server:")) shell.switchServer(value.slice("server:".length));
-    else if (value === "add") shell.openConnect();
+    else if (value.startsWith("cloud:")) {
+      const id = value.slice("cloud:".length);
+      const ws = untrack(cloudWorkspaces).find((item) => item.id === id);
+      if (ws) void openCloudWorkspace(ws);
+    } else if (value === "cloud-sign-in") {
+      const configured = defaultPlatformUrl();
+      if (configured) void runCloudSignIn(configured);
+      else setPlatformDialog(true);
+    } else if (value === "cloud-new") {
+      setCreateDialog(true);
+    } else if (value === "cloud-sign-out") {
+      clearPlatformAccount();
+      setAccount(null);
+      setCloudWorkspaces([]);
+    } else if (value === "add") shell.openConnect();
     else if (value === "rename") setRenaming(true);
     else if (value === "remove") {
       const id = current().id;
@@ -138,7 +260,7 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
           </MenuTrigger>
         </Show>
         <Menu.Content side="bottom" align="start">
-          <For each={servers.list()}>
+          <For each={localAndManualServers()}>
             {(server, index) => {
               const selected = () => server.id === current().id;
               const state = () => status(server);
@@ -157,8 +279,65 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
               );
             }}
           </For>
-          <Show when={servers.canAdd || current().kind === "remote"}>
+          <Show when={account() && cloudWorkspaces().length > 0}>
             <Menu.Separator />
+            <For each={cloudWorkspaces()}>
+              {(ws) => {
+                const selected = () => {
+                  const cur = current();
+                  return (
+                    cur.kind === "remote" &&
+                    cur.address.replace(/\/+$/, "") === ws.httpUrl.replace(/\/+$/, "")
+                  );
+                };
+                return (
+                  <Menu.Item
+                    value={`cloud:${ws.id}`}
+                    aria-current={selected() ? "true" : undefined}
+                    aria-label={`${ws.name}, ${ws.status}`}
+                  >
+                    <span class="flex w-4 shrink-0 justify-center">
+                      <Icon
+                        path={selected() && live() === "connected" ? icons.done : shellIcons.cloud}
+                        class={selected() ? "text-ink" : "text-ink-3"}
+                      />
+                    </span>
+                    <span class={cn("min-w-0 flex-1 truncate", selected() ? "font-medium" : "text-ink-2")}>
+                      {ws.name}
+                    </span>
+                  </Menu.Item>
+                );
+              }}
+            </For>
+          </Show>
+          <Show when={canCloudSignIn() || servers.canAdd || current().kind === "remote"}>
+            <Menu.Separator />
+          </Show>
+          <Show when={canCloudSignIn() && !account()}>
+            <Menu.Item value="cloud-sign-in">
+              <span class="flex w-4 shrink-0 justify-center">
+                <Icon path={shellIcons.cloud} class="text-ink-3" />
+              </span>
+              <span class="min-w-0 flex-1 truncate text-ink">
+                {signingIn() ? "Waiting for browser…" : "Sign in with Tokamaq"}
+              </span>
+            </Menu.Item>
+          </Show>
+          <Show when={canCloudSignIn() && account()}>
+            {(acc) => (
+              <>
+                <Menu.Item value="cloud-new">
+                  <span class="flex w-4 shrink-0 justify-center">
+                    <Icon path={icons.add} class="text-ink-3" />
+                  </span>
+                  <span class="text-ink-2">New cloud workspace…</span>
+                </Menu.Item>
+                <Menu.Item value="cloud-sign-out">
+                  <span class="w-4 shrink-0" />
+                  <span class="min-w-0 flex-1 truncate text-ink-3">Sign out ({acc().user.email})</span>
+                </Menu.Item>
+              </>
+            )}
           </Show>
           <Show when={servers.canAdd}>
             <Menu.Item value="add">
@@ -181,6 +360,28 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
         </Menu.Content>
       </Menu.Root>
       <RenameDialog open={renaming()} onOpenChange={setRenaming} />
+      <PlatformSignInDialog
+        open={platformDialog()}
+        onOpenChange={setPlatformDialog}
+        onSubmit={(url) => {
+          setPlatformDialog(false);
+          void runCloudSignIn(url);
+        }}
+      />
+      <CreateWorkspaceDialog
+        open={createDialog()}
+        onOpenChange={setCreateDialog}
+        onCreate={async (name) => {
+          const acc = untrack(account);
+          if (!acc) return;
+          const created = await createPlatformWorkspace(acc.platformUrl, acc.token, name);
+          await refreshCloudWorkspaces(acc);
+          setCreateDialog(false);
+          if (created.status === "ready") {
+            await openCloudWorkspace(created);
+          }
+        }}
+      />
     </>
   );
 }
@@ -214,6 +415,112 @@ function RenameDialog(props: { open: boolean; onOpenChange: (open: boolean) => v
             <Dialog.Close variant="ghost">Cancel</Dialog.Close>
             <Button variant="brand" type="submit" aria-disabled={name().trim() ? undefined : "true"}>
               Save
+            </Button>
+          </div>
+        </form>
+      </Dialog.Content>
+    </Dialog.Root>
+  );
+}
+
+function PlatformSignInDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (platformUrl: string) => void;
+}): JSX.Element {
+  const [url, setUrl] = createSignal(defaultPlatformUrl() || "https://stage.tokamaq.app", {
+    ownedWrite: true,
+  });
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    const cleaned = url().trim().replace(/\/+$/, "");
+    if (!cleaned) return;
+    props.onSubmit(cleaned);
+  };
+  return (
+    <Dialog.Root open={props.open} onOpenChange={(open: boolean) => props.onOpenChange(open)}>
+      <Dialog.Backdrop />
+      <Dialog.Content>
+        <form class="flex flex-col gap-6" onSubmit={submit}>
+          <div class="flex flex-col gap-2">
+            <Dialog.Title>Sign in with Tokamaq</Dialog.Title>
+            <Dialog.Description>
+              Opens your browser to sign in and connect your cloud workspaces automatically.
+            </Dialog.Description>
+          </div>
+          <Field
+            label="Platform URL"
+            value={url()}
+            onInput={setUrl}
+            placeholder="https://tokamaq.app"
+            mono
+            autofocus
+          />
+          <div class="flex justify-end gap-2">
+            <Dialog.Close variant="ghost">Cancel</Dialog.Close>
+            <Button variant="brand" type="submit" aria-disabled={url().trim() ? undefined : "true"}>
+              Continue in browser
+            </Button>
+          </div>
+        </form>
+      </Dialog.Content>
+    </Dialog.Root>
+  );
+}
+
+function CreateWorkspaceDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreate: (name: string) => Promise<void>;
+}): JSX.Element {
+  const [name, setName] = createSignal("", { ownedWrite: true });
+  const [busy, setBusy] = createSignal(false, { ownedWrite: true });
+  const [error, setError] = createSignal<string | undefined>(undefined, { ownedWrite: true });
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) {
+        setName("");
+        setError(undefined);
+        setBusy(false);
+      }
+    },
+  );
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const trimmed = name().trim();
+    if (!trimmed || untrack(busy)) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await props.onCreate(trimmed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={props.open} onOpenChange={(open: boolean) => props.onOpenChange(open)}>
+      <Dialog.Backdrop />
+      <Dialog.Content>
+        <form class="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
+          <div class="flex flex-col gap-2">
+            <Dialog.Title>New cloud workspace</Dialog.Title>
+            <Dialog.Description>Provisions an isolated workspace node automatically.</Dialog.Description>
+          </div>
+          <div class="flex flex-col gap-2">
+            <Field label="Workspace name" value={name()} onInput={setName} placeholder="Personal" autofocus />
+            <Show when={error()}>{(msg) => <p class="text-label text-removed">{msg()}</p>}</Show>
+          </div>
+          <div class="flex justify-end gap-2">
+            <Dialog.Close variant="ghost">Cancel</Dialog.Close>
+            <Button
+              variant="brand"
+              type="submit"
+              aria-disabled={name().trim() && !busy() ? undefined : "true"}
+            >
+              {busy() ? "Provisioning…" : "Create workspace"}
             </Button>
           </div>
         </form>
