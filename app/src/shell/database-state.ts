@@ -9,12 +9,16 @@ import {
   type TableFilter,
   type TableRowsResponse,
 } from "../host/database";
+import { displayLabel } from "./database-format";
 
 export interface InspectorState {
   record: Record<string, unknown>;
-  breadcrumb: string;
+  plugin: string;
+  table: string;
   fields: FieldSpec[];
 }
+
+export type DatabaseMode = "data" | "schema";
 
 function pickInitialTable(groups: PluginTableGroup[]): { plugin: string; table: string } | undefined {
   const pick =
@@ -29,38 +33,102 @@ function nextSignal(slot: { current?: AbortController }): AbortSignal {
   return ctrl.signal;
 }
 
-function resolveRecordBreadcrumb(
-  groups: PluginTableGroup[],
-  plugin: string,
-  table: string,
-): { breadcrumb: string; fields: FieldSpec[] } {
-  const matchGroup = groups.find((g) => g.id === plugin);
-  const matchTable = matchGroup?.tables.find((t) => t.table === table);
+function fieldsOf(groups: PluginTableGroup[], plugin: string, table: string): FieldSpec[] {
+  return groups.find((g) => g.id === plugin)?.tables.find((t) => t.table === table)?.fields ?? [];
+}
+
+/** Reads that only fill in detail (a ref's name, a relation's count): cached per server. */
+function createLookups(endpoint: Endpoint) {
+  const labels = new Map<string, Promise<string | undefined>>();
+  const counts = new Map<string, Promise<number | undefined>>();
   return {
-    breadcrumb: `${matchGroup?.title ?? plugin} / ${table}`,
-    fields: matchTable?.fields ?? [],
+    label(id: string): Promise<string | undefined> {
+      let pending = labels.get(id);
+      if (!pending) {
+        pending = fetchDatabaseRecord(endpoint, id, new AbortController().signal).then((res) =>
+          res.ok ? displayLabel(res.data.record ?? undefined) : undefined,
+        );
+        labels.set(id, pending);
+      }
+      return pending;
+    },
+    count(plugin: string, table: string, field: string, value: string): Promise<number | undefined> {
+      const key = `${plugin}/${table}.${field}=${value}`;
+      let pending = counts.get(key);
+      if (!pending) {
+        const filter: TableFilter = { field, op: "eq", value };
+        pending = fetchTableRows(endpoint, { plugin, table, filter, limit: 1 }, new AbortController().signal).then(
+          (res) => (res.ok ? res.data.matchedCount : undefined),
+        );
+        counts.set(key, pending);
+      }
+      return pending;
+    },
+    clear() {
+      labels.clear();
+      counts.clear();
+    },
   };
+}
+
+type Selection = { plugin: string; table: string };
+type Slot = { current?: AbortController };
+
+/** The selected table's rows: re-read whenever the table, index, order or filter changes. */
+function useRows(
+  endpoint: Endpoint,
+  query: () => { sel?: Selection; index: string; order: "asc" | "desc"; filter?: TableFilter; tick: number },
+  onError: (error: string | undefined) => void,
+) {
+  const [rowsData, setRowsData] = createSignal<TableRowsResponse>();
+  const [rowsLoading, setRowsLoading] = createSignal(false);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  const slot: Slot = {};
+  createEffect(query, ({ sel, index, order, filter }) => {
+    if (!sel) return;
+    const signal = nextSignal(slot);
+    setRowsLoading(true);
+    const params = { ...sel, index: index || undefined, order, filter, limit: 50, offset: 0 };
+    void fetchTableRows(endpoint, params, signal).then((res) => {
+      if (signal.aborted) return;
+      setRowsLoading(false);
+      onError(res.ok ? undefined : res.error);
+      if (res.ok) setRowsData(res.data);
+    });
+  });
+  onCleanup(() => slot.current?.abort());
+  async function loadMore() {
+    const { sel, index, order, filter } = query();
+    const current = rowsData();
+    if (!sel || !current?.hasMore || current.nextOffset === undefined) return;
+    setLoadingMore(true);
+    const params = { ...sel, index: index || undefined, order, filter, limit: 50, offset: current.nextOffset };
+    const res = await fetchTableRows(endpoint, params, new AbortController().signal);
+    setLoadingMore(false);
+    if (res.ok) setRowsData({ ...res.data, rows: [...current.rows, ...res.data.rows] });
+  }
+  return { rowsData, rowsLoading, loadingMore, loadMore };
 }
 
 export function useDatabaseState(endpoint: Endpoint) {
   const [groups, setGroups] = createSignal<PluginTableGroup[]>([]);
   const [tablesLoading, setTablesLoading] = createSignal(true);
   const [error, setError] = createSignal<string>();
-  const [selected, setSelected] = createSignal<{ plugin: string; table: string }>();
+  const [selected, setSelected] = createSignal<Selection>();
+  const [mode, setMode] = createSignal<DatabaseMode>("data");
   const [indexName, setIndexName] = createSignal("");
   const [order, setOrder] = createSignal<"desc" | "asc">("desc");
   const [filter, setFilter] = createSignal<TableFilter>();
-  const [rowsData, setRowsData] = createSignal<TableRowsResponse>();
-  const [rowsLoading, setRowsLoading] = createSignal(false);
-  const [loadingMore, setLoadingMore] = createSignal(false);
   const [inspector, setInspector] = createSignal<InspectorState>();
   const [inspectorLoading, setInspectorLoading] = createSignal(false);
   const [reloadTick, setReloadTick] = createSignal(0);
-  const slots = {
-    tables: {} as { current?: AbortController },
-    rows: {} as { current?: AbortController },
-    record: {} as { current?: AbortController },
-  };
+  const lookups = createLookups(endpoint);
+  const slots = { tables: {} as Slot, record: {} as Slot };
+  const rows = useRows(
+    endpoint,
+    () => ({ sel: selected(), index: indexName(), order: order(), filter: filter(), tick: reloadTick() }),
+    setError,
+  );
 
   async function loadTables() {
     const signal = nextSignal(slots.tables);
@@ -74,45 +142,10 @@ export function useDatabaseState(endpoint: Endpoint) {
     if (!selected()) setSelected(pickInitialTable(res.data.groups));
   }
 
-  createEffect(
-    () => [selected(), indexName(), order(), filter(), reloadTick()] as const,
-    ([sel, idx, dir, activeFilter]) => {
-      if (!sel) return;
-      const signal = nextSignal(slots.rows);
-      setRowsLoading(true);
-      void fetchTableRows(
-        endpoint,
-        { plugin: sel.plugin, table: sel.table, index: idx || undefined, order: dir, filter: activeFilter, limit: 50, offset: 0 },
-        signal,
-      ).then((res) => {
-        if (signal.aborted) return;
-        setRowsLoading(false);
-        if (!res.ok) return setError(res.error);
-        setError(undefined);
-        setRowsData(res.data);
-      });
-    },
-  );
-
   onCleanup(() => {
     slots.tables.current?.abort();
-    slots.rows.current?.abort();
     slots.record.current?.abort();
   });
-
-  async function loadMore() {
-    const sel = selected();
-    const current = rowsData();
-    if (!sel || !current?.hasMore || current.nextOffset === undefined) return;
-    setLoadingMore(true);
-    const res = await fetchTableRows(
-      endpoint,
-      { plugin: sel.plugin, table: sel.table, index: indexName() || undefined, order: order(), filter: filter(), limit: 50, offset: current.nextOffset },
-      new AbortController().signal,
-    );
-    setLoadingMore(false);
-    if (res.ok) setRowsData({ ...res.data, rows: [...current.rows, ...res.data.rows] });
-  }
 
   async function openRecord(id: string) {
     const signal = nextSignal(slots.record);
@@ -121,15 +154,29 @@ export function useDatabaseState(endpoint: Endpoint) {
     if (signal.aborted) return;
     setInspectorLoading(false);
     if (!res.ok || !res.data.record) return;
-    setInspector({ record: res.data.record, ...resolveRecordBreadcrumb(groups(), res.data.plugin, res.data.table) });
+    const { plugin, table } = res.data;
+    setInspector({ record: res.data.record, plugin, table, fields: fieldsOf(groups(), plugin, table) });
+  }
+
+  /** Shows another table, optionally filtered; the index and inspector start over. */
+  function openTable(plugin: string, table: string, nextFilter?: TableFilter) {
+    setSelected({ plugin, table });
+    setIndexName("");
+    setFilter(nextFilter);
+    setInspector(undefined);
+    setMode("data");
   }
 
   void loadTables();
   return {
-    groups, tablesLoading, error, selected, setSelected, indexName, setIndexName,
-    order, setOrder, filter, setFilter, rowsData, rowsLoading, loadingMore,
-    inspector, setInspector, inspectorLoading, loadTables, loadMore, openRecord,
-    refresh: () => (void loadTables(), setReloadTick((n) => n + 1)),
+    groups, tablesLoading, error, selected, mode, setMode, indexName, setIndexName,
+    order, setOrder, filter, setFilter, ...rows,
+    inspector, setInspector, inspectorLoading, loadTables, openRecord, openTable, lookups,
+    refresh: () => {
+      lookups.clear();
+      void loadTables();
+      setReloadTick((n) => n + 1);
+    },
   };
 }
 

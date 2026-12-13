@@ -1,298 +1,173 @@
+// The record inspector (Paper "Record inspector"): a 380 px tray beside the grid with the
+// record id, Fields | Raw JSON, Copy ID and Copy JSON, a dense typed field list whose refs
+// open their record, and the relations: tables whose refs point at this record.
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Show } from "solid-js";
-import { Button, Chip, icons, Tabs } from "@tokamaq/ui";
-import type { FieldSpec, IndexSpec } from "../host/database";
-import {
-  copyText,
-  formatFullIso,
-  formatShortTimestamp,
-  isRecordId,
-  isTimestampField,
-} from "./database-format";
-import { RecordLinkChip } from "./database-grid";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import { Button, Icon, icons } from "@tokamaq/ui";
+import type { FieldSpec, PluginTableGroup, TableFilter } from "../host/database";
+import { copyText, type InspectorLookups, recordLabel, reverseRelations } from "./database-format";
+import { InspectorField } from "./database-fields";
+import { Segmented, TableMark } from "./database-parts";
 import { shellIcons } from "./icons";
 
 export function RecordInspector(props: {
   record: Record<string, unknown>;
-  fields: FieldSpec[];
-  breadcrumb: string;
-  loading: boolean;
-  onClose: () => void;
-  onOpenRecord: (id: string) => void;
-}): JSX.Element {
-  const [tab, setTab] = createSignal<"fields" | "json">("fields");
-  const [copied, setCopied] = createSignal<"id" | "json" | null>(null);
-  const recordId = () => (typeof props.record._id === "string" ? props.record._id : "");
-  const fieldByName = () => new Map(props.fields.map((f) => [f.name, f]));
-  const prettyJson = () => JSON.stringify(props.record, null, 2);
-
-  function markCopied(kind: "id" | "json", text: string) {
-    copyText(text);
-    setCopied(kind);
-    setTimeout(() => {
-      if (copied() === kind) setCopied(null);
-    }, 1500);
-  }
-
-  return (
-    <aside
-      aria-label="Record inspector"
-      class="flex h-full w-(--container-fold) shrink-0 flex-col border-l border-edge bg-tray"
-    >
-      <div class="flex items-start justify-between gap-2 border-b border-edge px-4 py-3">
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-label text-ink-3">{props.breadcrumb}</p>
-          <p class="truncate font-mono text-row text-ink" title={recordId()}>
-            {recordId() || "Record"}
-          </p>
-        </div>
-        <Button variant="ghost" size="sm" icon={icons.close} label="Close inspector" onClick={props.onClose} />
-      </div>
-
-      <InspectorToolbar
-        tab={tab()}
-        copied={copied()}
-        onTab={setTab}
-        onCopyId={() => markCopied("id", recordId())}
-        onCopyJson={() => markCopied("json", prettyJson())}
-      />
-
-      <Show when={props.loading}>
-        <p class="px-4 py-2 text-label text-ink-3">Loading record…</p>
-      </Show>
-
-      <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <Show
-          when={tab() === "fields"}
-          fallback={
-            <pre class="overflow-x-auto rounded-sm bg-card p-3 font-mono text-data text-ink">{prettyJson()}</pre>
-          }
-        >
-          <dl class="flex flex-col gap-3">
-            <For each={Object.entries(props.record)}>
-              {([key, value]) => (
-                <InspectorField
-                  name={key}
-                  spec={fieldByName().get(key)}
-                  value={value}
-                  onOpenRecord={props.onOpenRecord}
-                />
-              )}
-            </For>
-          </dl>
-        </Show>
-      </div>
-    </aside>
-  );
-}
-
-function InspectorToolbar(props: {
-  tab: "fields" | "json";
-  copied: "id" | "json" | null;
-  onTab: (tab: "fields" | "json") => void;
-  onCopyId: () => void;
-  onCopyJson: () => void;
-}): JSX.Element {
-  return (
-    <div class="flex items-center justify-between gap-2 border-b border-edge px-4 py-2">
-      <Tabs.Root value={props.tab} onValueChange={(next) => props.onTab(next as "fields" | "json")}>
-        <Tabs.List aria-label="Inspector view">
-          <Tabs.Tab value="fields">Fields</Tabs.Tab>
-          <Tabs.Tab value="json">Raw JSON</Tabs.Tab>
-        </Tabs.List>
-      </Tabs.Root>
-      <div class="flex items-center gap-1">
-        <Button variant="ghost" size="sm" icon={shellIcons.copy} onClick={props.onCopyId}>
-          {props.copied === "id" ? "Copied" : "ID"}
-        </Button>
-        <Button variant="ghost" size="sm" icon={shellIcons.copy} onClick={props.onCopyJson}>
-          {props.copied === "json" ? "Copied" : "JSON"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function InspectorField(props: {
-  name: string;
-  spec?: FieldSpec;
-  value: unknown;
-  onOpenRecord: (id: string) => void;
-}): JSX.Element {
-  const ts = () =>
-    isTimestampField(props.name, props.spec?.typeLabel) ? formatShortTimestamp(props.value) : null;
-  const iso = () => (ts() ? formatFullIso(props.value) : undefined);
-
-  return (
-    <div class="flex flex-col gap-1 border-b border-edge-soft pb-2">
-      <dt class="flex items-baseline justify-between gap-2">
-        <span class="font-mono text-label text-ink-2">{props.name}</span>
-        <Show when={props.spec?.typeLabel}>
-          {(label) => <span class="font-mono text-data text-ink-3">{label()}</span>}
-        </Show>
-      </dt>
-      <dd class="min-w-0 break-words">
-        <Show
-          when={props.value !== null && props.value !== undefined}
-          fallback={<span class="font-mono text-data text-ink-3">null</span>}
-        >
-          <Show
-            when={isRecordId(props.value)}
-            fallback={
-              <Show
-                when={typeof props.value === "object"}
-                fallback={
-                  <div class="flex flex-col gap-0">
-                    <span class="font-mono text-data text-ink">{ts() ?? String(props.value)}</span>
-                    <Show when={iso()}>
-                      {(full) => <span class="font-mono text-data text-ink-3">{full()}</span>}
-                    </Show>
-                  </div>
-                }
-              >
-                <pre class="max-h-16 overflow-auto rounded-xs bg-card p-2 font-mono text-data text-ink">
-                  {JSON.stringify(props.value, null, 2)}
-                </pre>
-              </Show>
-            }
-          >
-            <RecordLinkChip id={props.value as string} onOpen={props.onOpenRecord} />
-          </Show>
-        </Show>
-      </dd>
-    </div>
-  );
-}
-
-export function SchemaView(props: {
-  pluginTitle: string;
-  pluginVersion?: string;
+  plugin: string;
   table: string;
   fields: FieldSpec[];
-  indexes: IndexSpec[];
-  activeIndex?: string;
-  onUseIndex: (indexName: string) => void;
+  groups: PluginTableGroup[];
+  loading: boolean;
+  lookups: InspectorLookups;
+  onClose: () => void;
+  onOpenRecord: (id: string) => void;
+  onOpenTable: (plugin: string, table: string, filter: TableFilter) => void;
 }): JSX.Element {
+  const [tab, setTab] = createSignal<"fields" | "json">("fields");
+  const [copied, setCopied] = createSignal<"id" | "json">();
+  const recordId = () => (typeof props.record._id === "string" ? props.record._id : "");
+  const specs = () => new Map(props.fields.map((f) => [f.name, f]));
+  const json = () => JSON.stringify(props.record, null, 2);
+  function copy(kind: "id" | "json", text: string) {
+    copyText(text);
+    setCopied(kind);
+    setTimeout(() => setCopied((now) => (now === kind ? undefined : now)), 1500);
+  }
   return (
-    <div class="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-      <div class="mx-auto flex max-w-thread flex-col gap-6">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-row font-semibold text-ink">Fields</h2>
-            <p class="text-label text-ink-2">
-              Declared schema for <span class="font-mono">{props.table}</span>
-            </p>
+    <div class="flex w-db-inspector shrink-0 py-1 pe-1">
+      <aside aria-label="Record inspector" class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-sm bg-tray">
+        <InspectorHeader id={recordId()} onClose={props.onClose} />
+        <div class="flex shrink-0 items-center justify-between gap-2 px-4 pb-3">
+          <Segmented
+            label="Inspector view"
+            well="stage"
+            value={tab()}
+            options={[
+              { value: "fields", label: "Fields" },
+              { value: "json", label: "Raw JSON" },
+            ]}
+            onChange={setTab}
+          />
+          <div class="flex items-center gap-1">
+            <Button variant="quiet" size="sm" icon={shellIcons.copy} onClick={() => copy("id", recordId())}>
+              {copied() === "id" ? "Copied" : "Copy ID"}
+            </Button>
+            <Button variant="quiet" size="sm" icon={shellIcons.braces} onClick={() => copy("json", json())}>
+              {copied() === "json" ? "Copied" : "Copy JSON"}
+            </Button>
           </div>
-          <Show when={props.pluginVersion}>
-            {(version) => (
-              <Chip tone="added" size="sm">
-                Matches {props.pluginTitle} {version()}
-              </Chip>
-            )}
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto" aria-busy={props.loading ? "true" : undefined}>
+          <Show
+            when={tab() === "fields"}
+            fallback={<pre class="px-4 pb-4 font-mono text-data whitespace-pre-wrap text-ink wrap-anywhere">{json()}</pre>}
+          >
+            <table class="w-full border-collapse">
+              <tbody>
+                <For each={Object.entries(props.record)}>
+                  {([name, value]) => (
+                    <InspectorField
+                      name={name}
+                      spec={specs().get(name)}
+                      value={value}
+                      plugin={props.plugin}
+                      lookups={props.lookups}
+                      onOpenRecord={props.onOpenRecord}
+                    />
+                  )}
+                </For>
+              </tbody>
+            </table>
+            <Relations {...props} recordId={recordId()} />
           </Show>
         </div>
-        <SchemaFieldsTable fields={props.fields} />
-        <SchemaIndexesList
-          indexes={props.indexes}
-          activeIndex={props.activeIndex}
-          onUseIndex={props.onUseIndex}
-        />
-      </div>
+      </aside>
     </div>
   );
 }
 
-function SchemaFieldsTable(props: { fields: FieldSpec[] }): JSX.Element {
+function InspectorHeader(props: { id: string; onClose: () => void }): JSX.Element {
+  const label = () => recordLabel(props.id, undefined);
   return (
-    <div class="overflow-x-auto rounded-md border border-edge bg-card">
-      <table class="w-full border-collapse text-left">
-        <thead>
-          <tr class="border-b border-edge">
-            <th class="px-3 py-2 text-label text-ink-3">Field</th>
-            <th class="px-3 py-2 text-label text-ink-3">Type</th>
-            <th class="px-3 py-2 text-label text-ink-3">Validator</th>
-            <th class="px-3 py-2 text-label text-ink-3">Indexes</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={props.fields}>
-            {(field) => (
-              <tr class="border-b border-edge-soft last:border-b-0">
-                <td class="px-3 py-2 font-mono text-data text-ink">{field.name}</td>
-                <td class="px-3 py-2 font-mono text-data text-ink-2">{field.typeLabel}</td>
-                <td class="px-3 py-2 font-mono text-data text-ink-3">{field.validator}</td>
-                <td class="px-3 py-2">
-                  <div class="flex flex-wrap gap-1">
-                    <Show
-                      when={field.indexedBy.length > 0}
-                      fallback={<span class="font-mono text-data text-ink-3">—</span>}
-                    >
-                      <For each={field.indexedBy}>
-                        {(idx) => (
-                          <Chip size="sm" mono>
-                            {idx}
-                          </Chip>
-                        )}
-                      </For>
-                    </Show>
-                  </div>
-                </td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
-    </div>
+    <header class="flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-2">
+      <h2 class="min-w-0 truncate font-mono text-row font-medium text-ink" title={props.id}>
+        <span class="font-normal text-ink-3">{label().prefix}</span>
+        {label().key}
+      </h2>
+      <Button variant="ghost" icon={icons.close} label="Close inspector" onClick={props.onClose} />
+    </header>
   );
 }
 
-function SchemaIndexesList(props: {
-  indexes: IndexSpec[];
-  activeIndex?: string;
-  onUseIndex: (indexName: string) => void;
+function Relations(props: {
+  recordId: string;
+  plugin: string;
+  table: string;
+  groups: PluginTableGroup[];
+  lookups: InspectorLookups;
+  onOpenTable: (plugin: string, table: string, filter: TableFilter) => void;
 }): JSX.Element {
+  const relations = () => reverseRelations(props.groups, props.plugin, props.table);
   return (
-    <div class="flex flex-col gap-3">
-      <div>
-        <h2 class="text-row font-semibold text-ink">B-tree Indexes</h2>
-        <p class="text-label text-ink-2">
-          Declared indexes maintained by SurrealDB KV storage for fast ordered lookups.
-        </p>
-      </div>
-      <Show
-        when={props.indexes.length > 0}
-        fallback={
-          <p class="rounded-md border border-edge bg-card px-4 py-3 text-label text-ink-2">
-            No secondary indexes declared. Queries scan in creation-time order.
-          </p>
-        }
-      >
-        <div class="flex flex-col divide-y divide-edge-soft rounded-md border border-edge bg-card">
-          <For each={props.indexes}>
-            {(idx) => (
-              <div class="flex items-center justify-between gap-3 px-4 py-3">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono text-row text-ink">{idx.name}</span>
-                    <Show when={idx.unique}>
-                      <Chip size="sm">unique</Chip>
-                    </Show>
-                    <Show when={props.activeIndex === idx.name}>
-                      <Chip size="sm" tone="info">
-                        in use
-                      </Chip>
-                    </Show>
-                  </div>
-                  <p class="mt-1 font-mono text-data text-ink-3">[{idx.fields.join(", ")}]</p>
-                </div>
-                <Button variant="outline" size="sm" onClick={() => props.onUseIndex(idx.name)}>
-                  Query with index
-                </Button>
-              </div>
-            )}
-          </For>
+    <Show when={relations().length > 0 && props.recordId}>
+      <section aria-label="Relations" class="mt-2 flex flex-col border-t border-edge-soft px-2 pt-3 pb-2">
+        <div class="flex h-6 items-center justify-between px-2">
+          <h3 class="text-label text-ink-3">Relations</h3>
+          <span class="text-label font-normal text-ink-3 opacity-70">records that point here</span>
         </div>
-      </Show>
-    </div>
+        <For each={relations()}>
+          {(relation) => (
+            <RelationRow
+              plugin={relation.plugin}
+              table={relation.table.table}
+              field={relation.field.name}
+              edge={relation.edge}
+              current={props.plugin}
+              recordId={props.recordId}
+              lookups={props.lookups}
+              onOpen={() =>
+                props.onOpenTable(relation.plugin, relation.table.table, { field: relation.field.name, op: "eq", value: props.recordId })
+              }
+            />
+          )}
+        </For>
+      </section>
+    </Show>
+  );
+}
+
+function RelationRow(props: {
+  plugin: string;
+  table: string;
+  field: string;
+  edge: boolean;
+  current: string;
+  recordId: string;
+  lookups: InspectorLookups;
+  onOpen: () => void;
+}): JSX.Element {
+  const [count, setCount] = createSignal<number>();
+  createEffect(
+    () => [props.plugin, props.table, props.field, props.recordId] as const,
+    ([plugin, table, field, id]) => {
+      setCount(undefined);
+      void props.lookups.count(plugin, table, field, id).then(setCount);
+    },
+  );
+  const name = () => (props.plugin === props.current ? props.table : `${props.plugin}/${props.table}`);
+  return (
+    <a
+      href={`#${props.plugin}/${props.table}`}
+      class="flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-ink-3 no-underline transition duration-200 hover:bg-card focus-ring"
+      onClick={(event) => {
+        event.preventDefault();
+        props.onOpen();
+      }}
+    >
+      <TableMark edge={props.edge} />
+      <span class="font-mono text-data text-ink">{name()}</span>
+      <span class="min-w-0 flex-1 truncate font-mono text-data">.{props.field}</span>
+      <span class="w-8 shrink-0 text-end font-mono text-data text-ink-2 tabular-nums">{count() ?? ""}</span>
+      <Icon path={shellIcons.forward} size={12} />
+    </a>
   );
 }

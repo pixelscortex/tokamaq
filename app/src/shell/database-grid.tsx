@@ -1,94 +1,18 @@
+// The Data view's grid (Paper "1 · Data explorer", "3 · Edge table view"): 32 px rows in
+// mono, a sticky header with each field's muted type hint, record-link chips, JSON pills,
+// quiet nulls and relative times; then "Showing 1–50 of 118" and Load more.
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
-import { Button } from "@tokamaq/ui";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
+import { Button as BaseButton } from "@ui-sdk/solid/button";
+import { Button, Icon, icons } from "@tokamaq/ui";
 import type { DistinctCount, FieldSpec, TableFilter } from "../host/database";
-import {
-  formatFilterChipValue,
-  formatFullIso,
-  formatShortTimestamp,
-  isRecordId,
-  isTimestampField,
-  summarizeObject,
-} from "./database-format";
+import { formatFilterChipValue, formatShortTimestamp, opLabel, isRecordId, isTimestampField, splitRecordId, summarizeObject, typeHint } from "./database-format";
+import { Missing, NullMark, Pill, RecordLink, TimeAgo } from "./database-parts";
+import { shellIcons } from "./icons";
 
-export function RecordLinkChip(props: { id: string; onOpen: (id: string) => void }): JSX.Element {
-  return (
-    <Button
-      variant="quiet"
-      size="sm"
-      title={`Inspect ${props.id}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        props.onOpen(props.id);
-      }}
-    >
-      {props.id}
-    </Button>
-  );
-}
+type Row = Record<string, unknown>;
 
-function GridCell(props: {
-  field: FieldSpec;
-  value: unknown;
-  onOpenRecord: (id: string) => void;
-}): JSX.Element {
-  const val = () => props.value;
-  const ts = () => (isTimestampField(props.field.name, props.field.typeLabel) ? formatShortTimestamp(val()) : null);
-
-  return (
-    <Show
-      when={val() !== null && val() !== undefined}
-      fallback={<span class="font-mono text-data text-ink-3">—</span>}
-    >
-      <Show
-        when={isRecordId(val())}
-        fallback={
-          <Show
-            when={ts()}
-            fallback={
-              <Show
-                when={typeof val() === "boolean"}
-                fallback={
-                  <Show
-                    when={typeof val() === "object"}
-                    fallback={
-                      <span
-                        class={
-                          typeof val() === "number"
-                            ? "font-mono text-data tabular-nums text-ink"
-                            : "block max-w-menu truncate text-row text-ink"
-                        }
-                        title={String(val())}
-                      >
-                        {String(val())}
-                      </span>
-                    }
-                  >
-                    <span class="inline-flex rounded-xs bg-chip px-1 font-mono text-data text-ink-2">
-                      {summarizeObject(val())}
-                    </span>
-                  </Show>
-                }
-              >
-                <span class="font-mono text-data text-ink-2">{val() ? "true" : "false"}</span>
-              </Show>
-            }
-          >
-            {(label) => (
-              <span class="font-mono text-data tabular-nums text-ink-2" title={formatFullIso(val())}>
-                {label()}
-              </span>
-            )}
-          </Show>
-        }
-      >
-        <RecordLinkChip id={val() as string} onOpen={props.onOpenRecord} />
-      </Show>
-    </Show>
-  );
-}
-
-function collectColumns(fields: FieldSpec[], rows: Record<string, unknown>[]): FieldSpec[] {
+function collectColumns(fields: FieldSpec[], rows: Row[]): FieldSpec[] {
   const known = new Set(fields.map((f) => f.name));
   const extras: FieldSpec[] = [];
   for (const row of rows.slice(0, 10)) {
@@ -99,78 +23,109 @@ function collectColumns(fields: FieldSpec[], rows: Record<string, unknown>[]): F
       }
     }
   }
-  return [...fields, ...extras];
+  // _creationTime trails: it is the default order, rarely what a person reads first.
+  const all = [...fields, ...extras];
+  const created = all.filter((f) => f.name === "_creationTime");
+  return [...all.filter((f) => f.name !== "_creationTime"), ...created];
 }
 
-export function DatabaseGrid(props: {
-  fields: FieldSpec[];
-  rows: Record<string, unknown>[];
-  selectedId?: string;
-  loading: boolean;
-  hasMore: boolean;
-  loadingMore: boolean;
-  filter?: TableFilter;
-  distinctValues: DistinctCount[];
-  onSelectRow: (row: Record<string, unknown>) => void;
-  onOpenRecord: (id: string) => void;
-  onLoadMore: () => void;
-  onClearFilter: () => void;
-  onApplyDistinct: (field: string, value: unknown) => void;
-}): JSX.Element {
-  const columns = () => collectColumns(props.fields, props.rows);
+/** The column that takes the spare width: the first plain string after `_id`. */
+function primaryColumn(columns: FieldSpec[]): string | undefined {
+  return columns.find((c) => c.name !== "_id" && c.typeLabel.replace("?", "") === "string" && !c.refTarget)?.name;
+}
 
+function alignsEnd(field: FieldSpec): boolean {
+  return isTimestampField(field.name, field.typeLabel) || field.typeLabel.startsWith("number");
+}
+
+function GridCell(props: { field: FieldSpec; value: unknown; plugin: string; primary: boolean; onOpenRecord: (id: string) => void }): JSX.Element {
+  const value = () => props.value;
+  const time = () => (isTimestampField(props.field.name, props.field.typeLabel) ? formatShortTimestamp(value()) : null);
   return (
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <Show
-        when={props.rows.length > 0 || props.loading}
-        fallback={
-          <EmptyGridState
-            filter={props.filter}
-            distinctValues={props.distinctValues}
-            onClearFilter={props.onClearFilter}
-            onApplyDistinct={props.onApplyDistinct}
-          />
-        }
-      >
-        <DataTable
-          columns={columns()}
-          rows={props.rows}
-          selectedId={props.selectedId}
-          onSelectRow={props.onSelectRow}
-          onOpenRecord={props.onOpenRecord}
-        />
-        <Show when={props.hasMore}>
-          <div class="flex items-center justify-center border-t border-edge px-4 py-2">
-            <Button variant="outline" size="sm" disabled={props.loadingMore} onClick={props.onLoadMore}>
-              {props.loadingMore ? "Loading…" : "Load more rows"}
-            </Button>
-          </div>
-        </Show>
-      </Show>
-    </div>
+    <Switch fallback={<span class="block max-w-menu truncate text-label font-normal text-ink">{String(value())}</span>}>
+      <Match when={value() === undefined}>
+        <Missing />
+      </Match>
+      <Match when={value() === null}>
+        <NullMark />
+      </Match>
+      <Match when={props.field.name === "_id" && typeof value() === "string"}>
+        <span class="font-mono text-data text-ink-2 group-data-selected/row:font-medium group-data-selected/row:text-ink">
+          {splitRecordId(value() as string).key}
+        </span>
+      </Match>
+      <Match when={isRecordId(value())}>
+        <RecordLink id={value() as string} plugin={props.plugin} onOpen={props.onOpenRecord} />
+      </Match>
+      <Match when={time()}>
+        {(label) => (
+          <span class="text-ink-2 group-data-selected/row:text-ink">
+            <TimeAgo value={value()} label={label()} />
+          </span>
+        )}
+      </Match>
+      <Match when={typeof value() === "boolean"}>
+        <span class={value() ? "font-mono text-data text-ink" : "font-mono text-data text-ink-3"}>{String(value())}</span>
+      </Match>
+      <Match when={Array.isArray(value()) && (value() as unknown[]).length === 0}>
+        <Missing />
+      </Match>
+      <Match when={typeof value() === "object"}>
+        <Pill>{summarizeObject(value())}</Pill>
+      </Match>
+      <Match when={typeof value() === "number"}>
+        <span class="font-mono text-data text-ink tabular-nums">{String(value())}</span>
+      </Match>
+      <Match when={props.primary}>
+        <span class="block min-w-menu truncate text-label font-normal text-ink group-data-selected/row:font-medium" title={String(value())}>
+          {String(value())}
+        </span>
+      </Match>
+    </Switch>
   );
 }
 
-function DataTable(props: {
-  columns: FieldSpec[];
-  rows: Record<string, unknown>[];
+function HeaderCell(props: { field: FieldSpec; sorted?: "asc" | "desc"; primary: boolean }): JSX.Element {
+  return (
+    <th
+      class={
+        props.primary
+          ? "sticky top-0 z-10 h-8 w-full border-b border-edge-soft bg-stage px-2 text-start align-middle font-normal whitespace-nowrap"
+          : "sticky top-0 z-10 h-8 w-0 border-b border-edge-soft bg-stage px-2 text-start align-middle font-normal whitespace-nowrap"
+      }
+    >
+      <span class={alignsEnd(props.field) ? "flex items-baseline justify-end gap-1" : "flex items-baseline gap-1"}>
+        <Show when={props.sorted}>
+          {(dir) => <Icon path={dir() === "desc" ? shellIcons.sortDesc : icons.arrowUp} size={12} class="self-center text-ink" />}
+        </Show>
+        <span class={props.sorted ? "text-label text-ink" : "text-label text-ink-2"}>{props.field.name}</span>
+        <span class="font-mono text-data text-ink-3 opacity-70">{typeHint(props.field)}</span>
+      </span>
+    </th>
+  );
+}
+
+export function DataTable(props: {
+  fields: FieldSpec[];
+  rows: Row[];
+  plugin: string;
+  sortField: string;
+  order: "asc" | "desc";
   selectedId?: string;
-  onSelectRow: (row: Record<string, unknown>) => void;
+  onSelectRow: (row: Row) => void;
   onOpenRecord: (id: string) => void;
 }): JSX.Element {
+  // Memoised so the extra columns keep their identity and cells are not remade per read.
+  const columns = createMemo(() => collectColumns(props.fields, props.rows));
+  const primary = createMemo(() => primaryColumn(columns()));
   return (
-    <div class="min-h-0 flex-1 overflow-auto">
-      <table class="w-full border-collapse text-left">
-        <thead class="sticky top-0 z-10 bg-stage">
-          <tr class="border-b border-edge">
-            <For each={props.columns}>
+    <div class="min-h-0 flex-1 overflow-auto px-2">
+      <table class="w-full border-separate border-spacing-0 text-start">
+        <thead>
+          <tr>
+            <For each={columns()}>
               {(col) => (
-                <th class="px-3 py-2 align-bottom font-medium whitespace-nowrap">
-                  <div class="flex items-baseline gap-2">
-                    <span class="font-mono text-label text-ink">{col.name}</span>
-                    <span class="font-mono text-data text-ink-3">{col.typeLabel}</span>
-                  </div>
-                </th>
+                <HeaderCell field={col} primary={col.name === primary()} sorted={col.name === props.sortField ? props.order : undefined} />
               )}
             </For>
           </tr>
@@ -178,21 +133,26 @@ function DataTable(props: {
         <tbody>
           <For each={props.rows}>
             {(row) => {
-              const rowId = () => (typeof row._id === "string" ? row._id : "");
-              const active = () => rowId() !== "" && props.selectedId === rowId();
+              const active = () => typeof row._id === "string" && props.selectedId === row._id;
               return (
                 <tr
+                  data-selected={active() ? "" : undefined}
+                  aria-selected={active() ? "true" : "false"}
+                  class="group/row cursor-pointer"
                   onClick={() => props.onSelectRow(row)}
-                  class={
-                    active()
-                      ? "cursor-pointer border-b border-edge-soft bg-selected"
-                      : "cursor-pointer border-b border-edge-soft hover:bg-hover"
-                  }
                 >
-                  <For each={props.columns}>
+                  <For each={columns()}>
                     {(col) => (
-                      <td class="px-3 py-2 align-middle whitespace-nowrap">
-                        <GridCell field={col} value={row[col.name]} onOpenRecord={props.onOpenRecord} />
+                      <td
+                        class={
+                          alignsEnd(col)
+                            ? "h-8 px-2 text-end align-middle whitespace-nowrap first:rounded-s-sm last:rounded-e-sm group-hover/row:bg-tray group-data-selected/row:bg-tray"
+                            : col.name === primary()
+                              ? "h-8 max-w-0 px-2 align-middle whitespace-nowrap first:rounded-s-sm last:rounded-e-sm group-hover/row:bg-tray group-data-selected/row:bg-tray"
+                              : "h-8 px-2 align-middle whitespace-nowrap first:rounded-s-sm last:rounded-e-sm group-hover/row:bg-tray group-data-selected/row:bg-tray"
+                        }
+                      >
+                        <GridCell field={col} value={row[col.name]} plugin={props.plugin} primary={col.name === primary()} onOpenRecord={props.onOpenRecord} />
                       </td>
                     )}
                   </For>
@@ -206,52 +166,99 @@ function DataTable(props: {
   );
 }
 
-function EmptyGridState(props: {
+export function GridFooter(props: {
+  shown: number;
+  matched: number;
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+}): JSX.Element {
+  return (
+    <footer class="flex h-10 shrink-0 items-center justify-between border-t border-edge-soft ps-4 pe-3">
+      <p class="text-label font-normal text-ink-3">
+        <Show
+          when={props.matched > 0}
+          fallback={
+            <>
+              <span class="font-mono text-ink-2">0</span> of <span class="font-mono text-ink-2">{props.total}</span> rows
+              match
+            </>
+          }
+        >
+          Showing <span class="font-mono text-ink-2">1–{props.shown}</span> of{" "}
+          <span class="font-mono text-ink-2">{props.matched}</span>
+        </Show>
+      </p>
+      <Show when={props.hasMore}>
+        <Button variant="ghost" size="sm" icon={shellIcons.sortDesc} disabled={props.loadingMore} onClick={props.onLoadMore}>
+          {props.loadingMore ? "Loading…" : "Load more"}
+        </Button>
+      </Show>
+    </footer>
+  );
+}
+
+/**
+ * No rows to show (Paper "3b · Empty / Filter no-match"): with a filter, the values the
+ * field really holds, each one click from re-filtering, then Clear filter and Edit filter.
+ */
+export function EmptyGrid(props: {
+  table: string;
+  total: number;
   filter?: TableFilter;
   distinctValues: DistinctCount[];
   onClearFilter: () => void;
-  onApplyDistinct: (field: string, value: unknown) => void;
+  onEditFilter: () => void;
+  onApplyValue: (field: string, value: unknown) => void;
 }): JSX.Element {
   return (
-    <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+    <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+      <span class="flex size-6 items-center justify-center rounded-xs bg-tray text-ink-2">
+        <Icon path={shellIcons.filter} size={14} />
+      </span>
       <Show
         when={props.filter}
         fallback={
-          <>
-            <p class="text-row font-medium text-ink">No rows in this table yet</p>
-            <p class="max-w-read text-label text-ink-2">
-              Records written by this plugin will appear here immediately.
-            </p>
-          </>
+          <div class="flex max-w-read flex-col gap-1">
+            <p class="text-row font-medium text-ink">No rows in {props.table} yet</p>
+            <p class="text-row text-ink-2">Records this plugin writes show up here on the next refresh.</p>
+          </div>
         }
       >
         {(active) => (
           <>
-            <p class="text-row font-medium text-ink">
-              No rows match{" "}
-              <span class="font-mono text-data">
-                {active().field} {active().op} {active().value}
-              </span>
-            </p>
+            <div class="flex max-w-read flex-col gap-1">
+              <p class="text-row font-medium text-ink">No rows match this filter</p>
+              <p class="text-row text-ink-2">
+                None of the {props.total} rows in {props.table} has {active().field} {opLabel(active().op)}{" "}
+                {active().value}. The table itself is {props.total > 0 ? "not empty" : "empty"}.
+              </p>
+            </div>
             <Show when={props.distinctValues.length > 0}>
-              <p class="text-label text-ink-2">Values present in {active().field}:</p>
-              <div class="flex max-w-read flex-wrap justify-center gap-2">
-                <For each={props.distinctValues}>
+              <div class="flex max-w-read flex-wrap items-center justify-center gap-2">
+                <span class="text-label font-normal text-ink-3">Values of {active().field}</span>
+                <For each={props.distinctValues.slice(0, 8)}>
                   {(entry) => (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => props.onApplyDistinct(active().field, entry.value)}
+                    <BaseButton
+                      class="inline-flex h-6 cursor-pointer items-center gap-2 rounded-xs bg-tray px-2 font-mono text-data text-ink transition duration-200 hover:bg-card focus-ring"
+                      onClick={() => props.onApplyValue(active().field, entry.value)}
                     >
-                      {formatFilterChipValue(entry.value)} ({entry.count})
-                    </Button>
+                      {formatFilterChipValue(entry.value)}
+                      <span class="text-ink-3">{entry.count}</span>
+                    </BaseButton>
                   )}
                 </For>
               </div>
             </Show>
-            <Button variant="outline" size="sm" onClick={props.onClearFilter}>
-              Clear filter
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button variant="primary" size="sm" onClick={props.onClearFilter}>
+                Clear filter
+              </Button>
+              <Button variant="ghost" size="sm" onClick={props.onEditFilter}>
+                Edit filter
+              </Button>
+            </div>
           </>
         )}
       </Show>

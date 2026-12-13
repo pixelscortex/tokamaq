@@ -21,7 +21,7 @@ Paper page: `App 1:1 · Shell`.
 | Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-row.tsx`, `plugin-notices.tsx`                | `Shell · plugins, local problems` |
 | Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`          |
 | Plugins, owner: Install from GitHub dialog & Remove dialog          | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
-| Database, owner: read-only table explorer, inspector & schema view  | `database.tsx`, `database-controls.tsx`, `database-grid.tsx`, `database-inspector.tsx` | `Shell · database` |
+| Database, owner: read-only table explorer, inspector & schema view  | `database*.tsx` (page, sidebar, controls, grid, parts, inspector, fields, schema) | `Shell · database` |
 | `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
@@ -137,36 +137,83 @@ the single installed list; only the workspace owner (`GET /account` role
 
 ### Database
 
-`database.tsx` (with `database-state.ts`, `database-controls.tsx`,
-`database-grid.tsx`, `database-inspector.tsx`, and `database-format.ts`), at
-`/settings/database`, opened from the Settings menu ("Database", owner-only on
-shared servers and available locally on This Mac). It is a read-only workspace
-primitive (not a plugin, and not on the rail) backed by owner-only HTTP routes
-(`GET /database/tables`, `GET /database/tables/{plugin}/{table}`, and
-`GET /database/record/{*id}`).
+`database.tsx` with `database-sidebar.tsx`, `database-controls.tsx`,
+`database-grid.tsx`, `database-parts.tsx`, `database-inspector.tsx`,
+`database-fields.tsx`, `database-schema.tsx`, `database-state.ts` and
+`database-format.ts`, at `/settings/database`, opened from the Settings menu
+("Database", owner-only on shared servers and available locally on This Mac). It
+is a read-only workspace primitive (not a plugin, and not on the rail) backed by
+owner-only HTTP routes (`GET /database/tables`, `GET /database/tables/{plugin}/{table}`,
+and `GET /database/record/{*id}`). It follows Paper "Flow · Database viewer v2
+(proposal)"; the App 1:1 copy is `Shell · database`.
 
-- **Sidebar (`w-(--container-menu)` / 192 px, `bg-tray`):** filter input plus
-  tables grouped by owner: `Host` (`members`, `devices` — safe workspace-scoped
-  projections with zero credential hashes) followed by each loaded plugin's
-  declared schema tables with tabular row counts (`<Row as="button">`).
-- **Stage header:** `<Plugin> / <table>` breadcrumb, quiet `Read-only` chip,
-  match/total row count and query duration (`0.4 ms`), `Data | Schema & Indexes`
-  tabs, and a Refresh button.
-- **Query bar (Data tab):** index selector (`Order: _creationTime` or any
-  declared B-tree index), sort direction toggle (`Newest first` / `Oldest
-  first`), `Filter` toggle opening an inline field/operator/value form (`=`,
-  `≠`, `contains`, `>`, `≥`, `<`, `≤`), and an active filter pill with clear.
-- **Data grid:** sticky headers with field name and short type hint, clickable
-  quiet `table:id` record-link buttons, relative timestamps with full ISO
-  tooltips, compact object/array pills, muted `—` for null/missing, `Load more
-  rows` pagination, and a no-match empty state listing real distinct values with
-  counts and `Clear filter`.
-- **Record inspector (`w-(--container-fold)` / 360 px, `bg-tray`):** opens on
-  row click or clicking any record-link button; `Fields | Raw JSON` tabs, copy
-  ID / copy JSON actions, typed field list, and cross-record lookup navigation.
-- **Schema & Indexes tab:** declared fields table (field, type, `v.*` validator,
-  indexes) and B-tree indexes list marking the active index with a one-click
-  "Query with index" action.
+The page fills the stage: the frame draws no page header for it (`frame.tsx`), so
+the tables list's header and the table header share the first 48 px row. Three
+app tokens in `styles.css` carry the board's sizes: `w-db-tables` (232 px),
+`w-db-inspector` (380 px) and `h-compact` (28 px controls and sidebar rows).
+Compact controls (record-link chips, sort and index pickers, value pills,
+segmented switches) are ui-sdk parts styled from tokens, as `rail.tsx` does.
+
+- **Tables list (232 px, on the stage, `edge-soft` rule):** "Database · N
+  tables" header, a 28 px tray filter with a `/` key hint (`/` focuses it, Esc
+  clears), owner groups (`Host` "built in" with `members` and `devices`, then each
+  plugin with its version), 28 px rows with a table mark (an edge mark for edge
+  tables: `from`/`to` refs, or exactly two required refs), mono name and a
+  tabular compact count (`3.4k`); the selected row takes the tray fill and ink.
+  The footer names the server.
+- **Table header (48 px):** `Plugin / table` breadcrumb, a quiet lock
+  `Read-only` badge, `142 rows · 0.4 ms` (or `N fields · M indexes` in the
+  schema view), the `Data | Schema & Indexes` segmented switch (32 px well, 24 px
+  choices, the chosen one on `band`) and a ghost Refresh.
+- **Edge banner (edge tables):** `from <table>` —— links —— › `to <table>` on a
+  tray strip, with "Edge table. Each row links one from to one to."
+- **Query bar (28 px):** `Index <name>` picker (menu: "Read rows in the order of
+  an index", each index with its fields), the `Newest first`/`Oldest first`
+  toggle, a hairline, the filter chip (`archived = false`, click to edit, × to
+  clear) or the inline builder (field, operator, value, Apply), `+ Filter`, and
+  `118 of 142 match` at the end while a filter is on.
+- **Grid:** 32 px rows in a sticky-header table; headers are the field name and
+  a muted type hint (`id`, `string`, `ref`, `bool`, `json`, `ts`, with `?` when
+  optional), the sorted column carries an arrow. `_id` shows its key; refs are
+  grey chips (muted `table:` prefix, ink key; the viewed plugin's and the host's
+  prefix dropped) that open the record; arrays and objects are pills (`2 items`,
+  `{ 3 keys }`), an empty array a dash; `null` is italic and quiet; times are
+  relative (`38s ago`) with the full ISO time in a tooltip. The first plain
+  string column takes the spare width and truncates. Hovered and selected rows
+  take the tray fill. `_creationTime` trails. Footer: `Showing 1–50 of 118` and
+  Load more.
+- **No rows (board 3b):** a filter mark, "No rows match this filter", "None of
+  the 318 rows in thread_viewers has role = editor. The table itself is not
+  empty.", "Values of role" with each real value and its count (click to filter
+  by it), then primary `Clear filter` and ghost `Edit filter`; the footer reads
+  `0 of 318 rows match`. An empty table says "No rows in <table> yet".
+- **Record inspector (380 px tray, 4 px inset):** the id (muted
+  `plugin/table:` prefix, ink key) and close; `Fields | Raw JSON` on a stage
+  well with quiet `Copy ID` and `Copy JSON`; 28 px field lines (mono name,
+  value, muted type hint). Refs are chips with an arrow and the record's name
+  underneath (read lazily); times show `2026-12-14 09:41:07.412Z` and "2
+  minutes ago"; arrays and objects fold (short plain arrays start open, entries
+  as `0 "ci"`). Relations lists every table whose ref points at this table
+  (`messages .threadId`, edge tables with the edge mark) with a lazily read count
+  of matching rows; a click opens that table filtered to this record.
+- **Schema & Indexes (board 2):** "Fields N" with the namespace, a table of
+  Field, Type, Validator, Optional and Used by index chips; then References
+  ("Points to" with host table / other plugin / optional notes, "Pointed to by"
+  with row counts, the edge banner for edge tables). On the right, an Indexes
+  card (`_creationTime` default order first, then each B-tree index with its
+  fields, `›` between compound fields; the one the Data view reads is filled and
+  says "in use · Data view"; a click switches the Data view to it), a Schema
+  card with the single green check "Matches <plugin> <version>", Owner,
+  Namespace and Size, and a lock note that the schema changes with the plugin's
+  migrations.
+
+Not drawn yet on the App 1:1 page: the schema view, the edge table view, the no
+rows state and the inline filter builder (boards 2, 3 and 3b on the proposal
+page show them), loading and a failed read.
+
+**If you change X, check Y:** the frame's page header (`frame.tsx`) is skipped
+only for `/settings/database`; the Settings menu entry and its owner gating live
+in `settings-menu.tsx`.
 
 ### Connection recovery
 

@@ -1,222 +1,175 @@
+// The query bar (Paper "Query bar"): one 28 px line under the header with the index picker,
+// the sort toggle, a hairline, the active filter chip or the inline filter builder, "+ Filter",
+// and the match count at the end.
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
-import { Button, Icon, icons, Input, Row, Select } from "@tokamaq/ui";
-import type { FieldSpec, FilterOp, PluginTableGroup, TableFilter } from "../host/database";
+import { createSignal, For, Show, untrack } from "solid-js";
+import { Button as BaseButton } from "@ui-sdk/solid/button";
+import { MenuTrigger } from "@ui-sdk/solid/menu";
+import { Button, Icon, icons, Menu } from "@tokamaq/ui";
+import type { FieldSpec, FilterOp, IndexSpec, TableFilter } from "../host/database";
+import { opLabel } from "./database-format";
 import { shellIcons } from "./icons";
 
-const FILTER_OPS: { value: FilterOp; label: string }[] = [
-  { value: "eq", label: "=" },
-  { value: "neq", label: "≠" },
-  { value: "contains", label: "contains" },
-  { value: "gt", label: ">" },
-  { value: "gte", label: "≥" },
-  { value: "lt", label: "<" },
-  { value: "lte", label: "≤" },
-];
+const FILTER_OPS: FilterOp[] = ["eq", "neq", "contains", "gt", "gte", "lt", "lte"];
 
-export function TableSidebar(props: {
-  groups: PluginTableGroup[];
-  loading: boolean;
-  search: string;
-  selected?: { plugin: string; table: string };
-  onSearch: (value: string) => void;
-  onSelect: (plugin: string, table: string) => void;
-}): JSX.Element {
-  return (
-    <aside
-      aria-label="Database tables"
-      class="flex h-full w-(--container-menu) shrink-0 flex-col border-r border-edge bg-tray"
-    >
-      <div class="border-b border-edge p-3">
-        <Input
-          value={props.search}
-          onInput={(event) => props.onSearch(event.currentTarget.value)}
-          placeholder="Filter tables…"
-          aria-label="Filter tables"
-        />
-      </div>
-      <div class="min-h-0 flex-1 overflow-y-auto p-2">
-        <Show
-          when={props.groups.length > 0}
-          fallback={
-            <p class="px-2 py-4 text-label text-ink-3">
-              {props.loading ? "Loading tables…" : "No matching tables."}
-            </p>
-          }
-        >
-          <div class="flex flex-col gap-4">
-            <For each={props.groups}>
-              {(group) => (
-                <div class="flex flex-col gap-1">
-                  <div class="flex items-center justify-between px-2 py-1">
-                    <span class="text-label text-ink-3">{group.title}</span>
-                    <Show when={group.version}>
-                      {(v) => <span class="font-mono text-data text-ink-3">{v()}</span>}
-                    </Show>
-                  </div>
-                  <For each={group.tables}>
-                    {(table) => (
-                      <Row
-                        as="button"
-                        selected={props.selected?.plugin === group.id && props.selected?.table === table.table}
-                        lead={<Icon path={shellIcons.table} size={14} />}
-                        trail={<span class="tabular-nums">{table.rowCount}</span>}
-                        onClick={() => props.onSelect(group.id, table.table)}
-                      >
-                        <span class="font-mono text-data">{table.table}</span>
-                      </Row>
-                    )}
-                  </For>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
-      </div>
-    </aside>
-  );
-}
+const control =
+  "flex h-compact shrink-0 cursor-pointer items-center gap-1 rounded-sm px-2 text-label font-normal whitespace-nowrap transition duration-200 focus-ring";
 
 export function QueryBar(props: {
   fields: FieldSpec[];
-  indexes: { name: string; fields: string[] }[];
+  indexes: IndexSpec[];
   indexName: string;
   order: "asc" | "desc";
   filter?: TableFilter;
-  filterOpen: boolean;
-  draftField: string;
-  draftOp: FilterOp;
-  draftValue: string;
+  editing: boolean;
+  matched?: number;
+  total?: number;
   onIndexChange: (name: string) => void;
   onToggleOrder: () => void;
-  onToggleFilterOpen: () => void;
-  onDraftField: (field: string) => void;
-  onDraftOp: (op: FilterOp) => void;
-  onDraftValue: (value: string) => void;
-  onSubmitFilter: (event: Event) => void;
-  onClearFilter: () => void;
+  onEdit: (open: boolean) => void;
+  onFilter: (filter: TableFilter | undefined) => void;
 }): JSX.Element {
-  const indexItems = () => [
-    { value: "", label: "Order: _creationTime" },
-    ...props.indexes.map((idx) => ({ value: idx.name, label: `Index: ${idx.name}` })),
-  ];
-
   return (
-    <div class="flex flex-col gap-2 border-b border-edge bg-stage px-4 py-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <Select.Root
-          value={props.indexName}
-          items={indexItems()}
-          onValueChange={(next) => props.onIndexChange(next ?? "")}
-        >
-          <Select.Trigger>
-            <Select.Value />
-          </Select.Trigger>
-          <Select.Content>
-            <For each={indexItems()}>{(item) => <Select.Item value={item.value}>{item.label}</Select.Item>}</For>
-          </Select.Content>
-        </Select.Root>
-
-        <Button
-          variant="outline"
-          size="sm"
-          icon={props.order === "desc" ? shellIcons.sortDesc : icons.arrowUp}
-          onClick={props.onToggleOrder}
-        >
-          {props.order === "desc" ? "Newest first" : "Oldest first"}
-        </Button>
-
-        <Button variant="outline" size="sm" icon={shellIcons.filter} onClick={props.onToggleFilterOpen}>
-          Filter
-        </Button>
-
-        <Show when={props.filter}>
-          {(active) => <ActiveFilterPill filter={active()} onClear={props.onClearFilter} />}
-        </Show>
-      </div>
-
-      <Show when={props.filterOpen}>
-        <FilterForm
+    <div class="flex shrink-0 items-center gap-2 px-4 pb-2">
+      <IndexPicker indexes={props.indexes} value={props.indexName} onChange={props.onIndexChange} />
+      <BaseButton class={`${control} bg-tray text-ink-2 hover:bg-card hover:text-ink`} onClick={props.onToggleOrder}>
+        <Icon path={props.order === "desc" ? shellIcons.sortDesc : icons.arrowUp} size={12} />
+        {props.order === "desc" ? "Newest first" : "Oldest first"}
+      </BaseButton>
+      <span aria-hidden="true" class="h-4 w-px shrink-0 bg-edge" />
+      <Show
+        when={props.editing}
+        fallback={
+          <>
+            <Show when={props.filter}>
+              {(active) => <FilterChip filter={active()} onEdit={() => props.onEdit(true)} onClear={() => props.onFilter(undefined)} />}
+            </Show>
+            <BaseButton class={`${control} text-ink-3 hover:bg-tray hover:text-ink`} onClick={() => props.onEdit(true)}>
+              <Icon path={icons.add} size={12} />
+              Filter
+            </BaseButton>
+          </>
+        }
+      >
+        <FilterBuilder
           fields={props.fields}
-          draftField={props.draftField}
-          draftOp={props.draftOp}
-          draftValue={props.draftValue}
-          onDraftField={props.onDraftField}
-          onDraftOp={props.onDraftOp}
-          onDraftValue={props.onDraftValue}
-          onSubmit={props.onSubmitFilter}
-          onCancel={props.onToggleFilterOpen}
+          initial={props.filter}
+          onApply={(next) => {
+            props.onFilter(next);
+            props.onEdit(false);
+          }}
+          onCancel={() => props.onEdit(false)}
         />
+      </Show>
+      <span class="min-w-0 flex-1" />
+      <Show when={props.filter && props.total !== undefined}>
+        <span class="shrink-0 font-mono text-data text-ink-3 tabular-nums">
+          {props.matched} of {props.total} match
+        </span>
       </Show>
     </div>
   );
 }
 
-function ActiveFilterPill(props: { filter: TableFilter; onClear: () => void }): JSX.Element {
+function IndexPicker(props: { indexes: IndexSpec[]; value: string; onChange: (name: string) => void }): JSX.Element {
+  const options = () => [
+    { value: "", name: "_creationTime", fields: ["_creationTime"] },
+    ...props.indexes.map((idx) => ({ value: idx.name, name: idx.name, fields: idx.fields })),
+  ];
+  const current = () => options().find((o) => o.value === props.value) ?? options()[0];
   return (
-    <div class="flex items-center gap-1 rounded-sm bg-chip px-2 py-1">
-      <span class="font-mono text-data text-ink">
-        {props.filter.field} {props.filter.op} {props.filter.value}
-      </span>
-      <Button variant="ghost" size="sm" icon={icons.close} label="Clear filter" onClick={props.onClear} />
-    </div>
+    <Menu.Root>
+      <MenuTrigger class={`${control} bg-tray text-ink-3 hover:bg-card data-open:bg-card`}>
+        Index
+        <span class="font-mono text-data font-medium text-ink">{current().name}</span>
+        <Icon path={icons.chevronDown} size={12} />
+      </MenuTrigger>
+      <Menu.Content side="bottom" align="start">
+        <Menu.GroupLabel>Read rows in the order of an index</Menu.GroupLabel>
+        <Menu.RadioGroup value={props.value} onValueChange={(next: string) => props.onChange(next)}>
+          <For each={options()}>
+            {(option) => (
+              <Menu.RadioItem value={option.value}>
+                <span class="flex min-w-0 flex-1 items-center justify-between gap-4 font-mono text-data">
+                  <span class="text-ink">{option.name}</span>
+                  <span class="text-ink-3">[{option.fields.join(", ")}]</span>
+                </span>
+              </Menu.RadioItem>
+            )}
+          </For>
+        </Menu.RadioGroup>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
-function FilterForm(props: {
+function FilterChip(props: { filter: TableFilter; onEdit: () => void; onClear: () => void }): JSX.Element {
+  return (
+    <span class="flex h-compact shrink-0 items-center rounded-sm bg-card">
+      <BaseButton
+        title="Edit filter"
+        class="flex h-full cursor-pointer items-center gap-1 rounded-s-sm ps-2 pe-1 font-mono text-data whitespace-nowrap focus-ring"
+        onClick={props.onEdit}
+      >
+        <span class="text-ink-2">{props.filter.field}</span>
+        <span class="text-ink-3">{opLabel(props.filter.op)}</span>
+        <span class="font-medium text-ink">{props.filter.value}</span>
+      </BaseButton>
+      <BaseButton
+        aria-label="Clear filter"
+        class="flex h-full cursor-pointer items-center rounded-e-sm pe-2 ps-1 text-ink-3 hover:text-ink focus-ring"
+        onClick={props.onClear}
+      >
+        <Icon path={icons.close} size={12} />
+      </BaseButton>
+    </span>
+  );
+}
+
+const field =
+  "h-compact min-w-0 rounded-sm bg-tray px-2 font-mono text-data text-ink outline-hidden focus-visible:inset-ring focus-visible:inset-ring-edge-strong";
+
+function FilterBuilder(props: {
   fields: FieldSpec[];
-  draftField: string;
-  draftOp: FilterOp;
-  draftValue: string;
-  onDraftField: (field: string) => void;
-  onDraftOp: (op: FilterOp) => void;
-  onDraftValue: (value: string) => void;
-  onSubmit: (event: Event) => void;
+  initial?: TableFilter;
+  onApply: (filter: TableFilter) => void;
   onCancel: () => void;
 }): JSX.Element {
-  const fieldItems = () => props.fields.map((f) => ({ value: f.name, label: f.name }));
-
+  // The builder starts from the active filter (Edit filter) or the first real field.
+  const start = untrack(() => props.initial ?? { field: props.fields.find((f) => f.name !== "_id")?.name ?? "", op: "eq" as FilterOp, value: "" });
+  const [name, setName] = createSignal(start.field);
+  const [op, setOp] = createSignal<FilterOp>(start.op);
+  const [value, setValue] = createSignal(start.value);
   return (
-    <form onSubmit={props.onSubmit} class="flex flex-wrap items-center gap-2">
-      <Select.Root
-        value={props.draftField}
-        items={fieldItems()}
-        onValueChange={(next) => next && props.onDraftField(next)}
-      >
-        <Select.Trigger>
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Content>
-          <For each={fieldItems()}>{(item) => <Select.Item value={item.value}>{item.label}</Select.Item>}</For>
-        </Select.Content>
-      </Select.Root>
-
-      <Select.Root
-        value={props.draftOp}
-        items={FILTER_OPS}
-        onValueChange={(next) => next && props.onDraftOp(next as FilterOp)}
-      >
-        <Select.Trigger>
-          <Select.Value />
-        </Select.Trigger>
-        <Select.Content>
-          <For each={FILTER_OPS}>{(item) => <Select.Item value={item.value}>{item.label}</Select.Item>}</For>
-        </Select.Content>
-      </Select.Root>
-
-      <Input
-        value={props.draftValue}
-        onInput={(event) => props.onDraftValue(event.currentTarget.value)}
-        placeholder="Value (string, number, true, false, null)"
-        aria-label="Filter value"
-        class="min-w-menu flex-1"
+    <form
+      aria-label="Filter rows"
+      class="flex min-w-0 items-center gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name()) props.onApply({ field: name(), op: op(), value: value() });
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onCancel();
+      }}
+    >
+      <select aria-label="Field" class={field} value={name()} onChange={(event) => setName(event.currentTarget.value)}>
+        <For each={props.fields}>{(f) => <option value={f.name}>{f.name}</option>}</For>
+      </select>
+      <select aria-label="Operator" class={field} value={op()} onChange={(event) => setOp(event.currentTarget.value as FilterOp)}>
+        <For each={FILTER_OPS}>{(o) => <option value={o}>{opLabel(o)}</option>}</For>
+      </select>
+      <input
+        aria-label="Value"
+        autofocus
+        placeholder="value, true, 3, null"
+        class={`${field} w-db-tables placeholder:text-ink-3`}
+        value={value()}
+        onInput={(event) => setValue(event.currentTarget.value)}
       />
       <Button type="submit" variant="primary" size="sm">
         Apply
       </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={props.onCancel}>
-        Cancel
-      </Button>
+      <Button type="button" variant="ghost" size="sm" icon={icons.close} label="Cancel filter" onClick={props.onCancel} />
     </form>
   );
 }

@@ -7,7 +7,7 @@ import { showRail } from "./config";
 import { useShell } from "./context";
 import { Palette } from "./palette";
 import { Rail } from "./rail";
-import { isShellPage } from "./pages";
+import { isShellPage, shellPages } from "./pages";
 import { Connecting, Unreachable } from "./states";
 import { ServerSwitcher } from "./switcher";
 import { TopStrip } from "./top-strip";
@@ -119,9 +119,11 @@ function Stage(): JSX.Element {
   const headerFilled = useRegionFilled("header");
   const pageTitle = usePageTitleValue();
   const connection = shell.session.connection;
+  // The database viewer draws its own 48 px header row beside its tables list.
+  const bare = () => shell.navigation.pathname() === shellPages.database.route;
   return (
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage inset-ring inset-ring-edge-soft">
-      <header aria-label="Page header" class="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
+      <header aria-label="Page header" hidden={bare()} class="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
         <RegionOutlet name="header" />
         <Show when={!headerFilled() && shell.navigation.current()}>
           {(view) => <h1 class="truncate text-row font-medium text-ink">{pageTitle() ?? view().title}</h1>}
