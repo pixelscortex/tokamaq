@@ -76,10 +76,17 @@ export class CachedTransport implements ClientTransport {
     if (entry && !entry.terminated) {
       this.#cancelIdle(entry);
       entry.observers.add(onEvent);
-      if (entry.hasValue) {
-        onEvent({ value: entry.lastValue as JsonValue });
-      } else if (entry.lastError) {
-        onEvent({ error: entry.lastError });
+      const snapshot = entry.hasValue
+        ? ({ value: entry.lastValue as JsonValue } as const)
+        : entry.lastError
+          ? ({ error: entry.lastError } as const)
+          : null;
+      if (snapshot) {
+        queueMicrotask(() => {
+          if (entry && !entry.terminated && entry.observers.has(onEvent)) {
+            onEvent(snapshot);
+          }
+        });
       }
       return this.#disposerFor(entry, onEvent);
     }
@@ -128,9 +135,15 @@ export class CachedTransport implements ClientTransport {
       throw error;
     }
 
-    // Paint cached value immediately while the fresh upstream subscription attaches.
+    // Paint cached value on a microtask (outside Solid's owned render scope) while
+    // the fresh upstream subscription attaches.
     if (!deliveredSynchronously && created.hasValue && created.observers.has(onEvent)) {
-      onEvent({ value: created.lastValue as JsonValue });
+      const staleSnapshot = created.lastValue as JsonValue;
+      queueMicrotask(() => {
+        if (!deliveredSynchronously && !created.terminated && created.observers.has(onEvent)) {
+          onEvent({ value: staleSnapshot });
+        }
+      });
     }
 
     return this.#disposerFor(created, onEvent);
