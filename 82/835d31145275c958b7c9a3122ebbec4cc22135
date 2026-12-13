@@ -1,0 +1,56 @@
+app/src/shell/database-grid.tsx
+  s_c3212064b4eb90::t_2ff7fa2dda37a7 1-3,5-7,9-11,13,15,26-29,32-39,41-43,45-99,101-104,108-113,115,118-120,122-126,128,136,139-141,144,146-155,169-208,212-213
+  s_c3212064b4eb90::t_6edacd7dd57e53 216-219,223-226,231-237,239-241,243-245,247-249,254-261
+app/src/shell/database-parts.tsx
+  s_c3212064b4eb90::t_22d630cc73a81f 1-119
+  s_c3212064b4eb90::t_6bfd5b4fc6f956 120
+app/src/shell/database-format.ts
+  s_c3212064b4eb90::t_5ebf3db777b246 1-4,17-30,33,42-56,58-87,91-96,100,103,114-120,124-172
+  s_c3212064b4eb90::t_5e21f316fafcf7 173-187
+app/src/shell/database-state.ts
+  s_c3212064b4eb90::t_7a2c1bc97e88a5 12,16-17,21-22,36-43,45-70,74-112,117-118,125-131,157-167,172-176
+  s_c3212064b4eb90::t_74b9a42f04bda9 177-179
+app/src/shell/database-sidebar.tsx
+  s_c3212064b4eb90::t_a0d7787aaeee05 1-124
+  s_c3212064b4eb90::t_36db6c6933c6ec 125
+app/src/shell/database-inspector.tsx
+  s_c3212064b4eb90::t_68d9a80b645699 1-3,5-10,15-16,18,20,23,26,28-30,33,36-57,59,61-62,64-80,82-83,88-89,91-97,101-109,111-134,138-146,148-156,158-164
+  s_c3212064b4eb90::t_38d4dc494b481f 165-171
+app/src/shell/database-fields.tsx
+  s_c3212064b4eb90::t_b55b652b90b1b1 1-161
+app/src/shell/database-schema.tsx
+  s_c3212064b4eb90::t_240ca2a1306ea9 1-272
+app/src/shell/database.tsx
+  s_c3212064b4eb90::t_fbb6c51a0064bd 1-3,5-6,8,10-17,47-50,52-53,56-57,63,67,69,71-72,74-75,77-78,81,83,85-87,90,94-109,114-127,130-132,136-147,149-161,167-176,179,182-185,187-205,211-219,221,225-251,253,255,257-262,266,268-271,274,276,279-287
+app/src/shell/database-controls.tsx
+  s_c3212064b4eb90::t_3d1f42d6ae18d1 1-3,5-10,13,15-16,20,24-26,29-30,33-54,56-61,64-69,74-106,108-125,129-132,134-135,138-142,144-165
+  s_c3212064b4eb90::t_2ae17d3748610c 166-167,172
+app/src/shell/frame.tsx
+  s_c3212064b4eb90::t_874bc4dbe107f0 10,122-123,126
+app/src/shell/icons.ts
+  s_c3212064b4eb90::t_4bdb7f9247f0b3 38-46
+app/src/styles.css
+  s_c3212064b4eb90::t_966718e728c30a 11-19
+app/tests/database-view.test.tsx
+  s_c3212064b4eb90::t_c7348b90ef904d 1-139
+app/tests/database.test.tsx
+  s_c3212064b4eb90::t_b1cffa2e4e93a8 2,4-5,11-12,15,44,48-51,55-84
+design/shell.md
+  s_c3212064b4eb90::t_1c1d50d380ded8 24,140-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82835d31145275c958b7c9a3122ebbec4cc22135",
+  "prompts": {},
+  "sessions": {
+    "s_c3212064b4eb90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b384dbde-e7e6-4471-9481-199b07e0df6b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
