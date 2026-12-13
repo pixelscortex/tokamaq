@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, flush, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { MenuTrigger } from "@ui-sdk/solid/menu";
 import { Button, Dialog, Icon, Menu, Toast, cn, icons } from "@tokamaq/ui";
 import {
@@ -11,6 +11,7 @@ import {
   listPlatformWorkspaces,
   loadPlatformAccount,
   openPlatformWorkspaceSession,
+  renamePlatformWorkspace,
   type PlatformAccount,
   type PlatformWorkspace,
 } from "../host/cloud";
@@ -122,6 +123,18 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
     try {
       const list = await listPlatformWorkspaces(acc.platformUrl, acc.token);
       setCloudWorkspaces(list);
+      // Sync workspace names from the platform onto saved remote servers so renames show up immediately.
+      for (const ws of list) {
+        const match = untrack(servers.list).find(
+          (s) =>
+            s.kind === "remote" &&
+            (s.platform?.workspaceId === ws.id ||
+              s.address.replace(/\/+$/, "") === ws.httpUrl.replace(/\/+$/, "")),
+        );
+        if (match && match.name !== ws.name) {
+          servers.rename(match.id, ws.name);
+        }
+      }
       return list;
     } catch (error) {
       if (error instanceof Error && error.message.includes("expired")) {
@@ -211,6 +224,9 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
       else setPlatformDialog(true);
     } else if (value === "cloud-new") {
       setCreateDialog(true);
+    } else if (value === "cloud-manage") {
+      const acc = untrack(account);
+      if (acc) void invoke("sign_in_open_browser", { url: acc.platformUrl }).catch(() => {});
     } else if (value === "cloud-sign-out") {
       clearPlatformAccount();
       setAccount(null);
@@ -333,6 +349,12 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
                   </span>
                   <span class="text-ink-2">New cloud workspace…</span>
                 </Menu.Item>
+                <Menu.Item value="cloud-manage">
+                  <span class="flex w-4 shrink-0 justify-center">
+                    <Icon path={shellIcons.members} class="text-ink-3" />
+                  </span>
+                  <span class="text-ink-2">Manage &amp; invite…</span>
+                </Menu.Item>
                 <Menu.Item value="cloud-sign-out">
                   <span class="w-4 shrink-0" />
                   <span class="min-w-0 flex-1 truncate text-ink-3">Sign out ({acc().user.email})</span>
@@ -360,7 +382,12 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
           </Show>
         </Menu.Content>
       </Menu.Root>
-      <RenameDialog open={renaming()} onOpenChange={setRenaming} />
+      <RenameDialog
+        open={renaming()}
+        onOpenChange={setRenaming}
+        account={account()}
+        onCloudRenamed={() => void refreshCloudWorkspaces()}
+      />
       <PlatformSignInDialog
         open={platformDialog()}
         onOpenChange={setPlatformDialog}
@@ -387,35 +414,80 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
   );
 }
 
-function RenameDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }): JSX.Element {
+function RenameDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  account: PlatformAccount | null;
+  onCloudRenamed: () => void;
+}): JSX.Element {
   const shell = useShell();
   const [name, setName] = createSignal("", { ownedWrite: true });
+  const [saving, setSaving] = createSignal(false, { ownedWrite: true });
+  const cloudBinding = () => {
+    const cur = shell.servers.current();
+    return cur.kind === "remote" && cur.platform && props.account ? cur.platform : undefined;
+  };
   createEffect(
     () => props.open,
     (open) => {
       if (open) setName(untrack(shell.servers.current).name);
     },
   );
-  const save = (event: SubmitEvent) => {
+  const save = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (!name().trim()) return;
-    shell.servers.rename(shell.servers.current().id, name());
+    const trimmed = name().trim();
+    if (!trimmed || saving()) return;
+    const cur = shell.servers.current();
+    const binding = cloudBinding();
+    if (binding && props.account) {
+      setSaving(true);
+      try {
+        await renamePlatformWorkspace(binding.url, props.account.token, binding.workspaceId, trimmed);
+        shell.servers.rename(cur.id, trimmed);
+        props.onCloudRenamed();
+        props.onOpenChange(false);
+      } catch (error) {
+        Toast.toast("Couldn't rename workspace", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    shell.servers.rename(cur.id, trimmed);
     props.onOpenChange(false);
   };
   return (
     <Dialog.Root open={props.open} onOpenChange={(open: boolean) => props.onOpenChange(open)}>
       <Dialog.Backdrop />
       <Dialog.Content>
-        <form class="flex flex-col gap-6" onSubmit={save}>
+        <form class="flex flex-col gap-6" onSubmit={(e) => void save(e)}>
           <div class="flex flex-col gap-2">
-            <Dialog.Title>Rename server</Dialog.Title>
-            <Dialog.Description>Only this device sees the name.</Dialog.Description>
+            <Dialog.Title>{cloudBinding() ? "Rename workspace" : "Rename server"}</Dialog.Title>
+            <Dialog.Description>
+              {cloudBinding()
+                ? "Updates the workspace name for everyone."
+                : "Only this device sees the name."}
+            </Dialog.Description>
           </div>
-          <Field label="Server name" value={name()} onInput={setName} autofocus />
+          <Field
+            label={cloudBinding() ? "Workspace name" : "Server name"}
+            value={name()}
+            onInput={setName}
+            autofocus
+          />
           <div class="flex justify-end gap-2">
-            <Dialog.Close variant="ghost">Cancel</Dialog.Close>
-            <Button variant="brand" type="submit" aria-disabled={name().trim() ? undefined : "true"}>
-              Save
+            <Dialog.Close variant="ghost" disabled={saving()}>
+              Cancel
+            </Dialog.Close>
+            <Button
+              variant="brand"
+              type="submit"
+              disabled={saving()}
+              aria-disabled={name().trim() ? undefined : "true"}
+            >
+              {saving() ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>

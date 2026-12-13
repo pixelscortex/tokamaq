@@ -169,6 +169,35 @@ export async function createPlatformWorkspace(
   return data.workspace;
 }
 
+export async function renamePlatformWorkspace(
+  platformUrl: string,
+  sessionToken: string,
+  workspaceId: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<PlatformWorkspace> {
+  const base = platformUrl.trim().replace(/\/+$/, "");
+  const res = await fetch(`${base}/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${sessionToken}`,
+    },
+    credentials: "omit",
+    body: JSON.stringify({ name }),
+    signal,
+  });
+  if (res.status === 401) throw new Error("Platform session expired");
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `Rename workspace failed (${res.status})`);
+  }
+  const data = (await res.json()) as { workspace?: PlatformWorkspace };
+  if (!data.workspace?.id) throw new Error("Invalid rename workspace response");
+  return data.workspace;
+}
+
 export async function openPlatformWorkspaceSession(
   platformUrl: string,
   workspaceId: string,
