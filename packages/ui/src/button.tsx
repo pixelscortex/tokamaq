@@ -38,7 +38,7 @@ export const buttonVariants = tv({
       primary: "key from-ink to-ink/85 text-stage light:hover:brightness-150",
       destructive: "key from-removed to-removed/85 text-stage",
       outline: [
-        "border-b-2 border-edge-strong inset-ring inset-ring-edge-strong text-ink shadow-quiet",
+        "border-b-2 border-edge-strong/50 inset-ring inset-ring-edge-strong/50 text-ink shadow-quiet",
         "hover:bg-edge active:bg-edge-strong/45",
       ],
       ghost:

@@ -239,7 +239,7 @@ Edges are one inset ring of translucent ink, so a token fits every tone:
 | ------------- | --- | ----------------------------------------------------- |
 | `edge-soft`   | 7%  | a resting surface: stage, panel, tray, card, composer |
 | `edge`        | 12% | a floating surface, an input, a divider between rows  |
-| `edge-strong` | 40% | the outline button (unchanged)                        |
+| `edge-strong` | 40% | active scrollbar/resize handles; outline buttons use `border-edge-strong/50` + `inset-ring-edge-strong/50` |
 
 Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
 (0 12 32, black 50% in dark, 12% in light) under their `edge` ring.
