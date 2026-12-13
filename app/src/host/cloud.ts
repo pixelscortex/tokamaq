@@ -79,6 +79,24 @@ export function clearPlatformAccount(storage: Storage = localStorage): void {
   storage.removeItem(ACCOUNT_STORAGE_KEY);
 }
 
+/**
+ * Client-side check for whether a JWT is expired or within `skewSeconds` of expiring.
+ * Returns false for non-JWT tokens (such as static device keys).
+ */
+export function jwtExpiresSoon(token: string, skewSeconds = 300): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1]!.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp <= Math.floor(Date.now() / 1000) + skewSeconds;
+  } catch {
+    return false;
+  }
+}
+
 export function platformLoginUrl(platformUrl: string, desktopRedirect?: string): string {
   const base = platformUrl.trim().replace(/\/+$/, "");
   const url = new URL(`${base}/auth/login`);

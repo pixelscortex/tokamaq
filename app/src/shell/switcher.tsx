@@ -155,6 +155,7 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
         token: session.token,
         name: workspace.name,
         displayName: acc.user.name || servers.displayName(),
+        platform: { url: acc.platformUrl, workspaceId: workspace.id },
       });
       flush();
       if (saved.id === untrack(servers.current).id) shell.session.retry();

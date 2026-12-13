@@ -19,6 +19,11 @@ export interface SavedServer {
   displayName?: string;
   /** When it was last selected, in ms since the epoch. */
   lastUsed?: number;
+  /** Optional platform metadata used to silently refresh short-lived workspace JWTs. */
+  platform?: {
+    url: string;
+    workspaceId: string;
+  };
 }
 
 export interface SavedState {

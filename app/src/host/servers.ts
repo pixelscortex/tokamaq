@@ -1,4 +1,5 @@
 import { createSignal, type Accessor } from "solid-js";
+import { jwtExpiresSoon, loadPlatformAccount, openPlatformWorkspaceSession } from "./cloud";
 import { endpoint as configuredEndpoint, hosted, hostedTokenKey, type Endpoint } from "./endpoint";
 import { nameFromHost } from "./invite";
 import { loadServers, storeServers, type SavedServer, type SavedState } from "./saved-servers";
@@ -18,7 +19,13 @@ export interface Servers {
   /** Selects a server by id; false when there is no such server. */
   select(id: string): boolean;
   /** Saves a joined server, or updates the one already saved at that address. */
-  save(entry: { address: string; token: string; name: string; displayName: string }): Server;
+  save(entry: {
+    address: string;
+    token: string;
+    name: string;
+    displayName: string;
+    platform?: { url: string; workspaceId: string };
+  }): Server;
   rename(id: string, name: string): void;
   remove(id: string): void;
   /** The name used last, offered as the default on the next server. */
@@ -137,6 +144,45 @@ export function createServers(options: ServersOptions): Servers {
     return all.find((server) => server.id === state().selected) ?? all[0]!;
   };
 
+  const refreshing = new Map<string, Promise<string>>();
+
+  const refreshCloudToken = (server: SavedServer): Promise<string> => {
+    const existing = refreshing.get(server.id);
+    if (existing) return existing;
+    const task = (async () => {
+      const account = loadPlatformAccount(storage);
+      if (!account) return server.token;
+      const base = server.address.replace(/\/+$/, "");
+      let workspaceId = server.platform?.url === account.platformUrl ? server.platform.workspaceId : undefined;
+      if (!workspaceId) {
+        try {
+          const match = new URL(base).pathname.match(/^\/w\/([A-Za-z0-9_-]+)$/);
+          workspaceId = match?.[1];
+        } catch {
+          workspaceId = undefined;
+        }
+      }
+      if (!workspaceId) return server.token;
+      try {
+        const refreshed = await openPlatformWorkspaceSession(account.platformUrl, workspaceId, account.token);
+        const nextPlatform = { url: account.platformUrl, workspaceId };
+        update((previous) => ({
+          ...previous,
+          servers: previous.servers.map((item) =>
+            item.id === server.id ? { ...item, token: refreshed.token, platform: nextPlatform } : item,
+          ),
+        }));
+        return refreshed.token;
+      } catch {
+        return server.token;
+      }
+    })().finally(() => {
+      refreshing.delete(server.id);
+    });
+    refreshing.set(server.id, task);
+    return task;
+  };
+
   return {
     list,
     current,
@@ -154,6 +200,7 @@ export function createServers(options: ServersOptions): Servers {
     save(entry) {
       const existing = latest.servers.find((server) => server.address === entry.address);
       const id = existing?.id ?? (options.origin ? originEntryId(options.origin) : crypto.randomUUID());
+      const platform = entry.platform ?? existing?.platform;
       const saved: SavedServer = {
         id,
         name: existing?.name ?? entry.name,
@@ -161,6 +208,7 @@ export function createServers(options: ServersOptions): Servers {
         token: entry.token,
         displayName: entry.displayName,
         lastUsed: Date.now(),
+        ...(platform ? { platform } : {}),
       };
       update((previous) => ({
         ...previous,
@@ -201,7 +249,11 @@ export function createServers(options: ServersOptions): Servers {
       const http = new URL(base);
       const wsProtocol = http.protocol === "https:" ? "wss:" : "ws:";
       const ws = `${wsProtocol}//${http.host}${http.pathname.replace(/\/+$/, "")}/ws`;
-      return { http: base, ws, token: server.token };
+      const token =
+        server.kind === "remote" && jwtExpiresSoon(server.token, 300)
+          ? await refreshCloudToken(server)
+          : server.token;
+      return { http: base, ws, token };
     },
   };
 }
