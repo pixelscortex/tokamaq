@@ -57,10 +57,52 @@ function isPrefixedOrigin(origin: string): boolean {
   return Boolean(parsed.pathname && parsed.pathname !== "/");
 }
 
+function consumeHostedJwtFromLocation(origin: string): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const path = window.location.pathname.replace(/\/+$/, "");
+  if (!path.endsWith("/join")) return undefined;
+  const hash = window.location.hash;
+  if (!hash || hash.length < 2) return undefined;
+  const rawToken = decodeURIComponent(hash.slice(1)).trim();
+  if (rawToken.split(".").length !== 3) return undefined;
+  try {
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  } catch {
+    // Ignore history restrictions in non-browser test environments.
+  }
+  return rawToken;
+}
+
 export function createServers(options: ServersOptions): Servers {
   const storage = options.storage ?? localStorage;
   // Signal writes apply at the next flush; `latest` lets a save be selected right away.
   let latest = loadServers(storage);
+  if (options.origin) {
+    const bootstrapJwt = consumeHostedJwtFromLocation(options.origin);
+    if (bootstrapJwt) {
+      const origin = options.origin;
+      const existing = latest.servers.find((server) => server.address === origin);
+      const id = existing?.id ?? originEntryId(origin);
+      const saved: SavedServer = {
+        id,
+        name: existing?.name ?? nameFromHost(new URL(origin).host),
+        address: origin,
+        token: bootstrapJwt,
+        displayName: existing?.displayName ?? latest.displayName ?? "",
+        lastUsed: Date.now(),
+      };
+      latest = {
+        ...latest,
+        servers: existing
+          ? latest.servers.map((server) => (server.id === id ? saved : server))
+          : [...latest.servers, saved],
+      };
+      storeServers(latest, storage);
+      if (!isPrefixedOrigin(origin)) {
+        storage.setItem(hostedTokenKey, bootstrapJwt);
+      }
+    }
+  }
   const [state, setState] = createSignal<SavedState>(latest, { ownedWrite: true });
   const update = (change: (previous: SavedState) => SavedState) => {
     latest = change(latest);

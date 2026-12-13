@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js";
+import { createEffect, flush } from "solid-js";
 import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/solid-router";
 import { Kit } from "./kit";
 import type { ServerEndpoint } from "./plugins/adapter";
@@ -69,8 +69,10 @@ function Join() {
         address: own.address,
         token: rawToken,
         name: own.name,
-        displayName: shell.servers.displayName() || "Owner",
+        displayName: shell.servers.displayName(),
       });
+      flush();
+      shell.closeSignIn();
       shell.session.retry();
       void router.navigate({ href: "/", replace: true });
       return null;

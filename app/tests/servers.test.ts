@@ -102,3 +102,24 @@ test("prefixed hosted workspaces on one origin keep isolated credentials and ign
   expect(localStorage.getItem(hostedTokenKey)).toBe("legacy-token");
   wsAAgain.dispose();
 });
+
+test("opening a prefixed workspace /join#<jwt> bootstraps the token synchronously before first connect", async () => {
+  const previous = window.location.href;
+  window.history.replaceState(null, "", "/w/ws_boot/join#hdr.payload.sig");
+  try {
+    const origin = `${window.location.origin}/w/ws_boot`;
+    const { servers, dispose } = make({ origin });
+    expect(servers.current()).toMatchObject({
+      id: `origin:${origin}`,
+      token: "hdr.payload.sig",
+    });
+    expect(await servers.endpointOf(servers.current())).toMatchObject({
+      http: origin,
+      token: "hdr.payload.sig",
+    });
+    expect(window.location.hash).toBe("");
+    dispose();
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
