@@ -1,0 +1,14 @@
+app/src/host/cached-transport.ts
+  h_51b7a781d7f2c3 79-89,138-139,141-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a8521426d3298654703e280004288751046dda2",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
