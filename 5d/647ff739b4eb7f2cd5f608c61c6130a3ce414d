@@ -1,0 +1,20 @@
+app/src-tauri/src/runner.rs
+  h_51b7a781d7f2c3 80-85,90-93,96-97,100-101,104,110-145,211,218-221
+packages/runner/src/main.rs
+  h_51b7a781d7f2c3 173-190
+packages/runner/src/remote.rs
+  h_51b7a781d7f2c3 49-65,67-70,77-78,80,100,151-156
+packages/server/src/websocket/machine.rs
+  h_51b7a781d7f2c3 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d647ff739b4eb7f2cd5f608c61c6130a3ce414d",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
