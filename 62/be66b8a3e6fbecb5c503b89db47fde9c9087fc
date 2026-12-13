@@ -1,0 +1,30 @@
+app/src/plugins/vite.ts
+  h_51b7a781d7f2c3 90
+packages/server/src/plugins/catalog.rs
+  h_51b7a781d7f2c3 38-42,44-47,53
+packages/server/src/plugins/cloud_sync.rs
+  h_51b7a781d7f2c3 1-306
+packages/server/src/plugins/mod.rs
+  h_51b7a781d7f2c3 113
+packages/server/src/service/plugin_control.rs
+  h_51b7a781d7f2c3 334-345
+packages/server/src/service/startup.rs
+  h_51b7a781d7f2c3 15-32,131-134,139-143
+packages/server/src/storage/broker.rs
+  h_51b7a781d7f2c3 98-109,114-117,126-127,142
+packages/server/src/storage/mod.rs
+  h_51b7a781d7f2c3 3
+packages/server/src/web.rs
+  h_51b7a781d7f2c3 18,38-42,47,114-119,154-168,173-180,196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "62be66b8a3e6fbecb5c503b89db47fde9c9087fc",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
