@@ -1,0 +1,18 @@
+app/src/host/servers.ts
+  h_51b7a781d7f2c3 60-75,80-105
+app/src/router.tsx
+  h_51b7a781d7f2c3 1,72,74-75
+app/tests/servers.test.ts
+  h_51b7a781d7f2c3 105-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4be38bfbef6255241f31ee8f0b5407454b81104b",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
