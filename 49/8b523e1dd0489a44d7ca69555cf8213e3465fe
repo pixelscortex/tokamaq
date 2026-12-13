@@ -1,0 +1,18 @@
+app/src/host/cached-transport.ts
+  h_51b7a781d7f2c3 1-224
+app/src/shell/session.ts
+  h_51b7a781d7f2c3 7,142-146,155,157
+packages/runner/src/local/quickjs/session.rs
+  h_51b7a781d7f2c3 731-732,736-754
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "498b523e1dd0489a44d7ca69555cf8213e3465fe",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
