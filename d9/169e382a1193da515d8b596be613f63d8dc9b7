@@ -1,0 +1,26 @@
+app/src/host/database.ts
+  h_51b7a781d7f2c3 72-78,80-114
+app/src/shell/frame.tsx
+  h_51b7a781d7f2c3 5,158,165,167-170,174-176,178
+app/src/shell/shell.tsx
+  h_51b7a781d7f2c3 14,123-125,128,146
+app/tests/screen.test.tsx
+  h_51b7a781d7f2c3 53
+app/tests/shell.test.tsx
+  h_51b7a781d7f2c3 115,118,231,234-237
+design/shell.md
+  h_51b7a781d7f2c3 330-333
+e2e/browser/database.spec.ts
+  h_51b7a781d7f2c3 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d9169e382a1193da515d8b596be613f63d8dc9b7",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
