@@ -1,0 +1,14 @@
+packages/server/src/identity.rs
+  h_51b7a781d7f2c3 366-370,375-393,619-621
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37b7438f95988d6eefa8ea59c06c5e4269629178",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
