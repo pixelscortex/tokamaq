@@ -308,6 +308,51 @@ impl Identities {
         )
     }
 
+    /// Safe read-only projection of active workspace members for the owner Database Viewer.
+    /// Deliberately strips token hashes, account bindings, and any credential material.
+    pub(crate) fn inspect_members(&self) -> Vec<serde_json::Value> {
+        let members = self.members.lock().expect("members lock");
+        members
+            .iter()
+            .filter(|member| member.revoked_at.is_none())
+            .map(|member| {
+                serde_json::json!({
+                    "_id": format!("host/members:{}", member.user.id),
+                    "_creationTime": member.created_at,
+                    "id": member.user.id,
+                    "name": member.user.name,
+                    "role": member.user.role,
+                    "createdAt": member.created_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Safe read-only projection of active workspace devices for the owner Database Viewer.
+    /// Deliberately strips token hashes and bootstrap secrets.
+    pub(crate) fn inspect_devices(&self) -> Vec<serde_json::Value> {
+        let members = self.members.lock().expect("members lock");
+        members
+            .iter()
+            .filter(|member| member.revoked_at.is_none())
+            .flat_map(|member| member.devices.iter().map(move |device| (member, device)))
+            .filter(|(_, device)| device.kind != Kind::Bootstrap && device.is_active())
+            .map(|(member, device)| {
+                let last_seen = device.live_last_seen.max(device.last_seen);
+                serde_json::json!({
+                    "_id": format!("host/devices:{}", device.public.id),
+                    "_creationTime": last_seen.unwrap_or(member.created_at),
+                    "id": device.public.id,
+                    "name": device.public.name,
+                    "memberId": format!("host/members:{}", member.user.id),
+                    "memberName": member.user.name,
+                    "online": device.machine_sockets.unwrap_or(device.open_sockets) > 0,
+                    "lastSeen": last_seen,
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn record_last_seen(&self, caller: &AuthContext, socket: DeviceSocket) {
         let mut members = self.members.lock().expect("members lock");
         let Some(device) = active_device_mut(&mut members, caller) else {

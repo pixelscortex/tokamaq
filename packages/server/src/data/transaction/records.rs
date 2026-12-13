@@ -72,6 +72,20 @@ impl Transaction {
         Ok(documents)
     }
 
+    /// Count keys in a physical table without decoding record payloads.
+    pub(crate) async fn count_table(&self, table: &Table) -> Result<usize> {
+        self.ready(false)?;
+        let core = &self.state.storage;
+        let table = TableName::from(table.as_str());
+        let range = RecordPrefix {
+            ns: core.ns,
+            db: core.db,
+            tb: Cow::Borrowed(&table),
+        }
+        .range()?;
+        Ok(self.inner.keys_raw(range, u32::MAX, 0, None).await?.len())
+    }
+
     /// Mutations that error or are dropped after polling poison the transaction.
     /// Only rollback is then allowed; commit discards all staged writes.
     pub async fn insert(&mut self, table: &Table, value: Object) -> Result<Id> {

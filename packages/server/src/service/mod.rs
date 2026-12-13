@@ -202,6 +202,7 @@ impl WindowParent {
 
 pub(crate) enum Command {
     Storage(Box<storage::StorageCommand>),
+    DatabaseInspect(Box<database_inspect::DatabaseInspect>),
     Connect(SessionAuth, oneshot::Sender<Result<Connection, Error>>),
     UpdateUser(crate::identity::User, oneshot::Sender<()>),
     MemberAdded(crate::identity::User, oneshot::Sender<()>),
@@ -359,6 +360,7 @@ impl Coordinator {
 mod action_coordination;
 mod builtin_queries;
 mod command_loop;
+pub(crate) mod database_inspect;
 mod delivery;
 mod http_actions;
 #[cfg(test)]

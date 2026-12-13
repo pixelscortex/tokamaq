@@ -1,11 +1,20 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { authCaller } from "@tokamaq/sdk";
-import { Menu } from "@tokamaq/ui";
+import { Icon, Menu } from "@tokamaq/ui";
 import { useShell } from "./context";
 import { shellIcons } from "./icons";
 import { shellPages } from "./pages";
 import type { ThemeChoice } from "./theme";
+
+function MenuItemWithIcon(props: { value: string; icon: string; label: string }): JSX.Element {
+  return (
+    <Menu.Item value={props.value}>
+      <Icon path={props.icon} class="shrink-0 text-ink-2" />
+      {props.label}
+    </Menu.Item>
+  );
+}
 
 export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
   const shell = useShell();
@@ -15,28 +24,30 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
       ? connection.plugins.views().filter((view) => view.placement === "settings")
       : [];
   };
-  const [manager, setManager] = createSignal(false);
+  const [role, setRole] = createSignal<"owner" | "admin" | "member">();
   createEffect(shell.session.connection, (connection) => {
-    setManager(false);
+    setRole(undefined);
     if (connection.state === "connected" && shell.servers.current().kind !== "local") {
       return connection.client.subscribe(authCaller, {}, (event) => {
-        setManager(
-          "value" in event && (event.value.user.role === "owner" || event.value.user.role === "admin"),
-        );
+        setRole("value" in event ? event.value.user.role : undefined);
       });
     }
   });
+  const manager = () => role() === "owner" || role() === "admin";
+  const owner = () => shell.servers.current().kind === "local" || role() === "owner";
+
+  function handleAction(value: string) {
+    const page = pages().find((view) => value === "view:" + view.route);
+    if (page) shell.navigation.openView(page);
+    if (value === "kit") shell.navigation.go("/kit");
+    if (value === "members") shell.navigation.openView(shellPages.members);
+    if (value === "devices") shell.navigation.openView(shellPages.devices);
+    if (value === "plugins") shell.navigation.openView(shellPages.plugins);
+    if (value === "database") shell.navigation.openView(shellPages.database);
+  }
+
   return (
-    <Menu.Root
-      onAction={(value) => {
-        const page = pages().find((view) => value === "view:" + view.route);
-        if (page) shell.navigation.openView(page);
-        if (value === "kit") shell.navigation.go("/kit");
-        if (value === "members") shell.navigation.openView(shellPages.members);
-        if (value === "devices") shell.navigation.openView(shellPages.devices);
-        if (value === "plugins") shell.navigation.openView(shellPages.plugins);
-      }}
-    >
+    <Menu.Root onAction={handleAction}>
       <Menu.Trigger variant="ghost" icon={shellIcons.settings} label="Settings" />
       <Menu.Content side={props.side} align="end">
         <Menu.RadioGroup
@@ -51,13 +62,20 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
         <Menu.Separator />
         <Show when={shell.servers.current().kind !== "local"}>
           <Show when={manager()}>
-            <Menu.Item value="members">Members</Menu.Item>
+            <MenuItemWithIcon value="members" icon={shellIcons.members} label="Members" />
           </Show>
-          <Menu.Item value="devices">Devices</Menu.Item>
+          <MenuItemWithIcon value="devices" icon={shellIcons.computer} label="Devices" />
         </Show>
-        <Menu.Item value="plugins">Plugins</Menu.Item>
-        <For each={pages()}>{(page) => <Menu.Item value={"view:" + page.route}>{page.title}</Menu.Item>}</For>
-        <Menu.Item value="kit">UI kit</Menu.Item>
+        <MenuItemWithIcon value="plugins" icon={shellIcons.plug} label="Plugins" />
+        <Show when={owner()}>
+          <MenuItemWithIcon value="database" icon={shellIcons.database} label="Database" />
+        </Show>
+        <For each={pages()}>
+          {(page) => (
+            <MenuItemWithIcon value={"view:" + page.route} icon={page.icon || shellIcons.view} label={page.title} />
+          )}
+        </For>
+        <MenuItemWithIcon value="kit" icon={shellIcons.palette} label="UI kit" />
       </Menu.Content>
     </Menu.Root>
   );

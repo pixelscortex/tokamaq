@@ -115,6 +115,7 @@ impl Coordinator {
     pub(super) async fn control(&mut self, command: Command) {
         match command {
             Command::Storage(command) => Box::pin(self.storage_command(*command)).await,
+            Command::DatabaseInspect(request) => Box::pin(self.inspect_database(*request)).await,
             Command::UpdateUser(user, reply) => {
                 for client in self.sessions.values_mut() {
                     let mut current = client.auth.caller.write().expect("auth lock");

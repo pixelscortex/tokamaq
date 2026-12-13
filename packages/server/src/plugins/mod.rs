@@ -53,6 +53,12 @@ pub(crate) struct Loaded {
     inspected: BTreeMap<String, crate::service::InspectedBundle>,
 }
 
+impl Loaded {
+    pub(crate) fn plugin_schema(&self, id: &str) -> Option<&Value> {
+        self.inspected.get(id).map(|bundle| &bundle.descriptor["schema"])
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Target {
     pub owner: String,

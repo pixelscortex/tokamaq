@@ -3,7 +3,7 @@
 The app frame every plugin appears in (`app/src/shell`): top strip with tabs,
 the rail, the sidebar, the stage with its header and footer, and the panel.
 It also owns a few pages of its own: welcome, add a server, members, devices,
-plugins, and the sign-in and quit dialogs.
+plugins, database, and the sign-in and quit dialogs.
 Paper page: `App 1:1 · Shell`.
 
 ## Screens
@@ -21,6 +21,7 @@ Paper page: `App 1:1 · Shell`.
 | Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-row.tsx`, `plugin-notices.tsx`                | `Shell · plugins, local problems` |
 | Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`          |
 | Plugins, owner: Install from GitHub dialog & Remove dialog          | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
+| Database, owner: read-only table explorer, inspector & schema view  | `database.tsx`, `database-controls.tsx`, `database-grid.tsx`, `database-inspector.tsx` | `Shell · database` |
 | `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
@@ -30,9 +31,12 @@ The kit artboard copies only the Input and Switch section of `/kit` (Controls
 tab, dark column), the first primitives with a Paper copy; the rest of the kit is
 not drawn. Focus rings are drawn as the same 2 px gap and 2 px ring in a shadow.
 
-Settings lists connected plugin views with `placement: "settings"` below Plugins.
-They open as tabs and remain searchable, without duplicating their icons in the
-rail. See Shell · Plugin settings on the App 1:1 page.
+Settings lists core workspace primitives with leading 16 px icons — Members
+(shared server owners/admins), Devices (shared server), Plugins, and Database
+(owners and local This Mac) — followed by connected plugin views with
+`placement: "settings"` (each with its icon) and UI kit. They open as tabs and
+remain searchable, without duplicating their icons in the rail. See Shell ·
+Plugin settings on the App 1:1 page.
 
 Not drawn yet: devices on This Mac ("Devices are managed on a shared server."), devices loading or reconnecting, members on This Mac ("Members are managed on a shared server."), the server menu, the search palette, connecting, can't reach a server (without the dialog), no
 plugins, nothing here, the quit dialog, the add-member and rename dialogs,
@@ -130,6 +134,39 @@ the single installed list; only the workspace owner (`GET /account` role
 - States: "Connecting…", "Loading plugins…", "Checking…", "Installing…", "Up
   next", "Removing…", the `Unreachable` band, and a red `role="alert"` for read,
   install, or remove failures.
+
+### Database
+
+`database.tsx` (with `database-state.ts`, `database-controls.tsx`,
+`database-grid.tsx`, `database-inspector.tsx`, and `database-format.ts`), at
+`/settings/database`, opened from the Settings menu ("Database", owner-only on
+shared servers and available locally on This Mac). It is a read-only workspace
+primitive (not a plugin, and not on the rail) backed by owner-only HTTP routes
+(`GET /database/tables`, `GET /database/tables/{plugin}/{table}`, and
+`GET /database/record/{*id}`).
+
+- **Sidebar (`w-(--container-menu)` / 192 px, `bg-tray`):** filter input plus
+  tables grouped by owner: `Host` (`members`, `devices` — safe workspace-scoped
+  projections with zero credential hashes) followed by each loaded plugin's
+  declared schema tables with tabular row counts (`<Row as="button">`).
+- **Stage header:** `<Plugin> / <table>` breadcrumb, quiet `Read-only` chip,
+  match/total row count and query duration (`0.4 ms`), `Data | Schema & Indexes`
+  tabs, and a Refresh button.
+- **Query bar (Data tab):** index selector (`Order: _creationTime` or any
+  declared B-tree index), sort direction toggle (`Newest first` / `Oldest
+  first`), `Filter` toggle opening an inline field/operator/value form (`=`,
+  `≠`, `contains`, `>`, `≥`, `<`, `≤`), and an active filter pill with clear.
+- **Data grid:** sticky headers with field name and short type hint, clickable
+  quiet `table:id` record-link buttons, relative timestamps with full ISO
+  tooltips, compact object/array pills, muted `—` for null/missing, `Load more
+  rows` pagination, and a no-match empty state listing real distinct values with
+  counts and `Clear filter`.
+- **Record inspector (`w-(--container-fold)` / 360 px, `bg-tray`):** opens on
+  row click or clicking any record-link button; `Fields | Raw JSON` tabs, copy
+  ID / copy JSON actions, typed field list, and cross-record lookup navigation.
+- **Schema & Indexes tab:** declared fields table (field, type, `v.*` validator,
+  indexes) and B-tree indexes list marking the active index with a one-click
+  "Query with index" action.
 
 ### Connection recovery
 

@@ -1,9 +1,32 @@
 // Database capabilities are scoped to a handler. Query objects are immutable
 // plans: reusing a base builder never inherits another caller's filters/limit.
 // Only terminal methods reach the host, which owns storage and atomicity.
-import type { EqualityClause, HostBridge, IndexQuery, RangeClause, StoredDocument } from "./host";
+import type {
+  EqualityClause,
+  FilterExpr,
+  HostBridge,
+  IndexQuery,
+  PaginationOptions,
+  PaginationResult,
+  RangeClause,
+  SearchQuery,
+  StoredDocument,
+} from "./host";
 import { callHost } from "./host";
-import type { DataModel, Indexes, IndexesFor, SchemaDefinition } from "./schema";
+import {
+  buildFilter,
+  combineFilters,
+  type ExpressionOrValue,
+  type FilterBuilder,
+} from "./database-filter";
+import type {
+  DataModel,
+  Indexes,
+  IndexesFor,
+  SchemaDefinition,
+  SearchIndexes,
+  SearchIndexesFor,
+} from "./schema";
 import { assertIndexName } from "./schema";
 import type { Fields } from "./validators";
 import { validate } from "./validators";
@@ -47,38 +70,78 @@ export type IndexRange<D, F extends readonly string[]> = IndexBounds &
           Upper<D, Extract<keyof D, string>, IndexBounds & Lower<D, Extract<keyof D, string>, IndexBounds>>
       : Record<never, never>);
 
-export interface QueryResult<D extends object> {
-  order(direction: "asc" | "desc"): QueryResult<D>;
+declare const searchType: unique symbol;
+export interface SearchFilter {
+  readonly [searchType]: true;
+}
+export interface SearchFilterFinalizer<D, FF extends readonly string[]> extends SearchFilter {
+  eq<K extends FF[number] & Extract<keyof D, string>>(
+    field: K,
+    value: NoInfer<FieldValue<D, K>>,
+  ): SearchFilterFinalizer<D, FF>;
+}
+export interface SearchFilterBuilder<
+  D,
+  Config extends { readonly searchField: string; readonly filterFields: readonly string[] },
+> {
+  search(field: Config["searchField"], query: string): SearchFilterFinalizer<D, Config["filterFields"]>;
+}
+
+export interface BaseQueryResult<D extends object> {
+  filter(predicate: (q: FilterBuilder<D>) => ExpressionOrValue<boolean>): BaseQueryResult<D>;
   take(count: number): Promise<D[]>;
   first(): Promise<D | null>;
+  unique(): Promise<D | null>;
+  paginate(opts: PaginationOptions): Promise<PaginationResult<D>>;
   collect(): Promise<D[]>;
 }
+
+export interface QueryResult<D extends object> extends BaseQueryResult<D> {
+  filter(predicate: (q: FilterBuilder<D>) => ExpressionOrValue<boolean>): QueryResult<D>;
+  order(direction: "asc" | "desc"): QueryResult<D>;
+}
+
 // A query that already has a `where` filter. It has no `withIndex`: filters and
-// an index cannot be mixed (the host rejects it), so the type removes the
-// method instead of letting the chain compile and fail at runtime.
+// an index cannot be mixed via `where` (use `.withIndex(...).filter(...)` instead).
 export interface FilteredQuery<D extends object> extends QueryResult<D> {
   where<K extends Extract<keyof D, string>>(field: K, operator: "=", value: NoInfer<D[K]>): FilteredQuery<D>;
+  filter(predicate: (q: FilterBuilder<D>) => ExpressionOrValue<boolean>): FilteredQuery<D>;
   order(direction: "asc" | "desc"): FilteredQuery<D>;
 }
-export interface TableQuery<D extends object, I extends Indexes = Indexes> extends QueryResult<D> {
+
+export interface TableQuery<
+  D extends object,
+  I extends Indexes = Indexes,
+  S extends SearchIndexes = SearchIndexes,
+> extends QueryResult<D> {
+  fullTableScan(): QueryResult<D>;
   where<K extends Extract<keyof D, string>>(field: K, operator: "=", value: NoInfer<D[K]>): FilteredQuery<D>;
-  order(direction: "asc" | "desc"): TableQuery<D, I>;
+  filter(predicate: (q: FilterBuilder<D>) => ExpressionOrValue<boolean>): QueryResult<D>;
+  order(direction: "asc" | "desc"): TableQuery<D, I, S>;
   withIndex<N extends Extract<keyof I, string>>(
     name: N,
     range?: (q: IndexRange<D, I[N]>) => IndexBounds,
   ): QueryResult<D>;
+  withSearchIndex<N extends Extract<keyof S, string>>(
+    name: N,
+    searchFilter: (q: SearchFilterBuilder<D, S[N]>) => SearchFilter,
+  ): BaseQueryResult<D>;
 }
 
 export interface DatabaseReader<M extends DataModel = DataModel> {
   get<T extends Table<M>>(id: Id<T>): Promise<Doc<M, T> | null>;
-  query<T extends Table<M>>(table: T): TableQuery<Doc<M, T>, IndexesFor<M, T>>;
+  get<T extends Table<M>>(table: T, id: Id<T>): Promise<Doc<M, T> | null>;
+  query<T extends Table<M>>(table: T): TableQuery<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>>;
 }
 
 export interface DatabaseWriter<M extends DataModel = DataModel> extends DatabaseReader<M> {
   insert<T extends Table<M>>(table: T, value: NoInfer<M[T]>): Promise<Id<T>>;
   patch<T extends Table<M>>(id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
+  patch<T extends Table<M>>(table: T, id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
   replace<T extends Table<M>>(id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
+  replace<T extends Table<M>>(table: T, id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
   delete<T extends Table<M>>(id: Id<T>): Promise<null>;
+  delete<T extends Table<M>>(table: T, id: Id<T>): Promise<null>;
 }
 
 function document(value: unknown, table?: string): asserts value is StoredDocument {
@@ -146,63 +209,151 @@ function indexRange(state: RangeState, fields?: readonly string[], validators?: 
   });
 }
 
-function plan<D extends object, I extends Indexes = Indexes>(
-  host: HostBridge,
-  table: string,
-  where: EqualityClause[] = [],
-  direction: "asc" | "desc" = "asc",
-  schema?: SchemaDefinition,
-  index?: IndexQuery,
-): TableQuery<D, I> {
-  const collect = async (limit: number | null): Promise<D[]> => {
-    const rows = await callHost(host, "db.query", {
-      table,
-      where,
-      order: direction,
-      limit,
-      ...(index ? { index } : {}),
+const searchState = Symbol("tokamaq.searchState");
+interface SearchBuilderState {
+  owner: object;
+  searchField?: string;
+  query?: string;
+  eq: EqualityClause[];
+}
+function searchFilterBuilder(
+  state: SearchBuilderState,
+  expectedSearchField?: string,
+  allowedFilters?: readonly string[],
+  validators?: Fields,
+): object {
+  const finalizer = (next: SearchBuilderState): object =>
+    Object.freeze({
+      [searchState]: next,
+      eq(field: string, value: unknown) {
+        if (typeof field !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field))
+          throw new Error("Search filter field must be a single ASCII identifier");
+        if (allowedFilters && !allowedFilters.includes(field))
+          throw new Error(`Field ${field} is not a filterField on this search index`);
+        if (next.eq.some((clause) => clause.field === field))
+          throw new Error(`Repeated search filter field: ${field}`);
+        const snapshot = jsonSnapshot(value, "search filter value");
+        if (validators?.[field]) validate(validators[field].description, snapshot, `search ${field}`);
+        return finalizer({ ...next, eq: [...next.eq, { field, value: snapshot }] });
+      },
     });
+
+  return Object.freeze({
+    [searchState]: state,
+    search(field: string, query: string) {
+      if (typeof field !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field))
+        throw new Error("Search field must be a single ASCII identifier");
+      if (expectedSearchField && field !== expectedSearchField)
+        throw new Error(`Search index searches ${expectedSearchField}, not ${field}`);
+      if (typeof query !== "string") throw new Error("Search query must be a string");
+      return finalizer({ ...state, searchField: field, query });
+    },
+  });
+}
+
+interface PlanState {
+  host: HostBridge;
+  table: string;
+  where: EqualityClause[];
+  direction: "asc" | "desc";
+  schema?: SchemaDefinition;
+  index?: IndexQuery;
+  search?: SearchQuery;
+  filter?: FilterExpr;
+}
+
+function plan<D extends object, I extends Indexes = Indexes, S extends SearchIndexes = SearchIndexes>(
+  s: PlanState,
+): TableQuery<D, I, S> {
+  const payload = (limit: number | null) => ({
+    table: s.table,
+    where: s.where,
+    order: s.direction,
+    limit,
+    ...(s.index ? { index: s.index } : {}),
+    ...(s.search ? { search: s.search } : {}),
+    ...(s.filter ? { filter: s.filter } : {}),
+  });
+
+  const collect = async (limit: number | null): Promise<D[]> => {
+    const rows = await callHost(s.host, "db.query", payload(limit));
     if (!Array.isArray(rows)) throw new Error("Host db.query must return an array");
-    for (const row of rows) document(row, table);
+    for (const row of rows) document(row, s.table);
     if (limit !== null && rows.length > limit) throw new Error("Host db.query exceeded its limit");
     return rows as unknown as D[];
   };
 
   return Object.freeze({
+    fullTableScan() {
+      if (s.index || s.search) throw new Error("fullTableScan cannot be combined with an index");
+      return plan<D, I, S>({ ...s });
+    },
     where<K extends Extract<keyof D, string>>(field: K, operator: "=", value: D[K]) {
-      if (index) throw new Error("where cannot be combined with withIndex");
+      if (s.index || s.search) throw new Error("where cannot be combined with withIndex or withSearchIndex");
       if (typeof field !== "string" || field.length === 0)
         throw new Error("Filter field must be a nonempty top-level name");
       if (operator !== "=") throw new Error("Only equality filters are supported");
-      return plan<D, I>(
-        host,
-        table,
-        [...where, { field, value: jsonSnapshot(value, "filter value") }],
-        direction,
-        schema,
-      );
+      return plan<D, I, S>({
+        ...s,
+        where: [...s.where, { field, value: jsonSnapshot(value, "filter value") }],
+      });
     },
-    order(order: "asc" | "desc") {
-      if (order !== "asc" && order !== "desc") throw new Error("Order must be asc or desc");
-      return plan<D, I>(host, table, where, order, schema, index);
+    filter(predicate: (q: FilterBuilder<D>) => ExpressionOrValue<boolean>) {
+      const expr = buildFilter(predicate);
+      return plan<D, I, S>({ ...s, filter: combineFilters(s.filter, expr) });
+    },
+    order(direction: "asc" | "desc") {
+      if (s.search) throw new Error("order cannot be used on a search index query");
+      if (direction !== "asc" && direction !== "desc") throw new Error("Order must be asc or desc");
+      return plan<D, I, S>({ ...s, direction });
     },
     withIndex(name: string, range?: (q: IndexRange<D, readonly string[]>) => IndexBounds) {
       assertIndexName(name);
-      if (index || where.length) throw new Error("withIndex must be selected once before any where filters");
-      const definition = schema?.tables[table]?.indexes.find((index) => index.name === name);
-      if (schema && !definition) throw new Error(`Unknown index on ${table}: ${name}`);
+      if (s.index || s.search || s.where.length)
+        throw new Error("withIndex must be selected once before any where filters");
+      const definition = s.schema?.tables[s.table]?.indexes.find((index) => index.name === name);
+      if (s.schema && !definition) throw new Error(`Unknown index on ${s.table}: ${name}`);
       if (range !== undefined && typeof range !== "function")
         throw new Error("Index range must be a callback");
       const owner = {};
       const base = indexRange(
         { owner, eq: [], range: [] },
         definition?.fields,
-        schema?.tables[table]?.fields,
+        s.schema?.tables[s.table]?.fields,
       );
       const result = range ? range(base as IndexRange<D, readonly string[]>) : base;
       const state = (result as { [rangeState]?: RangeState } | null)?.[rangeState];
       if (!state || state.owner !== owner) throw new Error("Index callback must return its range builder");
-      return plan<D, I>(host, table, [], direction, schema, { name, eq: state.eq, range: state.range });
+      return plan<D, I, S>({ ...s, index: { name, eq: state.eq, range: state.range } });
+    },
+    withSearchIndex(
+      name: string,
+      callback: (q: SearchFilterBuilder<D, { searchField: string; filterFields: readonly string[] }>) => SearchFilter,
+    ) {
+      assertIndexName(name);
+      if (s.index || s.search || s.where.length)
+        throw new Error("withSearchIndex must be selected once before any where filters");
+      const definition = s.schema?.tables[s.table]?.searchIndexes.find((index) => index.name === name);
+      if (s.schema && !definition) throw new Error(`Unknown search index on ${s.table}: ${name}`);
+      if (typeof callback !== "function") throw new Error("withSearchIndex requires a callback");
+      const owner = {};
+      const base = searchFilterBuilder(
+        { owner, eq: [] },
+        definition?.searchField,
+        definition?.filterFields,
+        s.schema?.tables[s.table]?.fields,
+      );
+      const result = callback(
+        base as SearchFilterBuilder<D, { searchField: string; filterFields: readonly string[] }>,
+      );
+      const state = (result as { [searchState]?: SearchBuilderState } | null)?.[searchState];
+      if (!state || state.owner !== owner || !state.searchField || state.query === undefined) {
+        throw new Error("withSearchIndex callback must call q.search(field, query)");
+      }
+      return plan<D, I, S>({
+        ...s,
+        search: { name, searchField: state.searchField, query: state.query, eq: state.eq },
+      });
     },
     take(count: number) {
       if (!Number.isSafeInteger(count) || count < 0)
@@ -212,10 +363,31 @@ function plan<D extends object, I extends Indexes = Indexes>(
     async first() {
       return (await collect(1))[0] ?? null;
     },
+    async unique() {
+      const rows = await collect(2);
+      if (rows.length > 1) throw new Error("unique() query returned more than one document");
+      return rows[0] ?? null;
+    },
+    async paginate(opts: PaginationOptions): Promise<PaginationResult<D>> {
+      if (!isPlainObject(opts)) throw new Error("paginate requires an options object");
+      if (!Number.isSafeInteger(opts.numItems) || opts.numItems <= 0)
+        throw new Error("paginate numItems must be a positive safe integer");
+      if (opts.cursor !== null && typeof opts.cursor !== "string")
+        throw new Error("paginate cursor must be a string or null");
+      const result = await callHost(s.host, "db.paginate", {
+        ...payload(null),
+        numItems: opts.numItems,
+        cursor: opts.cursor,
+      });
+      if (!isPlainObject(result) || !Array.isArray(result.page))
+        throw new Error("Host db.paginate must return a PaginationResult");
+      for (const row of result.page) document(row, s.table);
+      return result as unknown as PaginationResult<D>;
+    },
     collect() {
       return collect(null);
     },
-  }) as unknown as TableQuery<D, I>;
+  }) as unknown as TableQuery<D, I, S>;
 }
 
 /** Separate objects, not just erased TS types: a query has no write methods. */
@@ -243,6 +415,17 @@ function idTable(id: Id): string {
   return logical.slice(0, logical.indexOf(":"));
 }
 
+function resolveTableAndId(first: unknown, second?: unknown): { table?: string; id: Id } {
+  if (second !== undefined) {
+    if (typeof first !== "string") throw new Error("Expected table name string");
+    assertTable(first);
+    assertId(second, first);
+    return { table: first, id: second };
+  }
+  assertId(first);
+  return { id: first };
+}
+
 export function createDatabase<M extends DataModel>(
   host: HostBridge,
   writable: false,
@@ -259,17 +442,23 @@ export function createDatabase<M extends DataModel>(
   schema?: SchemaDefinition,
 ): DatabaseReader<M> | DatabaseWriter<M> {
   const reader: DatabaseReader<M> = {
-    async get<T extends Table<M>>(id: Id<T>): Promise<Doc<M, T> | null> {
-      assertId(id);
+    async get<T extends Table<M>>(first: T | Id<T>, second?: Id<T>): Promise<Doc<M, T> | null> {
+      const { table, id } = resolveTableAndId(first, second);
       const row = await callHost(host, "db.get", { id });
       if (row === null) return null;
-      document(row);
+      document(row, table);
       if (row._id !== id) throw new Error("Host db.get returned the wrong id");
       return row as unknown as Doc<M, T>;
     },
     query(table) {
       assertTable(table);
-      return plan<Doc<M, typeof table>, IndexesFor<M, typeof table>>(host, table, [], "asc", schema);
+      return plan<Doc<M, typeof table>, IndexesFor<M, typeof table>, SearchIndexesFor<M, typeof table>>({
+        host,
+        table,
+        where: [],
+        direction: "asc",
+        schema,
+      });
     },
   };
   if (!writable) return Object.freeze(reader);
@@ -287,10 +476,12 @@ export function createDatabase<M extends DataModel>(
       assertId(id, table);
       return id as Id<typeof table>;
     },
-    async patch(id, value) {
-      assertId(id);
+    async patch(first: unknown, second: unknown, third?: unknown) {
+      const hasTable = third !== undefined;
+      const { table, id } = hasTable ? resolveTableAndId(first, second) : resolveTableAndId(first);
+      const value = hasTable ? third : second;
       const snapshot = writeValue(value);
-      for (const [field, file] of fileFields(fileSchema, idTable(id), snapshot))
+      for (const [field, file] of fileFields(fileSchema, table ?? idTable(id), snapshot))
         await checkFile(host, field, file);
       const result = await callHost(host, "db.patch", {
         id,
@@ -299,10 +490,12 @@ export function createDatabase<M extends DataModel>(
       if (result !== null) throw new Error("Host db.patch must return null");
       return result;
     },
-    async replace(id, value) {
-      assertId(id);
+    async replace(first: unknown, second: unknown, third?: unknown) {
+      const hasTable = third !== undefined;
+      const { table, id } = hasTable ? resolveTableAndId(first, second) : resolveTableAndId(first);
+      const value = hasTable ? third : second;
       const snapshot = writeValue(value);
-      for (const [field, file] of fileFields(fileSchema, idTable(id), snapshot))
+      for (const [field, file] of fileFields(fileSchema, table ?? idTable(id), snapshot))
         await checkFile(host, field, file);
       const result = await callHost(host, "db.replace", {
         id,
@@ -311,8 +504,8 @@ export function createDatabase<M extends DataModel>(
       if (result !== null) throw new Error("Host db.replace must return null");
       return result;
     },
-    async delete(id) {
-      assertId(id);
+    async delete(first: unknown, second?: unknown) {
+      const { id } = resolveTableAndId(first, second);
       const result = await callHost(host, "db.delete", { id });
       if (result !== null) throw new Error("Host db.delete must return null");
       return result;

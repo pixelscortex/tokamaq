@@ -15,12 +15,13 @@ pub(super) fn register(
     for name in [
         "db.get",
         "db.query",
+        "db.paginate",
         "db.insert",
         "db.patch",
         "db.replace",
         "db.delete",
     ] {
-        let write = !matches!(name, "db.get" | "db.query");
+        let write = !matches!(name, "db.get" | "db.query" | "db.paginate");
         let op = DatabaseOperation {
             tx: tx.clone(),
             space: space.clone(),
@@ -158,6 +159,7 @@ async fn operation_call<'a>(
                 .map(|doc| doc.unwrap_or(Json::Null))
         }
         "db.query" => super::database_queries::query(tx, reads, space, &payload).await,
+        "db.paginate" => super::database_queries::paginate(tx, reads, space, &payload).await,
         "db.insert" => {
             let table = space.table(&Table::new(text(&payload, "table")?)?)?;
 

@@ -4,6 +4,7 @@ import { Kit } from "./kit";
 import type { ServerEndpoint } from "./plugins/adapter";
 import { useShell } from "./shell/context";
 import { Connect } from "./shell/connect/flow";
+import { Database } from "./shell/database";
 import { Devices } from "./shell/devices";
 import { Members } from "./shell/members";
 import { Plugins } from "./shell/plugins";
@@ -25,7 +26,8 @@ const join = createRoute({ getParentRoute: () => root, path: "/join", component:
 const devices = createRoute({ getParentRoute: () => root, path: "/settings/devices", component: Devices });
 const members = createRoute({ getParentRoute: () => root, path: "/settings/members", component: Members });
 const plugins = createRoute({ getParentRoute: () => root, path: "/settings/plugins", component: Plugins });
-const base = [home, kit, connect, welcome, join, devices, members, plugins];
+const database = createRoute({ getParentRoute: () => root, path: "/settings/database", component: Database });
+const base = [home, kit, connect, welcome, join, devices, members, plugins, database];
 const detectedBasepath =
   typeof window !== "undefined"
     ? window.location.pathname.match(/^\/w\/[A-Za-z0-9_-]+/)?.[0] || "/"

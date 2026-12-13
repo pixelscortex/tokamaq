@@ -18,6 +18,8 @@ struct TableSchema {
     description: Value,
     #[serde(default)]
     indexes: Vec<Index>,
+    #[serde(default, rename = "searchIndexes")]
+    search_indexes: Vec<SearchIndex>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,14 @@ struct Index {
     name: String,
     fields: Vec<String>,
     unique: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SearchIndex {
+    name: String,
+    search_field: String,
+    #[serde(default)]
+    filter_fields: Vec<String>,
 }
 // The schema is produced by plugin code, so its size is untrusted. Installing
 // it runs natively under the catalog gate, outside the JS execution budget, and
@@ -130,6 +140,56 @@ fn validate_index<'a>(
     Ok(())
 }
 
+fn validate_search_index<'a>(
+    table: &str,
+    definition: &TableSchema,
+    index: &'a SearchIndex,
+    names: &mut BTreeSet<&'a String>,
+) -> Result<(), Error> {
+    if index.name.len() > MAX_NAME_BYTES {
+        return Err(invalid(format!(
+            "Invalid schema table {table}: search index names are at most {MAX_NAME_BYTES} bytes"
+        )));
+    }
+    let fail = |reason| {
+        invalid(format!(
+            "Invalid schema search index {table}.{}: {reason}",
+            index.name
+        ))
+    };
+    if !identifier(&index.name) {
+        return Err(fail("name must match [A-Za-z_][A-Za-z0-9_]*"));
+    }
+    if !names.insert(&index.name) {
+        return Err(fail("duplicate name"));
+    }
+    if index.filter_fields.len() > MAX_INDEX_FIELDS {
+        return Err(fail("at most 16 filter fields are allowed"));
+    }
+    let is_declared = |field: &str| {
+        identifier(field)
+            && field != "_id"
+            && field != "_creationTime"
+            && definition.description["kind"] == "object"
+            && definition.description["fields"]
+                .as_object()
+                .is_some_and(|f| f.contains_key(field))
+    };
+    if !is_declared(&index.search_field) {
+        return Err(fail("searchField must be a declared top-level ASCII identifier"));
+    }
+    let mut seen = BTreeSet::new();
+    for field in &index.filter_fields {
+        if !is_declared(field) {
+            return Err(fail("filterFields must be declared top-level ASCII identifiers"));
+        }
+        if !seen.insert(field) {
+            return Err(fail("repeated filter field"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) struct RefTargets<'a> {
     pub depends: &'a BTreeMap<String, String>,
     pub declares: &'a (dyn Fn(&str, &str) -> bool + Sync),
@@ -166,6 +226,15 @@ impl Schema {
             let mut names = BTreeSet::new();
             for index in &definition.indexes {
                 validate_index(table, definition, index, &mut names)?;
+            }
+            if definition.search_indexes.len() > MAX_INDEXES_PER_TABLE {
+                return Err(invalid(format!(
+                    "Invalid schema table {table}: at most {MAX_INDEXES_PER_TABLE} search indexes are allowed"
+                )));
+            }
+            let mut search_names = BTreeSet::new();
+            for search_index in &definition.search_indexes {
+                validate_search_index(table, definition, search_index, &mut search_names)?;
             }
         }
         Ok(schema)

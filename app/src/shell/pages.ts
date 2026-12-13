@@ -46,6 +46,14 @@ export const shellPages = {
     icon: shellIcons.plug,
     generation: 0,
   },
+  database: {
+    id: "database",
+    plugin: "shell",
+    route: "/settings/database",
+    title: "Database",
+    icon: shellIcons.database,
+    generation: 0,
+  },
 } satisfies Record<string, PluginView>;
 
 export const shellPageList: readonly PluginView[] = Object.values(shellPages);

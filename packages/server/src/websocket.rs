@@ -41,6 +41,7 @@ use tokio_util::{
 
 pub use crate::web::HostedWeb;
 
+mod database;
 mod machine;
 mod members;
 mod plugin_releases;
@@ -354,7 +355,8 @@ fn routes(adapter: Adapter, worker: Option<axum::routing::MethodRouter>) -> Rout
         )
         .route(storage_http::FILE, get(download_file).head(download_file))
         .route("/plugins/{id}/{revision}/assets/{*name}", get(plugin_asset))
-        .route("/plugins/{id}/runner/{file}", get(plugin_runner_asset));
+        .route("/plugins/{id}/runner/{file}", get(plugin_runner_asset))
+        .merge(database::routes());
     if adapter.hosted {
         app = app
             .route("/health", get(|| async { "ok" }))
@@ -463,6 +465,7 @@ async fn authorize(
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
     let members_route = adapter.hosted && members::matches_path(path);
+    let database_route = database::matches_path(path);
     let local_edit = plugin_releases::matches_local_path(path);
     let release_route = local_edit || plugin_releases::matches_path(path);
     let worker_route = path == Some(RUNNER_WORKER_PATH);
@@ -527,7 +530,7 @@ async fn authorize(
         if !role_allowed(
             auth.user.role,
             request.uri().path(),
-            release_route,
+            release_route || database_route,
             members_route,
         ) {
             return reject(StatusCode::FORBIDDEN, "The owner role is required");
@@ -654,6 +657,7 @@ fn allows_request_origin(
             storage_http::UPLOAD | storage_http::FILE | RUNNER_WORKER_PATH | "/plugins/{id}/reload"
         )
     ) || plugin_releases::matches_path(matched)
+        || database::matches_path(matched)
         || (adapter.hosted && members::matches_path(matched))
         || matches!(path, "/account" | "/ws" | "/plugins")
         || path.starts_with("/devices/")
@@ -719,7 +723,10 @@ fn preflight_route(path: Option<&str>) -> Option<(&'static str, &'static str)> {
             | PLUGIN_MACHINE_STREAM_PATH
             | "/plugins"
             | plugin_releases::AVAILABLE
-            | "/plugins/{id}/{revision}/assets/{*name}",
+            | "/plugins/{id}/{revision}/assets/{*name}"
+            | database::TABLES
+            | database::TABLE_ROWS
+            | database::RECORD,
         ) => Some(("GET", "authorization")),
         Some(plugin_releases::INSTALL | plugin_releases::REMOVE | "/plugins/{id}/reload") => {
             Some(("POST", "authorization, content-type"))

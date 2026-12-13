@@ -22,12 +22,44 @@ export interface IndexQuery {
   range: RangeClause[];
 }
 
+export type FilterExpr =
+  | { kind: "field"; field: string }
+  | { kind: "literal"; value: JsonValue }
+  | { kind: "eq" | "neq" | "lt" | "lte" | "gt" | "gte"; left: FilterExpr; right: FilterExpr }
+  | { kind: "and" | "or"; exprs: FilterExpr[] }
+  | { kind: "not"; expr: FilterExpr };
+
+export interface SearchQuery {
+  name: string;
+  searchField: string;
+  query: string;
+  eq: EqualityClause[];
+}
+
+export interface PaginationOptions {
+  numItems: number;
+  cursor: string | null;
+}
+
+export interface PaginationResult<D> {
+  page: D[];
+  isDone: boolean;
+  continueCursor: string;
+}
+
 export interface QueryRequest {
   table: string;
   where: EqualityClause[];
   index?: IndexQuery;
+  search?: SearchQuery;
+  filter?: FilterExpr;
   order: "asc" | "desc";
   limit: number | null;
+}
+
+export interface PaginateRequest extends QueryRequest {
+  numItems: number;
+  cursor: string | null;
 }
 
 /**
@@ -69,6 +101,7 @@ export interface HostOperations {
   "db.replace": { args: { id: string; value: JsonObject }; result: null };
   "db.delete": { args: { id: string }; result: null };
   "db.query": { args: QueryRequest; result: StoredDocument[] };
+  "db.paginate": { args: PaginateRequest; result: PaginationResult<StoredDocument> };
   "storage.get": { args: { id: string }; result: import("./storage").FileRecord | null };
   "storage.byPath": { args: { path: string }; result: import("./storage").FileRecord | null };
   "storage.list": { args: { prefix?: string }; result: import("./storage").FileRecord[] };

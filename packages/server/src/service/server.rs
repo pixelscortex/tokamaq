@@ -25,6 +25,45 @@ impl Server {
         &self.descriptor
     }
 
+    pub(crate) async fn inspect_tables(&self) -> Result<Json, Error> {
+        let (reply, wait) = oneshot::channel();
+        admit(
+            &self.commands,
+            Command::DatabaseInspect(Box::new(database_inspect::DatabaseInspect::Tables(
+                self.descriptor.get("schema").cloned(),
+                reply,
+            ))),
+        )?;
+        wait.await.map_err(|_| Error::Closed)?
+    }
+
+    pub(crate) async fn inspect_table_rows(
+        &self,
+        query: database_inspect::TableRowsQuery,
+    ) -> Result<Json, Error> {
+        let (reply, wait) = oneshot::channel();
+        admit(
+            &self.commands,
+            Command::DatabaseInspect(Box::new(database_inspect::DatabaseInspect::Rows(
+                query,
+                self.descriptor.get("schema").cloned(),
+                reply,
+            ))),
+        )?;
+        wait.await.map_err(|_| Error::Closed)?
+    }
+
+    pub(crate) async fn inspect_record(&self, id: String) -> Result<Json, Error> {
+        let (reply, wait) = oneshot::channel();
+        admit(
+            &self.commands,
+            Command::DatabaseInspect(Box::new(database_inspect::DatabaseInspect::Record(
+                id, reply,
+            ))),
+        )?;
+        wait.await.map_err(|_| Error::Closed)?
+    }
+
     /// Ordered live metadata. descriptor() remains the legacy startup snapshot.
     pub async fn plugins(&self) -> Result<Json, Error> {
         let (reply, wait) = oneshot::channel();

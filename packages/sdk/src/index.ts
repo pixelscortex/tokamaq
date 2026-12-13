@@ -25,6 +25,8 @@ export type {
   SchemaDefinition,
   TableDefinition,
   IndexDefinition,
+  SearchIndexConfig,
+  SearchIndexDefinition,
   DataModel,
   ModelFromSchema,
 } from "./schema";
@@ -78,10 +80,16 @@ export type {
   Doc,
   TableQuery,
   FilteredQuery,
+  BaseQueryResult,
   QueryResult,
   IndexRange,
   IndexBounds,
+  SearchFilter,
+  SearchFilterBuilder,
+  SearchFilterFinalizer,
 } from "./database";
+
+export type { Expression, ExpressionOrValue, FilterBuilder } from "./database-filter";
 
 export type {
   HostBridge,
@@ -92,7 +100,12 @@ export type {
   EqualityClause,
   RangeClause,
   IndexQuery,
+  FilterExpr,
+  SearchQuery,
+  PaginationOptions,
+  PaginationResult,
   QueryRequest,
+  PaginateRequest,
 } from "./host";
 
 export { createApi, functionName } from "./api";
