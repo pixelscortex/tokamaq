@@ -50,7 +50,7 @@ test("an unreachable server gets its own state with a working Retry", async () =
     flush();
     const alert = screen.getByRole("alert", { name: "Server unreachable" });
     expect(alert.textContent).toContain("No answer from 127.0.0.1:43123.");
-    expect(screen.getAllByRole("img", { name: "Not connected" })).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Not connected" })).toHaveLength(1);
     const attempts = getEndpoint.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(getEndpoint).toHaveBeenCalledTimes(attempts + 1);

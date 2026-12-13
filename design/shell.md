@@ -327,10 +327,10 @@ Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
   plugin that draws its own tray or card.
 - `--tk-nav` / `w-nav`: the tabs start at the stage's left edge; resizing the
   sidebar moves them.
-- Footer (`h-8`): the active view's `Region.Footer` controls sit on the left.
-  Unsaved changes and connection status stay on the right, even with no controls.
-  Check every page's bottom spacing,
-  including chat's composer (`pb-4`).
+- Footer (`h-8`): hidden unless the active view fills `Region.Footer` (controls
+  on the left) or there are unsaved window-state changes (status on the right).
+  No host address strip is shown at the bottom of the stage. Check every page's
+  bottom spacing, including chat's composer (`pb-4`).
 - `Unreachable` (a band, not a wall): Members, Devices and Plugins reuse it.
 - The catalog fields the Plugins page reads (`pluginsFolder`, `folder`,
   `skipped`, `skippedFolders`, `problems`): `readInstalled` in `installed.ts` and

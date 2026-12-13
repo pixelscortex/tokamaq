@@ -69,24 +69,50 @@ export interface RecordLookupResponse {
 
 export type DatabaseResult<T> = { ok: true; data: T } | { ok: false; forbidden?: boolean; error: string };
 
+function withTimeout(signal: AbortSignal, ms: number): { signal: AbortSignal; done: () => void } {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort(signal.reason);
+  if (signal.aborted) {
+    ctrl.abort(signal.reason);
+  } else {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(new Error("Request timed out")), ms);
+  return {
+    signal: ctrl.signal,
+    done: () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
 async function readJson<T>(endpoint: Endpoint, url: URL, signal: AbortSignal): Promise<DatabaseResult<T>> {
-  const response = await fetch(url, {
-    method: "GET",
-    headers: bearerHeaders(endpoint.token),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-  });
-  if (response.status === 401 || response.status === 403) {
-    return { ok: false, forbidden: true, error: "Only workspace owners can inspect the database." };
+  const req = withTimeout(signal, 15_000);
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: bearerHeaders(endpoint.token),
+      signal: req.signal,
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, forbidden: true, error: "Only workspace owners can inspect the database." };
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => undefined);
+      const kind = typeof body?.kind === "string" ? body.kind : `Request failed (${response.status})`;
+      return { ok: false, error: kind };
+    }
+    return { ok: true, data: (await response.json()) as T };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not reach the server.";
+    return { ok: false, error: message || "Could not reach the server." };
+  } finally {
+    req.done();
   }
-  if (!response.ok) {
-    const body = await response.json().catch(() => undefined);
-    const kind = typeof body?.kind === "string" ? body.kind : `Request failed (${response.status})`;
-    return { ok: false, error: kind };
-  }
-  return { ok: true, data: (await response.json()) as T };
 }
 
 export function fetchDatabaseTables(

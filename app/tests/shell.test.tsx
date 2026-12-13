@@ -111,11 +111,11 @@ test("the frame shows unsaved plugin changes until they clear", async () => {
   const [unsaved, setUnsaved] = createSignal(false);
   const { dispose } = mount([notes], "/p/fixture", unsaved);
   try {
-    const status = await screen.findByRole("status", { name: "Save status" });
     setUnsaved(true);
+    const status = await screen.findByRole("status", { name: "Save status" });
     await waitFor(() => expect(status.textContent).toContain("Your changes haven’t been saved yet."));
     setUnsaved(false);
-    await waitFor(() => expect(status.textContent).toBe(""));
+    await waitFor(() => expect(document.querySelector("footer")?.hidden).toBe(true));
   } finally {
     dispose();
   }
@@ -228,12 +228,13 @@ test("tabs follow navigation inside a view and back and forward use the router h
   }
 });
 
-test("the footer says what is true: connected, and to which server", async () => {
+test("the footer stays hidden until a view fills it or changes are unsaved", async () => {
   const { dispose } = mount();
   try {
-    const status = await screen.findByRole("status", { name: "Connection status" });
-    expect(status.textContent).toBe("127.0.0.1:43123");
-    expect(within(status).getByRole("img", { name: "Connected" })).toBeTruthy();
+    await screen.findByRole("heading", { name: "Notes" });
+    expect(screen.queryByRole("status", { name: "Connection status" })).toBeNull();
+    const footer = document.querySelector("footer");
+    expect(footer?.hidden).toBe(true);
   } finally {
     dispose();
   }

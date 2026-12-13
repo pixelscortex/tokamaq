@@ -11,7 +11,7 @@ import type { ServerEndpoint } from "../plugins/adapter";
 import { ShellContext, keys, serverKey, type ShellState, type SignInTarget } from "./context";
 import { Frame } from "./frame";
 import { createNavigation } from "./navigation";
-import { shellPageList, shellPages } from "./pages";
+import { isShellPage, shellPageList, shellPages } from "./pages";
 import { createSession, type Session } from "./session";
 import { createShortcuts, shortcutName } from "./shortcuts";
 import { PluginNotices } from "./plugin-notices";
@@ -120,10 +120,12 @@ export function createShellState(
   // Record on title changes only: on a route change the old view is still mounted for a moment.
   createEffect(pageTitle, (title) => {
     const href = untrack(navigation.active);
-    if (href && title) setTitles((previous) => ({ ...previous, [href]: title }));
+    if (href && title && !isShellPage(href.split("?")[0]!)) {
+      setTitles((previous) => ({ ...previous, [href]: title }));
+    }
   });
   createEffect(
-    () => pageTitle() ?? navigation.current()?.title,
+    () => (isShellPage(navigation.pathname()) ? navigation.current()?.title : (pageTitle() ?? navigation.current()?.title)),
     (name) => {
       document.title = name ? `${name} · Tokamaq` : "Tokamaq";
     },
@@ -141,7 +143,7 @@ export function createShellState(
       toggle: () => setSidebarOpen(!sidebarShown()),
     },
     panelFilled,
-    tabTitle: (href, fallback) => titles()[href] ?? fallback,
+    tabTitle: (href, fallback) => (isShellPage(href.split("?")[0]!) ? fallback : (titles()[href] ?? fallback)),
     paletteOpen,
     setPaletteOpen,
     servers,

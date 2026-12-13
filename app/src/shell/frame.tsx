@@ -2,7 +2,7 @@ import { Match, Show, Switch, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Outlet } from "@tanstack/solid-router";
 import { RegionOutlet, usePageTitleValue, useRegionFilled } from "@tokamaq/sdk/client";
-import { Icon, Resizable, ScrollArea, StatusIcon, icons } from "@tokamaq/ui";
+import { Resizable, ScrollArea } from "@tokamaq/ui";
 import { showRail } from "./config";
 import { useShell } from "./context";
 import { Palette } from "./palette";
@@ -155,44 +155,27 @@ function Stage(): JSX.Element {
 
 function Footer(): JSX.Element {
   const shell = useShell();
+  const footerFilled = useRegionFilled("footer");
   const unsaved = () => {
     const connection = shell.session.connection();
     return connection.state === "connected"
       ? connection.plugins.host.hasUnsavedWindowState()
       : connection.unsavedWindowState;
   };
-  const host = () => {
-    const connection = shell.session.connection();
-    return connection.state === "connected" ? new URL(connection.endpoint.http).host : undefined;
-  };
+  const visible = () => footerFilled() || unsaved();
   return (
-    <footer class="flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-label text-ink-3">
+    <footer
+      hidden={!visible()}
+      class="flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-label text-ink-3"
+    >
       <div class="flex min-w-0 items-center gap-2">
         <RegionOutlet name="footer" />
       </div>
-      <div class="flex shrink-0 items-center gap-4">
-        <p role="status" aria-label="Save status" class="text-ink-2">
-          <Show when={unsaved()}>Your changes haven’t been saved yet.</Show>
+      <Show when={unsaved()}>
+        <p role="status" aria-label="Save status" class="shrink-0 text-ink-2">
+          Your changes haven’t been saved yet.
         </p>
-        <p role="status" aria-label="Connection status" class="flex items-center gap-2">
-          <Switch>
-            <Match when={host()}>
-              {(address) => (
-                <>
-                  <Icon path={icons.done} size={12} label="Connected" />
-                  <span class="text-data">{address()}</span>
-                </>
-              )}
-            </Match>
-            <Match when={shell.session.connection().state === "connecting"}>
-              <StatusIcon status="running" size={12} label="Connecting" />
-            </Match>
-            <Match when={shell.session.connection().state === "failed"}>
-              <Icon path={icons.failed} size={12} label="Not connected" class="text-removed" />
-            </Match>
-          </Switch>
-        </p>
-      </div>
+      </Show>
     </footer>
   );
 }
