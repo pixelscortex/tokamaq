@@ -1,0 +1,78 @@
+app/src/host/database.ts
+  h_51b7a781d7f2c3 1-138
+app/src/router.tsx
+  h_51b7a781d7f2c3 7,29-30
+app/src/shell/database-controls.tsx
+  h_51b7a781d7f2c3 1-222
+app/src/shell/database-format.ts
+  h_51b7a781d7f2c3 1-62
+app/src/shell/database-grid.tsx
+  h_51b7a781d7f2c3 1-260
+app/src/shell/database-inspector.tsx
+  h_51b7a781d7f2c3 1-298
+app/src/shell/database-state.ts
+  h_51b7a781d7f2c3 1-136
+app/src/shell/database.tsx
+  h_51b7a781d7f2c3 1-294
+app/src/shell/icons.ts
+  h_51b7a781d7f2c3 29-37
+app/src/shell/pages.ts
+  h_51b7a781d7f2c3 49-56
+app/src/shell/settings-menu.tsx
+  h_51b7a781d7f2c3 4,10-18,27,29,32,36-48,50,65,67-71,73-78
+app/tests/database.test.tsx
+  h_51b7a781d7f2c3 1-47
+design/shell.md
+  h_51b7a781d7f2c3 6,24,34-39,138-170
+packages/sdk/src/database-filter.ts
+  h_51b7a781d7f2c3 1-70
+packages/sdk/src/database.ts
+  h_51b7a781d7f2c3 4-14,16-29,73-91,94-95,98-103,105,108,111-117,119-120,125-128,133-134,140,142,144,212-238,240-279,281,287-290,292,296-303,305-308,312-315,322,327-356,366-386,390,418-428,445-446,449,455-461,479-482,484,493-496,498,507-508
+packages/sdk/src/host.ts
+  h_51b7a781d7f2c3 25-49,54-55,60-64,104
+packages/sdk/src/index.ts
+  h_51b7a781d7f2c3 28-29,83,87-89,92-93,103-106,108
+packages/sdk/src/schema.ts
+  h_51b7a781d7f2c3 14-37,41,45,52-60,62,73,80-82,92-99,114-119,122,128-131,141,147-175,182,185-186,188-192,218-222
+packages/sdk/tests/convex-query.test.mjs
+  h_51b7a781d7f2c3 1-180
+packages/server/src/data/transaction/records.rs
+  h_51b7a781d7f2c3 75-88
+packages/server/src/host.rs
+  h_51b7a781d7f2c3 467
+packages/server/src/host/database_filter.rs
+  h_51b7a781d7f2c3 1-348
+packages/server/src/host/database_operations.rs
+  h_51b7a781d7f2c3 18,24,162
+packages/server/src/host/database_queries.rs
+  h_51b7a781d7f2c3 1-5,39-49,56-59,61-90,92-120,126,128-135,143-153,156-159,162-163,168-179,205-206,216-225,228,236,238,257-267,269-309
+packages/server/src/identity/devices.rs
+  h_51b7a781d7f2c3 311-355
+packages/server/src/plugins/mod.rs
+  h_51b7a781d7f2c3 56-61
+packages/server/src/schema.rs
+  h_51b7a781d7f2c3 21-22,31-38,143-192,230-238
+packages/server/src/service/database_inspect.rs
+  h_51b7a781d7f2c3 1-615
+packages/server/src/service/mod.rs
+  h_51b7a781d7f2c3 205,363
+packages/server/src/service/plugin_control.rs
+  h_51b7a781d7f2c3 118
+packages/server/src/service/server.rs
+  h_51b7a781d7f2c3 28-66
+packages/server/src/websocket.rs
+  h_51b7a781d7f2c3 44,358-359,468,533,660,726-729
+packages/server/src/websocket/database.rs
+  h_51b7a781d7f2c3 1-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd40a3a0442ff00ef241437178e23e7b27bb9f79",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
