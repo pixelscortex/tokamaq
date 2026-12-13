@@ -9,6 +9,10 @@ export type InstalledPlugin =
       name: string;
       id: string;
       version: string;
+      description: string;
+      depends: string[];
+      localRunner: boolean;
+      bundleHash?: string;
       folder: string;
       /** The GitHub repository and release it was installed from; absent when placed by hand. */
       source?: PluginSource;
@@ -45,9 +49,18 @@ export function readInstalled(value: unknown): InstalledPlugins {
     (item): InstalledPlugin[] => {
       const entry = record(item);
       const plugin = record(entry.plugin);
+      const entries = record(entry.entries);
+      const hashes = record(entry.hashes);
       const id = text(plugin.id) || text(entry.id);
       if (!id) return [];
       const source = readSource(entry.source);
+      const rawDepends = plugin.depends;
+      const depends = Array.isArray(rawDepends)
+        ? rawDepends.filter((d): d is string => typeof d === "string")
+        : rawDepends && typeof rawDepends === "object"
+          ? Object.keys(rawDepends as Record<string, unknown>)
+          : [];
+      const bundleHash = text(hashes["local.js"]) || text(hashes["bundle.js"]) || undefined;
       return [
         {
           state: "loaded",
@@ -55,6 +68,10 @@ export function readInstalled(value: unknown): InstalledPlugins {
           id,
           name: text(plugin.name) || id,
           version: text(plugin.version),
+          description: text(plugin.description),
+          depends,
+          localRunner: Boolean(entries.local),
+          ...(bundleHash && { bundleHash }),
           folder: text(entry.folder),
           ...(source && { source }),
         },

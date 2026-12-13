@@ -23,6 +23,9 @@ test("loaded plugins come first in catalog order, then every skipped folder with
         id: "notes",
         name: "Notes",
         version: "1.2.0",
+        description: "",
+        depends: [],
+        localRunner: false,
         folder: "/data/plugins/notes",
       },
       {
@@ -31,6 +34,9 @@ test("loaded plugins come first in catalog order, then every skipped folder with
         id: "board",
         name: "board",
         version: "0.1.0",
+        description: "",
+        depends: [],
+        localRunner: false,
         folder: "/data/plugins/board",
       },
       {
@@ -48,6 +54,18 @@ test("a server without the folder fields still gives a list", () => {
   expect(readInstalled({ revision: "r1", plugins: [{ plugin: { id: "old", version: "1.0.0" } }] })).toEqual({
     folder: "",
     problems: new Map(),
-    plugins: [{ state: "loaded", key: "old", id: "old", name: "old", version: "1.0.0", folder: "" }],
+    plugins: [
+      {
+        state: "loaded",
+        key: "old",
+        id: "old",
+        name: "old",
+        version: "1.0.0",
+        description: "",
+        depends: [],
+        localRunner: false,
+        folder: "",
+      },
+    ],
   });
 });

@@ -16,12 +16,11 @@ Paper page: `App 1:1 · Shell`.
 | Sign-in dialog over the "needs you to sign in" band                 | `sign-in.tsx`, `credential-fields.tsx`, `states.tsx` (`Unreachable`) | `Shell · sign-in`                 |
 | Members on a shared server                                          | `members.tsx`                                                        | `Shell · members`                 |
 | Devices on a shared server: people's devices, then plugin machines  | `devices.tsx`                                                        | `Shell · devices`                 |
-| Plugins (desktop): the plugins folder and one loaded plugin         | `plugins.tsx`                                                        | `Shell · plugins`                 |
-| Plugins: one loaded, one failed with its reason                     | `plugins.tsx`                                                        | `Shell · plugins, one failed`     |
-| Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-notices.tsx`                                  | `Shell · plugins, local problems` |
+| Plugins: single-list workspace plugins with updates bar & catalog   | `plugins.tsx`, `plugin-row.tsx`, `installed.ts`                      | `Shell · plugins`                 |
+| Plugins: one failed / expanded row technical details                | `plugins.tsx`, `plugin-row.tsx`                                      | `Shell · plugins, one failed`     |
+| Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-row.tsx`, `plugin-notices.tsx`                | `Shell · plugins, local problems` |
 | Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`          |
-| Plugins, owner: Remove, Updates and Install from GitHub with a list | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
-| Plugins, desktop on another server: On this machine                 | `plugins.tsx`, `this-machine.tsx`                                    | `Shell · plugins, this machine`   |
+| Plugins, owner: Install from GitHub dialog & Remove dialog          | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
 | `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
@@ -72,84 +71,65 @@ shell; the operating system draws this dialog.
 
 ### Plugins
 
-`plugins.tsx`, at `/settings/plugins`, opened from the Settings menu ("Plugins",
-shown on every server, under Members and Devices) and from the "No plugins
-installed" notice's "Open Settings → Plugins" button or a build or load
-notice's "Open Plugins" button. It belongs to the shell,
-so it works when every plugin has failed. Everyone sees the list; only the
-server's owner (`GET /account` role `owner`) sees Remove, Updates and Install
-from GitHub. The page never names an install script or a repository of its
-own: a repository is typed by the owner or comes from a plugin's recorded
-`source`.
+`plugins.tsx` (with `plugin-row.tsx` and `installed.ts`), at `/settings/plugins`,
+opened from the Settings menu ("Plugins", shown on every server, under Members
+and Devices) and from the "No plugins installed" or build/load notices. It
+belongs to the shell, so it works when every plugin has failed. Everyone sees
+the single installed list; only the workspace owner (`GET /account` role
+`owner`) sees **Check for updates**, the **Update all** bar, per-row
+**Update** / **Remove**, the **Available · from Tokamaq** catalog, and
+**Install from GitHub**.
 
-- It reads `GET /plugins` (`pluginsFolder`, each plugin's `folder` and
-  `source`, `skipped`, `skippedFolders` and `problems`, see `packages/server/PLUGINS.md`)
-  and reads it again whenever the window's plugin catalog changes (the
-  plugin-changed event after a reload), and right after an install or remove.
-- Layout: the Devices column (`max-w-read`, `px-6 py-8`), an intro line, then
-  groups under `text-label text-ink-3` labels: **Plugins folder** (the path
-  in `text-data`, ink), **Installed**, then for the owner **Updates** and
-  **Install from GitHub**, then **On this machine** (below).
-- "Reveal in Finder" (ghost button) sits after the path only in the desktop app
-  on This Mac; it calls `reveal_plugins_folder`, which opens the Runner's
-  plugins folder (it takes no path). In the browser build, or for another
-  server, the path is plain text.
-- Rows: no hairline, `py-3`, a 16 px lead (plug icon in `ink-3`; the failed
-  icon in `removed` for a skipped folder), the name (`text-row` medium; the id
-  when the plugin has no name), then id and version in `text-data ink-3`
-  (the id only when the name differs), the reason (`text-row ink-2`) for a
-  failed one, the folder (`text-data ink-3`), and "From <repo> <release>"
-  (`text-data ink-3`) when it was installed from a release. The trailing status is a
-  quiet `text-label`: "Loaded" in `ink-3`, "Failed" in `removed`; for the owner a
-  small ghost "Remove" follows it on loaded rows. Loaded
-  plugins come first in catalog order, then skipped ones by key.
-- Only the owner sees the Runner's latest problem under its plugin.
-  "Last build failed" or "Last load failed" appears with the local date and
-  time, followed by the message in a selectable monospace block capped
-  at 64 px with scroll. Rows keep their focus and selection when an unrelated
-  plugin changes. The block and notice preview both display plain text: they
-  strip terminal color and other CSI and OSC sequences, normalize line endings,
-  and show hidden controls such as a direction override as `\u202E`.
-  When the Runner cuts the message at 64 KiB and sends
-  `truncated: true`, a quiet `text-label text-ink-3` line below the block says
-  "Output was cut. The full text is in the terminal where the command ran."
-  A loaded row keeps "Loaded" while its previous build runs. If there is no
-  catalog row yet, show the plugin id and the problem after the other rows,
-  without a trailing status. Good local loads, successful manual reloads,
-  release installs, and removals clear the affected details. The Runner keeps
-  problems for up to 64 plugin IDs; skipped folders remain separate.
-- Remove opens the standard dialog: "Remove <name>", the line "<name> stops
-  loading and its build leaves the plugins folder. Its table data stays on this
-  server; its window state, stored files and plugin machines are cleared.",
-  ghost Cancel and a destructive Remove. A refusal (another plugin needs it)
-  shows the server's reason in red inside the dialog.
-- **Updates**: one row per source repository, the repository and its
-  release(s) in `text-data`, the plugin names in `text-row ink-3`, and a ghost
-  "Check for updates", which loads that repository's latest release into the
-  install list below.
-- **Install from GitHub**: two `Input`s in a row (mono; "owner/repo", and
-  "Latest release" for the optional tag) and an outline "Load". The release
-  then shows as "<repo> <tag>" with ghost sm "Select all" / "Select none", and
-  one row per plugin: a `Switch` ("Select <name>") as the lead, name, id and
-  version, description (`ink-2`), "Needs …" (`text-data ink-3`), and the state
-  as a trailing label: "Not installed", "Installed", "Installed <version>" or
-  "Installed from <release>". Not installed and changed plugins start
-  selected. Under the list: "Plugins they need are installed with them." and
-  the primary "Install N plugins". Results follow as compact rows: name,
-  version, the server's reason (`ink-2`) and a trailing "Installed",
-  "Unchanged" or "Failed" (in `removed`).
-- **On this machine** (desktop app on another server only): a line saying
-  agents run plugin actions with this machine's builds, one row per server
-  plugin with a source (name, "<repo> <release>", and "Same build", "Not
-  installed" or "Other build"), an outline "Install on this machine" that
-  installs the missing or different ones on the desktop's own Runner from the
-  same repository and release, and a count of plugins placed on the server
-  by hand.
-- Empty: the folder, then "Plugin builds placed in this folder are loaded."
-- States: "Connecting…", "Loading plugins…", "Loading…" / "Installing…" /
-  "Removing…" on the busy button, "Reading this machine…", the `Unreachable`
-  band, and a red line for any failed read, install, remove or reveal,
-  in the server's words when it sent some.
+- **Stateless single-list model:** Plugins install once on the workspace; every
+  computer that connects gets the same set (desktop Runners auto-fetch and
+  SHA-256-cache matching plugin bundles automatically, so there is no separate
+  "On this machine" section).
+- It reads `GET /plugins` (`pluginsFolder`, each plugin's `folder`, `source`,
+  `description`, `depends`, `entries.local`, `hash`, `skipped`,
+  `skippedFolders`, and `problems`, see `packages/server/PLUGINS.md`) and
+  re-reads whenever the window's plugin catalog changes or after an install or
+  remove.
+- Layout: `max-w-thread` (`760 px`), `px-6 py-8 sm:px-8`.
+  - **Header:** `Plugins` (`text-read` semibold) + workspace subtitle ("Installed
+    once for <workspace>. Every computer that connects gets the same set." or
+    "Installed on this computer." locally). Owner sees status ("Checking…" / "Up
+    to date") and ghost sm **Check for updates** on the right.
+  - **Update bar** (owner only, shown when updates are ready or an install/update
+    batch is running): `surface-tray rounded-md px-4 py-3 inset-ring-edge-soft`.
+    Idle shows "<N> updates ready", release tag, and primary **Update all**.
+    Running swaps the button for "<done> of <total> complete" and a segmented
+    progress bar.
+  - **Installed** (`ul` ringed with `inset-ring-edge-soft`, `divide-y
+    divide-edge-soft`): 32 px mark (`bg-card`, or `bg-removed-tint text-removed`
+    on error), plugin name + description (or plain status/error subtitle),
+    version (`0.6.0 → 0.7.0` when an update exists), right action slot (outline
+    sm **Update**, ghost sm **Remove** when expanded, spinner while installing,
+    or check when done), and a chevron toggle to expand details. On web builds,
+    plugins with a local Runner entry (`entries.local`) show a 14 px computer
+    icon with a tooltip ("Runs on your computer — open Tokamaq Desktop to use")
+    and a quiet footer line naming them.
+  - **Expanded row details** (`bg-tray`, `border-t border-edge-soft`): shows a
+    plain-English error card (with **Try again**, **Copy**, and collapsible
+    **Technical details** for raw contract/load errors), plus Source (`repo ·
+    release` + `Open on GitHub`), Bundle (`<hash> · in workspace storage` +
+    `Copy hash`, or Folder path + `Copy path` locally), and Needs.
+  - **Owner build/load problems:** Only the owner sees the Runner's latest
+    problem under its plugin ("Last build failed" / "Last load failed" with
+    local date/time and a selectable `max-h-16` monospace `role="region"` block
+    sanitized by `formatProblemText`, plus the truncation note when
+    `truncated: true`). Loaded rows keep a quiet "Loaded" label while their
+    previous build runs, and rows keep focus across unrelated catalog updates.
+  - **Available · from Tokamaq** (owner only): catalog plugins not yet installed
+    with one-click outline sm **Install**, plus a quiet ghost sm **Install from
+    GitHub** in the section header that opens `InstallSection` inside a
+    `Dialog.Root` (`max-w-read`).
+  - **Remove** opens `RemoveDialog` ("Remove <name>", saying table data stays on
+    this server, ghost Cancel, destructive Remove, red server refusal on 422).
+- Empty: "No plugins installed yet. Pick from the catalog below or install from
+  GitHub."
+- States: "Connecting…", "Loading plugins…", "Checking…", "Installing…", "Up
+  next", "Removing…", the `Unreachable` band, and a red `role="alert"` for read,
+  install, or remove failures.
 
 ### Connection recovery
 
