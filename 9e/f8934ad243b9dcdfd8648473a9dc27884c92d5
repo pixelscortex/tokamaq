@@ -1,0 +1,16 @@
+packages/ui/src/button.tsx
+  h_51b7a781d7f2c3 41
+design/shell.md
+  h_51b7a781d7f2c3 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ef8934ad243b9dcdfd8648473a9dc27884c92d5",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
