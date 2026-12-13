@@ -728,14 +728,30 @@ pub(super) struct WindowActionOps {
 
 impl WindowActionOps {
     fn new(pool: &Pool, artifact: &Artifact) -> Result<Self, String> {
-        let root = &pool.plugins;
-        let (_, manifest) = crate::artifact::artifact_folder(
-            root,
+        let (root, (_, manifest)) = match crate::artifact::artifact_folder(
+            &pool.plugins,
             &artifact.id,
             &artifact.entry_hash,
             &artifact.code_hash,
-        )
-        .map_err(|error| error.to_string())?;
+        ) {
+            Ok(found) => (pool.plugins.as_path(), found),
+            Err(crate::artifact::ArtifactError::Missing(plugin)) => {
+                if let Some(dir) = crate::artifact::cache_dir(&pool.cache_root, artifact)
+                    && dir.is_dir()
+                    && let Ok(found) = crate::artifact::artifact_folder(
+                        &dir,
+                        &artifact.id,
+                        &artifact.entry_hash,
+                        &artifact.code_hash,
+                    )
+                {
+                    (pool.cache_root.as_path(), found)
+                } else {
+                    return Err(crate::artifact::ArtifactError::Missing(plugin).to_string());
+                }
+            }
+            Err(error) => return Err(error.to_string()),
+        };
         let manifest = serde_json::from_value(manifest)
             .map_err(|error| format!("Invalid plugin manifest: {error}"))?;
         let env = Arc::new(server::ActionEnvironment::from_manifest(root, &manifest));

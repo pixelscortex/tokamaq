@@ -4,6 +4,7 @@ import { launchLocalWorker } from "../host/local";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { TokamaqClient, WebSocketTransport } from "@tokamaq/sdk";
 import { socketProtocols } from "../host/auth";
+import { CachedTransport } from "../host/cached-transport";
 import { endpoint, setRemoteRunner, waitRemoteRunner } from "../host/endpoint";
 import { AuthenticationRejected, syncDisplayName } from "../host/identity";
 import type { ServerEndpoint } from "../plugins/adapter";
@@ -138,8 +139,11 @@ export function createSession(options: SessionOptions): Session {
       if (current !== attempt) return;
 
       const transport = new WebSocketTransport(socket);
-      // Legacy access tokens may open a window without identifying an issued device.
-      const key = desktop && remote && /^[a-f0-9]{64}$/i.test(supplied.token ?? "") ? supplied.token : null;
+      const cachedTransport = new CachedTransport(transport);
+      // Accept both 64-hex device keys and 3-segment Cloud JWTs for remote Runner attachment.
+      const isRunnerCredential = (value: string | null): value is string =>
+        Boolean(value && (/^[a-f0-9]{64}$/i.test(value) || value.split(".").length === 3));
+      const key = desktop && remote && isRunnerCredential(supplied.token) ? supplied.token : null;
       const local = desktop
         ? new LocalFunctions(
             transport,
@@ -148,8 +152,9 @@ export function createSession(options: SessionOptions): Session {
             key ? prepareRemoteRunner(supplied.http, key) : undefined,
           )
         : undefined;
-      const client = new TokamaqClient(transport, local);
+      const client = new TokamaqClient(cachedTransport, local);
       const closeTransport = () => {
+        cachedTransport.dispose();
         void local?.close();
         transport.close();
       };
