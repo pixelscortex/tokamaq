@@ -144,14 +144,14 @@ export function createServers(options: ServersOptions): Servers {
     return all.find((server) => server.id === state().selected) ?? all[0]!;
   };
 
-  const refreshing = new Map<string, Promise<string>>();
+  const refreshing = new Map<string, Promise<{ address: string; token: string }>>();
 
-  const refreshCloudToken = (server: SavedServer): Promise<string> => {
+  const refreshCloudSession = (server: SavedServer): Promise<{ address: string; token: string }> => {
     const existing = refreshing.get(server.id);
     if (existing) return existing;
     const task = (async () => {
       const account = loadPlatformAccount(storage);
-      if (!account) return server.token;
+      if (!account) return { address: server.address, token: server.token };
       const base = server.address.replace(/\/+$/, "");
       let workspaceId = server.platform?.url === account.platformUrl ? server.platform.workspaceId : undefined;
       if (!workspaceId) {
@@ -162,19 +162,22 @@ export function createServers(options: ServersOptions): Servers {
           workspaceId = undefined;
         }
       }
-      if (!workspaceId) return server.token;
+      if (!workspaceId) return { address: server.address, token: server.token };
       try {
         const refreshed = await openPlatformWorkspaceSession(account.platformUrl, workspaceId, account.token);
+        const nextAddress = refreshed.httpUrl.replace(/\/+$/, "");
         const nextPlatform = { url: account.platformUrl, workspaceId };
         update((previous) => ({
           ...previous,
           servers: previous.servers.map((item) =>
-            item.id === server.id ? { ...item, token: refreshed.token, platform: nextPlatform } : item,
+            item.id === server.id
+              ? { ...item, address: nextAddress, token: refreshed.token, platform: nextPlatform }
+              : item,
           ),
         }));
-        return refreshed.token;
+        return { address: nextAddress, token: refreshed.token };
       } catch {
-        return server.token;
+        return { address: server.address, token: server.token };
       }
     })().finally(() => {
       refreshing.delete(server.id);
@@ -245,15 +248,16 @@ export function createServers(options: ServersOptions): Servers {
         if (!options.local) throw new Error("This window has no local server.");
         return options.local();
       }
-      const base = server.address.replace(/\/+$/, "");
+      const isLegacyPathPrefix = /\/w\/[A-Za-z0-9_-]+\/?$/.test(server.address);
+      const resolved =
+        server.kind === "remote" && (isLegacyPathPrefix || jwtExpiresSoon(server.token, 300))
+          ? await refreshCloudSession(server)
+          : { address: server.address, token: server.token };
+      const base = resolved.address.replace(/\/+$/, "");
       const http = new URL(base);
       const wsProtocol = http.protocol === "https:" ? "wss:" : "ws:";
       const ws = `${wsProtocol}//${http.host}${http.pathname.replace(/\/+$/, "")}/ws`;
-      const token =
-        server.kind === "remote" && jwtExpiresSoon(server.token, 300)
-          ? await refreshCloudToken(server)
-          : server.token;
-      return { http: base, ws, token };
+      return { http: base, ws, token: resolved.token };
     },
   };
 }
