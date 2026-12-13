@@ -14,7 +14,7 @@ commands.allow = [
 [[permission]]
 identifier = "allow-sign-in-return"
 description = "Open an HTTPS sign-in page in the system browser."
-commands.allow = ["sign_in_open_browser"]
+commands.allow = ["sign_in_open_browser", "platform_sign_in"]
 
 [[permission]]
 identifier = "allow-reveal-plugins-folder"
