@@ -77,35 +77,70 @@ fn validate_remote(target: &RemoteTarget) -> Result<(), String> {
     // Joined servers live in webview storage. Native can validate the destination,
     // but cannot independently attest that the shell joined it.
     let invalid = || "Expected an HTTPS origin or a loopback HTTP origin".to_owned();
-    let (scheme, authority) = target.origin.split_once("://").ok_or_else(invalid)?;
-    let authority = authority.strip_suffix('/').unwrap_or(authority);
-    if authority.is_empty()
-        || authority.contains(['/', '\\', '@', '?', '#'])
-        || authority.chars().any(char::is_whitespace)
-        || authority.chars().any(char::is_control)
-        || target.origin.len() > 2048
+    if target.origin.len() > 2048
+        || target.origin.chars().any(char::is_whitespace)
+        || target.origin.chars().any(char::is_control)
+        || target.origin.contains(['\\', '@', '?', '#'])
+        || target.origin.contains("/..")
+        || target.origin.contains("/./")
     {
         return Err(invalid());
     }
     let url = tauri::Url::parse(&target.origin).map_err(|_| invalid())?;
-    if url.host_str().is_none() {
+    let Some(host) = url.host_str() else {
+        return Err(invalid());
+    };
+    if !valid_remote_path(url.path()) {
         return Err(invalid());
     }
-    let is_loopback = match url.host_str() {
-        Some("localhost") => true,
-        Some(host) => host
+    let is_loopback = host == "localhost"
+        || host
             .trim_matches(['[', ']'])
             .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback()),
-        None => false,
-    };
-    if !(scheme == "https" || scheme == "http" && is_loopback) {
+            .is_ok_and(|ip| ip.is_loopback());
+    if !(url.scheme() == "https" || url.scheme() == "http" && is_loopback) {
         return Err(invalid());
     }
-    if target.key.len() != 64 || !target.key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !valid_remote_key(&target.key) {
         return Err("Invalid device key".into());
     }
     Ok(())
+}
+
+fn valid_remote_path(path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(id) = trimmed.strip_prefix("/w/") else {
+        return false;
+    };
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn valid_remote_key(key: &str) -> bool {
+    if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return true;
+    }
+    if key.len() > 4096 {
+        return false;
+    }
+    let mut parts = key.split('.');
+    let valid_part = |part: Option<&str>| {
+        part.is_some_and(|p| {
+            !p.is_empty()
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    };
+    valid_part(parts.next())
+        && valid_part(parts.next())
+        && valid_part(parts.next())
+        && parts.next().is_none()
 }
 
 #[tauri::command]
@@ -173,12 +208,17 @@ mod tests {
         };
         for origin in [
             "https://server.example",
+            "https://ws-stage.tokamaq.app/w/fb988279afab",
             "http://127.0.0.1:43123",
             "http://[::1]:43123/",
         ] {
             target.origin = origin.to_owned();
             assert!(validate_remote(&target).is_ok(), "{origin}");
         }
+        target.origin = "https://ws-stage.tokamaq.app/w/fb988279afab".into();
+        target.key = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1MSJ9.sig_123-abc".into();
+        assert!(validate_remote(&target).is_ok());
+        target.key = "a".repeat(64);
         for origin in [
             "wss://server.example",
             "http://server.example",

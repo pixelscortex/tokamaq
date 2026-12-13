@@ -24,7 +24,7 @@ pub(super) async fn upgrade(
     let (identity, revoked) =
         if let Some((id, plugin, revoked)) = adapter.identities.authenticate_plugin_machine(key) {
             (Identity::Plugin { id, plugin }, revoked)
-        } else if let Some(auth) = adapter.identities.authenticate(key)
+        } else if let Some(auth) = authenticate_bearer(&adapter, key).await
             && let Some(revoked) = adapter.identities.issued_device(&auth)
         {
             (Identity::Person(auth), revoked)

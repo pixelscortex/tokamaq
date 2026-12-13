@@ -170,7 +170,24 @@ fn read_secret(path: &Path) -> anyhow::Result<String> {
 }
 
 fn valid_secret(token: &str) -> bool {
-    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+    if token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return true;
+    }
+    if token.len() > 4096 {
+        return false;
+    }
+    let mut parts = token.split('.');
+    let valid_part = |part: Option<&str>| {
+        part.is_some_and(|p| {
+            !p.is_empty()
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    };
+    valid_part(parts.next())
+        && valid_part(parts.next())
+        && valid_part(parts.next())
+        && parts.next().is_none()
 }
 
 async fn signals(stop: CancellationToken) -> std::io::Result<()> {

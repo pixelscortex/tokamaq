@@ -46,17 +46,38 @@ impl Config {
     }
 }
 
+fn workspace_prefix(path: &str) -> Result<String> {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if let Some(id) = trimmed.strip_prefix("/w/")
+        && !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Ok(trimmed.to_owned());
+    }
+    bail!("Server address must be an origin or /w/<workspaceId> path without query or fragment")
+}
+
 fn machine_url(address: &str) -> Result<reqwest::Url> {
+    ensure!(
+        !address.contains("/..") && !address.contains("/./"),
+        "Server address must not contain relative path segments"
+    );
     let mut url =
         reqwest::Url::parse(address).map_err(|_| anyhow::anyhow!("Invalid server URL"))?;
     ensure!(
         url.username().is_empty()
             && url.password().is_none()
             && url.query().is_none()
-            && url.fragment().is_none()
-            && url.path() == "/",
-        "Server address must be an origin without credentials, path, query or fragment"
+            && url.fragment().is_none(),
+        "Server address must be an origin without credentials, query or fragment"
     );
+    let prefix = workspace_prefix(url.path())?;
     let scheme = match url.scheme() {
         "http" | "ws" => {
             ensure!(
@@ -76,7 +97,7 @@ fn machine_url(address: &str) -> Result<reqwest::Url> {
     };
     url.set_scheme(scheme)
         .map_err(|_| anyhow::anyhow!("Invalid server scheme"))?;
-    url.set_path(machine_wire::PATH);
+    url.set_path(&format!("{prefix}{}", machine_wire::PATH));
     Ok(url)
 }
 
@@ -127,7 +148,12 @@ pub(super) async fn desktop(
     workspace
         .set_scheme(scheme)
         .map_err(|_| anyhow::anyhow!("Invalid workspace scheme"))?;
-    workspace.set_path("/ws");
+    let prefix = url
+        .path()
+        .strip_suffix(machine_wire::PATH)
+        .unwrap_or_default()
+        .to_owned();
+    workspace.set_path(&format!("{prefix}/ws"));
     reconnect(
         local,
         &url,
