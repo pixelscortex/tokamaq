@@ -1,0 +1,25 @@
+app/src/host/cloud.ts
+  s_ccf0870b4c46ee::t_aeb186270bbd08 82-99
+app/src/host/saved-servers.ts
+  s_ccf0870b4c46ee::t_3a7a646f97a143 22-26
+app/src/host/servers.ts
+  s_ccf0870b4c46ee::t_017144cfa5d866 2,22-28,147-185,203,211,252-256
+app/src/shell/switcher.tsx
+  s_ccf0870b4c46ee::t_f18bd37175f9f4 158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "46ed6e1aba083289ad4eadfd27460b64b1449cbc",
+  "prompts": {},
+  "sessions": {
+    "s_ccf0870b4c46ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26df0-f7c5-78b2-9299-52bf342e292c",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
