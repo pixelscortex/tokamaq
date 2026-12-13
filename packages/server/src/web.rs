@@ -15,6 +15,7 @@ pub struct HostedWeb {
     pub(crate) directory: PathBuf,
     pub(crate) origin: String,
     pub(crate) public_origin: Option<String>,
+    pub(crate) base_href: String,
 }
 
 impl HostedWeb {
@@ -34,10 +35,16 @@ impl HostedWeb {
             Some(origin) => origin.clone(),
             None => parse_public_url(&format!("http://{listen}"))?,
         };
+        let base_href = std::env::var("TOKAMAQ_WORKSPACE_ID")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map_or_else(|| "/".to_owned(), |id| format!("/w/{id}/"));
         Ok(Some(Self {
             directory,
             public_origin,
             origin,
+            base_href,
         }))
     }
 }
@@ -104,6 +111,12 @@ pub(crate) async fn shell(State(web): State<HostedWeb>, uri: Uri) -> Response {
     let Ok(bytes) = tokio::fs::read(&file).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let is_index = file.file_name().is_some_and(|name| name == "index.html");
+    let bytes = if is_index {
+        inject_base_href(bytes, &web.base_href)
+    } else {
+        bytes
+    };
     let hashed = relative.starts_with("assets")
         && file
             .file_stem()
@@ -138,9 +151,32 @@ pub(crate) async fn shell(State(web): State<HostedWeb>, uri: Uri) -> Response {
         .into_response()
 }
 
+fn inject_base_href(bytes: Vec<u8>, base_href: &str) -> Vec<u8> {
+    let Ok(html) = String::from_utf8(bytes.clone()) else {
+        return bytes;
+    };
+    if html.contains("<base ") || !html.contains("<head>") {
+        return bytes;
+    }
+    html.replacen(
+        "<head>",
+        &format!("<head>\n    <base href=\"{base_href}\" />"),
+        1,
+    )
+    .into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn injects_workspace_base_href_into_index_html() {
+        let html = "<!doctype html><html><head><title>Tokamaq</title></head><body></body></html>";
+        let out =
+            String::from_utf8(inject_base_href(html.as_bytes().to_vec(), "/w/ws_abc/")).unwrap();
+        assert!(out.contains(r#"<base href="/w/ws_abc/" />"#));
+    }
 
     #[tokio::test]
     async fn shell_fallback_cache_types_and_traversal() {
@@ -157,6 +193,7 @@ mod tests {
             directory: std::fs::canonicalize(root).unwrap(),
             origin: "https://example.test".into(),
             public_origin: Some("https://example.test".into()),
+            base_href: "/".into(),
         };
         for path in ["/", "/chat/thread/123", "/p/org.plugin", "/index.html"] {
             let response = shell(State(web.clone()), path.parse().unwrap()).await;

@@ -110,6 +110,7 @@ fn invalid(message: impl Into<String>) -> Error {
 mod artifact;
 mod assets;
 mod catalog;
+pub(crate) mod cloud_sync;
 pub(crate) mod install;
 pub(crate) mod release;
 pub(crate) use catalog::runner_provider_routes;

@@ -95,14 +95,26 @@ impl StorageBroker {
     }
 
     pub(crate) async fn upload_part(&self, file: &FileRecord, part: &Path) -> io::Result<()> {
+        self.upload_blob(&file.id, part, file.size, &file.content_type, &file.sha256)
+            .await
+    }
+
+    pub(crate) async fn upload_blob(
+        &self,
+        file_id: &str,
+        part: &Path,
+        size: u64,
+        content_type: &str,
+        sha256: &str,
+    ) -> io::Result<()> {
         let presigned = self
             .post_json::<_, PresignResponse>(
                 "/presign-put",
                 &PresignPutRequest {
-                    file_id: &file.id,
-                    size: file.size,
-                    content_type: &file.content_type,
-                    sha256: &file.sha256,
+                    file_id,
+                    size,
+                    content_type,
+                    sha256,
                 },
             )
             .await?;
@@ -111,8 +123,8 @@ impl StorageBroker {
         let response = self
             .client
             .put(&presigned.url)
-            .header(reqwest::header::CONTENT_LENGTH, file.size)
-            .header(reqwest::header::CONTENT_TYPE, &file.content_type)
+            .header(reqwest::header::CONTENT_LENGTH, size)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(body)
             .send()
             .await
@@ -127,10 +139,7 @@ impl StorageBroker {
             .client
             .post(format!("{}/confirm", self.base_url))
             .bearer_auth(&self.token)
-            .json(&ConfirmPutRequest {
-                file_id: &file.id,
-                size: file.size,
-            })
+            .json(&ConfirmPutRequest { file_id, size })
             .send()
             .await
             .map_err(io::Error::other)?;

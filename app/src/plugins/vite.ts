@@ -87,7 +87,7 @@ export function pluginModules(): Plugin {
     },
     generateBundle(_options, bundle) {
       const imports = Object.fromEntries(
-        [...chunks].map(([name, ref]) => [name, `/${this.getFileName(ref)}`]),
+        [...chunks].map(([name, ref]) => [name, `./${this.getFileName(ref)}`]),
       );
       const { json, hash } = importMap(imports);
       for (const asset of Object.values(bundle))

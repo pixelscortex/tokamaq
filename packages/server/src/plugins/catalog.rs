@@ -35,14 +35,22 @@ impl Catalog {
         )
     }
 
-    pub(crate) fn read_at_startup(root: &Path, directory: Option<&Path>) -> Result<Self, Error> {
+    pub(crate) fn read_at_startup_with_sources(
+        root: &Path,
+        directory: Option<&Path>,
+        cloud_sources: Option<Sources>,
+    ) -> Result<Self, Error> {
         let install_order = read_install_order(directory)?;
+        let mut sources = install::read_sources(directory)?;
+        if let Some(cloud_sources) = cloud_sources {
+            sources.extend(cloud_sources);
+        }
         Self::read_in_directory(
             root,
             None,
             directory.unwrap_or(root.parent().unwrap_or(root)),
             &install_order,
-            install::read_sources(directory)?,
+            sources,
         )
     }
 

@@ -12,6 +12,24 @@ struct Startup {
     plugin_root: Option<std::path::PathBuf>,
 }
 
+async fn hydrate_cloud_plugins(
+    root: &std::path::Path,
+    database: &Database,
+) -> Result<Option<crate::plugins::install::Sources>, Error> {
+    let Some(remote) = database.remote() else {
+        return Ok(None);
+    };
+    let Some(broker) = crate::storage::StorageBroker::from_env()
+        .map_err(|error| Error::Invalid(format!("Storage broker config: {error}")))?
+    else {
+        return Ok(None);
+    };
+    let sources = crate::plugins::cloud_sync::hydrate(root, &remote, &broker)
+        .await
+        .map_err(|error| Error::Invalid(format!("Hydrate cloud plugins: {error}")))?;
+    Ok(Some(sources))
+}
+
 impl Server {
     pub async fn load(
         database: Database,
@@ -110,11 +128,19 @@ impl Server {
         root: &std::path::Path,
         policy: StartupPolicy,
     ) -> Result<Self, Error> {
+        let cloud_sources = match hydrate_cloud_plugins(root, &database).await {
+            Ok(sources) => sources,
+            Err(error) => return Err(startup_error(&mut database, error).await),
+        };
         if let Err(error) = Box::pin(crate::plugins::install::recover(root, &database)).await {
             let error = Error::Invalid(format!("Recover plugin folders: {error}"));
             return Err(startup_error(&mut database, error).await);
         }
-        let loaded = match crate::plugins::Catalog::read_at_startup(root, database.directory()) {
+        let loaded = match crate::plugins::Catalog::read_at_startup_with_sources(
+            root,
+            database.directory(),
+            cloud_sources,
+        ) {
             Ok(catalog) => crate::plugins::Loaded::load(catalog, &pool, policy).await,
             Err(error) => Err(error),
         };

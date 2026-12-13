@@ -1,5 +1,6 @@
 //! Host-owned file storage. The coordinator owns metadata; HTTP moves bytes.
 mod broker;
+pub(crate) use broker::StorageBroker;
 pub(crate) mod http;
 mod records;
 mod uploads;

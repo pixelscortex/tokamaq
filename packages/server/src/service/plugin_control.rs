@@ -331,6 +331,18 @@ impl Coordinator {
             return Err(Failure::release(error.to_string()));
         }
         folders.finish();
+        if let Some(remote) = self.database.remote()
+            && let Some(broker) = self.storage_folder.broker()
+        {
+            let sources = self
+                .plugins
+                .as_ref()
+                .map(|loaded| loaded.catalog.sources.clone())
+                .unwrap_or_default();
+            crate::plugins::cloud_sync::persist(root, &sources, &remote, broker)
+                .await
+                .map_err(|error| Failure::local(format!("Persist cloud plugins: {error}")))?;
+        }
         Ok(())
     }
 
