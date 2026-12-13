@@ -1,0 +1,14 @@
+app/src-tauri/permissions/main-window.toml
+  h_51b7a781d7f2c3 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3a41dd0a378393433f78250406fbbc3bbe808cbc",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
