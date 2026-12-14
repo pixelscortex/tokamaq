@@ -8,6 +8,7 @@ members = [
   "app/src-tauri",
   "packages/worker",
   "packages/host",
+  "packages/telemetry",
 ]
 resolver = "3"
 

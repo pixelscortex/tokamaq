@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { authCaller } from "@tokamaq/sdk";
 import { Icon, Menu } from "@tokamaq/ui";
+import { getDevtoolsStatus, setDevtoolsEnabled } from "../devtools/bridge";
 import { useShell } from "./context";
 import { shellIcons } from "./icons";
 import { shellPages } from "./pages";
@@ -18,6 +19,8 @@ function MenuItemWithIcon(props: { value: string; icon: string; label: string })
 
 export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
   const shell = useShell();
+  const [bridgeEnabled, setBridgeEnabled] = createSignal<boolean>();
+  void getDevtoolsStatus().then((status) => setBridgeEnabled(status?.enabled));
   const pages = () => {
     const connection = shell.session.connection();
     return connection.state === "connected"
@@ -37,6 +40,12 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
   const owner = () => shell.servers.current().kind === "local" || role() === "owner";
 
   function handleAction(value: string) {
+    if (value === "devtools") {
+      void setDevtoolsEnabled(!bridgeEnabled()).then((status) => {
+        if (status) setBridgeEnabled(status.enabled);
+      });
+      return;
+    }
     const page = pages().find((view) => value === "view:" + view.route);
     if (page) shell.navigation.openView(page);
     if (value === "kit") shell.navigation.go("/kit");
@@ -76,6 +85,13 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
           )}
         </For>
         <MenuItemWithIcon value="kit" icon={shellIcons.palette} label="UI kit" />
+        <Show when={bridgeEnabled() !== undefined}>
+          <Menu.Item value="devtools">
+            <Icon path={shellIcons.braces} class="shrink-0 text-ink-2" />
+            DevTools bridge
+            <span class="ms-auto ps-4 text-ink-2">{bridgeEnabled() ? "On" : "Off"}</span>
+          </Menu.Item>
+        </Show>
       </Menu.Content>
     </Menu.Root>
   );

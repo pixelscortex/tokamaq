@@ -25,3 +25,14 @@ commands.allow = ["reveal_plugins_folder"]
 identifier = "allow-choose-project-folder"
 description = "Choose one project folder in the native directory dialog."
 commands.allow = ["choose_project_folder"]
+
+[[permission]]
+identifier = "allow-devtools-bridge"
+description = "Connect the main window to the local bundled DevTools control and diagnostic bridge."
+commands.allow = [
+  "devtools_attach",
+  "devtools_reply",
+  "devtools_push",
+  "devtools_status",
+  "devtools_set_enabled",
+]

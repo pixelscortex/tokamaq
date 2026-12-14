@@ -79,15 +79,31 @@ pub(crate) struct DistinctCount {
 
 impl Coordinator {
     pub(super) async fn inspect_database(&mut self, request: DatabaseInspect) {
+        use tokamaq_telemetry::tracing::{self, Instrument as _};
         match request {
             DatabaseInspect::Tables(fallback_schema, reply) => {
-                let _ = reply.send(self.inspect_tables(fallback_schema.as_ref()).await);
+                let span = tracing::info_span!("database.inspect_tables");
+                let _ = reply.send(
+                    self.inspect_tables(fallback_schema.as_ref())
+                        .instrument(span)
+                        .await,
+                );
             }
             DatabaseInspect::Rows(query, fallback_schema, reply) => {
-                let _ = reply.send(self.inspect_rows(query, fallback_schema.as_ref()).await);
+                let span = tracing::info_span!(
+                    "database.inspect_rows",
+                    plugin = %query.plugin,
+                    table = %query.table,
+                );
+                let _ = reply.send(
+                    self.inspect_rows(query, fallback_schema.as_ref())
+                        .instrument(span)
+                        .await,
+                );
             }
             DatabaseInspect::Record(id, reply) => {
-                let _ = reply.send(self.inspect_record(&id).await);
+                let span = tracing::info_span!("database.inspect_record");
+                let _ = reply.send(self.inspect_record(&id).instrument(span).await);
             }
         }
     }

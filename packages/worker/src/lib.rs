@@ -66,6 +66,7 @@ pub const WORKER_CAPACITY: usize = 128;
 
 #[cfg(not(windows))]
 fn spawn_child(command: &mut tokio::process::Command, keep: Option<i32>) -> std::io::Result<Child> {
+    tokamaq_telemetry::inject_traceparent_env(command.as_std_mut());
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     inherit_only(command.as_std_mut(), keep)?;
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]

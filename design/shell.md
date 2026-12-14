@@ -36,7 +36,10 @@ Settings lists core workspace primitives with leading 16 px icons — Members
 (owners and local This Mac) — followed by connected plugin views with
 `placement: "settings"` (each with its icon) and UI kit. They open as tabs and
 remain searchable, without duplicating their icons in the rail. See Shell ·
-Plugin settings on the App 1:1 page.
+Plugin settings on the App 1:1 page. On desktop only, a final **DevTools bridge**
+row shows On or Off and toggles the local bridge for this session. It starts
+on unless disabled at launch. Like the window controls, this row is absent
+from the browser capture used for Paper.
 
 Not drawn yet: devices on This Mac ("Devices are managed on a shared server."), devices loading or reconnecting, members on This Mac ("Members are managed on a shared server."), the server menu, the search palette, connecting, can't reach a server (without the dialog), no
 plugins, nothing here, the quit dialog, the add-member and rename dialogs,

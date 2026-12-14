@@ -442,6 +442,11 @@ fn log_listening(address: SocketAddr, authenticated: bool, hosted: bool) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let _telemetry = tokamaq_telemetry::init("tokamaq-server");
+    run().await
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let Some(Configuration {
         mut data,
         listen,
@@ -470,6 +475,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         hosted_token
     };
+    tokamaq_telemetry::set_dir(data.join("telemetry"));
     let storage = match server::data::RemoteConfig::from_env()? {
         Some(remote) => Storage::Remote(remote),
         None => Storage::Disk(data.clone()),
@@ -516,7 +522,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         identities,
     )
     .await;
-    let closed = backend.close().await;
+    finish_shutdown(serving, backend.close().await, local)
+}
+
+fn finish_shutdown(
+    serving: std::io::Result<()>,
+    closed: Result<(), server::Error>,
+    local: Option<PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if closed.is_ok()
         && let Some(directory) = local
     {

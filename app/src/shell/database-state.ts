@@ -80,13 +80,15 @@ function useRows(
   query: () => { sel?: Selection; index: string; order: "asc" | "desc"; filter?: TableFilter; tick: number },
   onError: (error: string | undefined) => void,
 ) {
-  const [rowsData, setRowsData] = createSignal<TableRowsResponse>();
-  const [rowsLoading, setRowsLoading] = createSignal(false);
-  const [loadingMore, setLoadingMore] = createSignal(false);
+  const [rowsData, setRowsData] = createSignal<TableRowsResponse | undefined>(undefined, { ownedWrite: true });
+  const [rowsLoading, setRowsLoading] = createSignal(false, { ownedWrite: true });
+  const [loadingMore, setLoadingMore] = createSignal(false, { ownedWrite: true });
   const slot: Slot = {};
   createEffect(query, ({ sel, index, order, filter }) => {
-    if (!sel) return;
     const signal = nextSignal(slot);
+    setLoadingMore(false);
+    setRowsData(undefined);
+    if (!sel) return;
     setRowsLoading(true);
     const params = { ...sel, index: index || undefined, order, filter, limit: 50, offset: 0 };
     void fetchTableRows(endpoint, params, signal).then((res) => {
@@ -100,10 +102,13 @@ function useRows(
   async function loadMore() {
     const { sel, index, order, filter } = query();
     const current = rowsData();
+    const signal = slot.current?.signal;
+    if (!signal || signal.aborted || loadingMore() || rowsLoading()) return;
     if (!sel || !current?.hasMore || current.nextOffset === undefined) return;
     setLoadingMore(true);
     const params = { ...sel, index: index || undefined, order, filter, limit: 50, offset: current.nextOffset };
-    const res = await fetchTableRows(endpoint, params, new AbortController().signal);
+    const res = await fetchTableRows(endpoint, params, signal);
+    if (signal.aborted) return;
     setLoadingMore(false);
     if (res.ok) setRowsData({ ...res.data, rows: [...current.rows, ...res.data.rows] });
   }
@@ -112,7 +117,7 @@ function useRows(
 
 export function useDatabaseState(endpoint: Endpoint) {
   const [groups, setGroups] = createSignal<PluginTableGroup[]>([]);
-  const [tablesLoading, setTablesLoading] = createSignal(true);
+  const [tablesLoading, setTablesLoading] = createSignal(true, { ownedWrite: true });
   const [error, setError] = createSignal<string>();
   const [selected, setSelected] = createSignal<Selection>();
   const [mode, setMode] = createSignal<DatabaseMode>("data");

@@ -74,6 +74,17 @@
         "solid-js",
       ],
     },
+    "packages/devtools": {
+      "name": "@tokamaq/devtools",
+      "version": "0.1.0-dev.1",
+      "bin": {
+        "tokamaq-devtools": "./src/cli.ts",
+      },
+      "devDependencies": {
+        "@types/node": "26.6.6",
+        "typescript": "5.9.3",
+      },
+    },
     "packages/runtime": {
       "name": "@tokamaq/runtime",
       "version": "0.1.0-dev.1",
@@ -594,6 +605,8 @@
     "@tokamaq/app": ["@tokamaq/app@workspace:app"],
 
     "@tokamaq/build": ["@tokamaq/build@workspace:packages/build"],
+
+    "@tokamaq/devtools": ["@tokamaq/devtools@workspace:packages/devtools"],
 
     "@tokamaq/runtime": ["@tokamaq/runtime@workspace:packages/runtime"],
 

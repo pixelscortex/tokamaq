@@ -218,6 +218,7 @@ async fn check_plugin_host() -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let _telemetry = tokamaq_telemetry::init("tokamaq-runner");
     let Some(mode) = Config::read()? else {
         return Ok(());
     };
@@ -230,6 +231,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn run_embedded(config: Config, stop: CancellationToken) -> anyhow::Result<()> {
+    tokamaq_telemetry::set_dir(config.data.join("telemetry"));
     let (send, commands) = watch::channel(tokamaq_worker::runner::RemoteCommand::default());
     let token = access(&config, send, stop.clone())?;
     check_plugin_host().await?;

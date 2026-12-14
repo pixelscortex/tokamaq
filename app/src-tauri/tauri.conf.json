@@ -34,7 +34,8 @@
             "allow-runner-and-quit",
             "allow-sign-in-return",
             "allow-reveal-plugins-folder",
-            "allow-choose-project-folder"
+            "allow-choose-project-folder",
+            "allow-devtools-bridge"
           ]
         },
         {

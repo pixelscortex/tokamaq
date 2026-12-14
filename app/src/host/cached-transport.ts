@@ -71,7 +71,7 @@ export class CachedTransport implements ClientTransport {
 
   subscribe(name: string, args: JsonValue, onEvent: Observer): () => void {
     const key = cacheKey(name, args);
-    let entry = this.#active.get(key);
+    const entry = this.#active.get(key);
 
     if (entry && !entry.terminated) {
       this.#cancelIdle(entry);

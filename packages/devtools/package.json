@@ -1,0 +1,17 @@
+{
+  "name": "@tokamaq/devtools",
+  "version": "0.1.0-dev.1",
+  "type": "module",
+  "bin": {
+    "tokamaq-devtools": "./src/cli.ts"
+  },
+  "files": ["src", "SKILL.md"],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "5.9.3"
+  }
+}

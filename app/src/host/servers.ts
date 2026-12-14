@@ -64,7 +64,7 @@ function isPrefixedOrigin(origin: string): boolean {
   return Boolean(parsed.pathname && parsed.pathname !== "/");
 }
 
-function consumeHostedJwtFromLocation(origin: string): string | undefined {
+function consumeHostedJwtFromLocation(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const path = window.location.pathname.replace(/\/+$/, "");
   if (!path.endsWith("/join")) return undefined;
@@ -85,7 +85,7 @@ export function createServers(options: ServersOptions): Servers {
   // Signal writes apply at the next flush; `latest` lets a save be selected right away.
   let latest = loadServers(storage);
   if (options.origin) {
-    const bootstrapJwt = consumeHostedJwtFromLocation(options.origin);
+    const bootstrapJwt = consumeHostedJwtFromLocation();
     if (bootstrapJwt) {
       const origin = options.origin;
       const existing = latest.servers.find((server) => server.address === origin);

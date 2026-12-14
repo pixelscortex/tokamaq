@@ -14,6 +14,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "s
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 server = { path = "../server" }
+tokamaq-telemetry = { path = "../telemetry" }
 sha2 = "0.10.9"
 tempfile = "3.27.0"
 tokamaq-worker = { path = "../worker" }

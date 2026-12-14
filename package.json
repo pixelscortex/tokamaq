@@ -4,6 +4,7 @@
   "workspaces": [
     "app",
     "packages/build",
+    "packages/devtools",
     "packages/sdk",
     "packages/runtime",
     "packages/ui",

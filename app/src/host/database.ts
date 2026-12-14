@@ -1,3 +1,4 @@
+import { beginUiOperation } from "../devtools/recorder";
 import { bearerHeaders } from "./auth";
 import { endpointUrl, type Endpoint } from "./endpoint";
 
@@ -69,7 +70,7 @@ export interface RecordLookupResponse {
 
 export type DatabaseResult<T> = { ok: true; data: T } | { ok: false; forbidden?: boolean; error: string };
 
-function withTimeout(signal: AbortSignal, ms: number): { signal: AbortSignal; done: () => void } {
+function withTimeout(signal: AbortSignal, ms: number) {
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort(signal.reason);
   if (signal.aborted) {
@@ -77,9 +78,11 @@ function withTimeout(signal: AbortSignal, ms: number): { signal: AbortSignal; do
   } else {
     signal.addEventListener("abort", onAbort, { once: true });
   }
-  const timer = setTimeout(() => ctrl.abort(new Error("Request timed out")), ms);
+  const timeout = new Error("Request timed out");
+  const timer = setTimeout(() => ctrl.abort(timeout), ms);
   return {
     signal: ctrl.signal,
+    timedOut: () => ctrl.signal.reason === timeout,
     done: () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
@@ -88,7 +91,13 @@ function withTimeout(signal: AbortSignal, ms: number): { signal: AbortSignal; do
 }
 
 async function readJson<T>(endpoint: Endpoint, url: URL, signal: AbortSignal): Promise<DatabaseResult<T>> {
+  const op = beginUiOperation("shell.database", "GET", {
+    path: url.pathname,
+    origin: url.origin,
+    hasToken: Boolean(endpoint.token),
+  });
   const req = withTimeout(signal, 15_000);
+  let status: number | undefined;
   try {
     const response = await fetch(url, {
       method: "GET",
@@ -98,18 +107,30 @@ async function readJson<T>(endpoint: Endpoint, url: URL, signal: AbortSignal): P
       credentials: "omit",
       redirect: "error",
     });
-    if (response.status === 401 || response.status === 403) {
+    status = response.status;
+    if (status === 401 || status === 403) {
+      op.end({ status });
       return { ok: false, forbidden: true, error: "Only workspace owners can inspect the database." };
     }
     if (!response.ok) {
       const body = await response.json().catch(() => undefined);
+      req.signal.throwIfAborted();
+      op.end({ status });
       const kind = typeof body?.kind === "string" ? body.kind : `Request failed (${response.status})`;
       return { ok: false, error: kind };
     }
-    return { ok: true, data: (await response.json()) as T };
+    const data = (await response.json()) as T;
+    op.end({ status });
+    return { ok: true, data };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach the server.";
-    return { ok: false, error: message || "Could not reach the server." };
+    if (req.signal.aborted) {
+      const message = req.timedOut() ? "Request timed out" : "Aborted by caller";
+      op.abort(message, { status });
+      return { ok: false, error: message };
+    }
+    const message = err instanceof Error && err.message ? err.message : "Could not reach the server.";
+    op.fail(endpoint.token ? message.replaceAll(endpoint.token, "[redacted]") : message, { status });
+    return { ok: false, error: message };
   } finally {
     req.done();
   }

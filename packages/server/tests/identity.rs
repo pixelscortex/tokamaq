@@ -88,6 +88,7 @@ fn hosted_members_have_distinct_callers_and_revocation_closes_sockets() {
                 identities.clone(),
             ));
             let client = reqwest::Client::new();
+            assert_owner_export(&client, &http, owner).await;
             let mut sockets = Vec::new();
             let mut users = Vec::new();
             let mut tokens = Vec::new();
@@ -203,8 +204,17 @@ async fn verify_member(client: &reqwest::Client, http: &str, name: &str) -> (Soc
     );
     (socket, user, token)
 }
+async fn assert_owner_export(client: &reqwest::Client, http: &str, owner: &str) {
+    let url = format!("{http}/diagnostics/export");
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 401);
+    let response = client.get(url).bearer_auth(owner).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "application/x-ndjson");
+}
+
 async fn assert_member_forbidden(client: &reqwest::Client, http: &str, token: &str) {
     for (method, path) in [
+        (reqwest::Method::GET, "/diagnostics/export"),
         (reqwest::Method::GET, "/members"),
         (reqwest::Method::POST, "/members"),
         (reqwest::Method::POST, "/members/owner/revoke"),

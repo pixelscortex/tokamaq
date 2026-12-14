@@ -42,6 +42,7 @@ use tokio_util::{
 pub use crate::web::HostedWeb;
 
 mod database;
+mod diagnostics;
 mod machine;
 mod members;
 mod plugin_releases;
@@ -356,7 +357,8 @@ fn routes(adapter: Adapter, worker: Option<axum::routing::MethodRouter>) -> Rout
         .route(storage_http::FILE, get(download_file).head(download_file))
         .route("/plugins/{id}/{revision}/assets/{*name}", get(plugin_asset))
         .route("/plugins/{id}/runner/{file}", get(plugin_runner_asset))
-        .merge(database::routes());
+        .merge(database::routes())
+        .merge(diagnostics::routes());
     if adapter.hosted {
         app = app
             .route("/health", get(|| async { "ok" }))
@@ -457,6 +459,37 @@ async fn flush_last_seen(identities: Arc<Identities>) {
 async fn authorize(
     State(adapter): State<Adapter>,
     headers: HeaderMap,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    use tokamaq_telemetry::{OpenTelemetrySpanExt as _, tracing, tracing::Instrument as _};
+
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str)
+        .unwrap_or("unmatched");
+    let method = request.method().as_str().to_owned();
+    let span = tracing::info_span!(
+        "http.request",
+        method = %method,
+        route = %route,
+        status = tracing::field::Empty,
+    );
+    if let Some(tp) = headers.get("traceparent").and_then(|v| v.to_str().ok()) {
+        let parent = tokamaq_telemetry::extract_traceparent(tp);
+        let _ = span.set_parent(parent);
+    }
+    let response = authorize_inner(adapter, headers, request, next)
+        .instrument(span.clone())
+        .await;
+    span.record("status", response.status().as_u16());
+    response
+}
+
+async fn authorize_inner(
+    adapter: Adapter,
+    headers: HeaderMap,
     mut request: axum::extract::Request,
     next: Next,
 ) -> Response {
@@ -465,7 +498,7 @@ async fn authorize(
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
     let members_route = adapter.hosted && members::matches_path(path);
-    let database_route = database::matches_path(path);
+    let database_route = database::matches_path(path) || diagnostics::matches_path(path);
     let local_edit = plugin_releases::matches_local_path(path);
     let release_route = local_edit || plugin_releases::matches_path(path);
     let worker_route = path == Some(RUNNER_WORKER_PATH);
@@ -658,6 +691,7 @@ fn allows_request_origin(
         )
     ) || plugin_releases::matches_path(matched)
         || database::matches_path(matched)
+        || diagnostics::matches_path(matched)
         || (adapter.hosted && members::matches_path(matched))
         || matches!(path, "/account" | "/ws" | "/plugins")
         || path.starts_with("/devices/")
@@ -723,11 +757,11 @@ fn preflight_route(path: Option<&str>) -> Option<(&'static str, &'static str)> {
             | PLUGIN_MACHINE_STREAM_PATH
             | "/plugins"
             | plugin_releases::AVAILABLE
-            | "/plugins/{id}/{revision}/assets/{*name}"
-            | database::TABLES
-            | database::TABLE_ROWS
-            | database::RECORD,
+            | "/plugins/{id}/{revision}/assets/{*name}",
         ) => Some(("GET", "authorization")),
+        path if database::matches_path(path) || diagnostics::matches_path(path) => {
+            Some(("GET", "authorization, traceparent"))
+        }
         Some(plugin_releases::INSTALL | plugin_releases::REMOVE | "/plugins/{id}/reload") => {
             Some(("POST", "authorization, content-type"))
         }

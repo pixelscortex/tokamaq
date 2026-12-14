@@ -68,6 +68,7 @@ surrealdb-idx = { version = "=4.0.0", default-features = false, features = ["vec
 surrealdb-kvs = { version = "=4.0.0", default-features = false }
 surrealdb-kvs-any = { version = "=4.0.0", default-features = false, features = ["kv-mem", "kv-surrealkv"] }
 engine = { path = "../engine" }
+tokamaq-telemetry = { path = "../telemetry" }
 tokamaq-worker = { path = "../worker", default-features = false }
 # Decode the plugin host's JSON frames without changing their JavaScript numbers.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

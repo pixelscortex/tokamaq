@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { Outlet, type AnyRouter } from "@tanstack/solid-router";
 import { RegionProvider, ShortcutContext, usePageTitleValue, useRegionFilled } from "@tokamaq/sdk/client";
 import { Button, Toast, icons } from "@tokamaq/ui";
+import { registerShellInspector } from "../devtools/bridge";
 import { nameFromHost } from "../host/invite";
 import { checkAccess, reach } from "../host/reach";
 import { createServers, defaultServers, type Servers } from "../host/servers";
@@ -58,6 +59,7 @@ function Body(props: ShellProps): JSX.Element {
   });
   const shell = createShellState(props.routing.router, session, servers);
   const navigation = shell.navigation;
+  inspectShell(shell);
   return (
     <ShellContext value={shell}>
       <ShortcutContext value={shell.shortcuts}>
@@ -78,6 +80,51 @@ function Body(props: ShellProps): JSX.Element {
       </ShortcutContext>
     </ShellContext>
   );
+}
+
+function inspectShell(shell: ShellState) {
+  const { servers, session, navigation } = shell;
+  const headerFilled = useRegionFilled("header");
+  const footerFilled = useRegionFilled("footer");
+  const pageTitle = usePageTitleValue();
+  registerShellInspector({
+    context: () => ({
+      pathname: navigation.pathname(),
+      serverName: servers.current().name,
+      serverKind: servers.current().kind,
+      connectionState: session.connection().state,
+    }),
+    metadata() {
+      const { id, kind, name } = servers.current();
+      const connection = session.connection();
+      return {
+        pathname: navigation.pathname(),
+        activeTab: navigation.active(),
+        tabs: navigation.tabs().map(({ href, view }) => ({
+          href,
+          title: shell.tabTitle(href, view.title),
+          plugin: view.plugin,
+          id: view.id,
+        })),
+        server: { id, kind, name },
+        connection: {
+          state: connection.state,
+          reason: connection.state === "failed" ? connection.reason : undefined,
+        },
+        regions: {
+          headerFilled: headerFilled(),
+          sidebarFilled: shell.sidebar.filled(),
+          sidebarShown: shell.sidebar.shown(),
+          panelFilled: shell.panelFilled(),
+          footerFilled: footerFilled(),
+        },
+        pageTitle: pageTitle() ?? navigation.current()?.title ?? null,
+      };
+    },
+    navigate: navigation.go,
+    switchServer: shell.switchServer,
+  });
+  onCleanup(() => registerShellInspector(undefined));
 }
 
 /** Everything the frame reads, with the window's keys bound. Call inside a RegionProvider. */
