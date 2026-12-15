@@ -341,11 +341,14 @@ export class LocalFunctions implements LocalTransport {
   }
 
   private async refresh(generation: number) {
+    const retirePrevious = this.runner.captureRetirements();
     const catalog = (await this.server.plugins()) as unknown as Catalog;
     const { plugins } = catalog;
     const workers = [...this.workers.values()];
+    // Both legacy and direct sockets can hold leases on routed providers.
+    const holders = [...workers, ...this.direct.values()];
     // Retire only after the process connection is ready to receive the frame.
-    await Promise.allSettled(workers.map((worker) => worker.ready));
+    await Promise.allSettled(holders.map((worker) => worker.ready));
     if (this.closed || generation !== this.generation) return;
     const previous = this.catalog;
     this.catalog = catalog;
@@ -359,7 +362,7 @@ export class LocalFunctions implements LocalTransport {
         !current ||
         JSON.stringify([old.plugin, old.hashes]) !== JSON.stringify([current.plugin, current.hashes])
       )
-        this.runner.release(old.plugin.id);
+        retirePrevious(old.plugin.id);
     }
     for (const worker of workers) {
       const id = worker.artifact.id;
@@ -377,7 +380,7 @@ export class LocalFunctions implements LocalTransport {
       const old = localArtifact(manifest);
       if (!old) continue;
       if (!sameArtifact(old, artifacts.get(old.id)))
-        for (const worker of workers) void worker.retireArtifact(old).catch(() => {});
+        for (const worker of holders) void worker.retireArtifact(old).catch(() => {});
     }
     this.loaded = generation;
   }

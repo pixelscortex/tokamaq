@@ -362,6 +362,11 @@ async fn rotation_preserves_unrelated_writer_but_retires_changed_hooks_and_old_p
     assert!(db.authorize(WS, "me", "session").is_err());
     let active = db.authorize(WS, "me", "fresh").unwrap();
     assert!(!lease.is_cancelled());
+    // A surviving caller may use the new provider for its next invocation.
+    // Previously admitted work retains its old view of the catalog.
+    let invocation = db.for_invocation(WS, &first.grant, PLUGIN).unwrap();
+    assert!(invocation.scope("postcard").is_ok());
+    assert!(first.grant.scope("postcard").is_err());
     assert!(Arc::ptr_eq(
         &active.stores[PLUGIN],
         &first.grant.stores[PLUGIN]
@@ -379,6 +384,7 @@ async fn rotation_preserves_unrelated_writer_but_retires_changed_hooks_and_old_p
     db.remote(WS.into(), change, first.peer.clone(), None)
         .unwrap();
     assert!(lease.is_cancelled());
+    assert!(db.for_invocation(WS, &first.grant, PLUGIN).is_err());
     assert!(
         first
             .grant

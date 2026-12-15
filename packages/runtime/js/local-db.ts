@@ -200,6 +200,16 @@ export class RunnerRoutes implements Runner {
     this.retire(plugin);
   }
 
+  /** Reconciliation may discover IDs omitted by a paged notice. Only retire
+   * bindings that precede the catalog read, never their replacements. */
+  captureRetirements() {
+    const previous = new Map(this.slots);
+    return (plugin: string) => {
+      const slot = previous.get(plugin);
+      if (slot) this.release(plugin, slot);
+    };
+  }
+
   /** Existing sockets are authorized for their build. A new socket must
    * present the proof issued after the latest catalog change. */
   catalogChanged(plugins: readonly string[]) {

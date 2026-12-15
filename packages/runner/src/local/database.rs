@@ -191,6 +191,24 @@ impl Databases {
             .cloned()
     }
 
+    /// Pick the current provider catalog for a new action on an existing socket.
+    /// Only refresh() shares this link, and only unchanged plugins retain their
+    /// original live scope. A reconnect or a changed caller must bind again.
+    pub(super) fn for_invocation(
+        &self,
+        workspace: &str,
+        original: &Grant,
+        plugin: &str,
+    ) -> Result<Arc<Grant>, String> {
+        let current = self
+            .current(workspace)
+            .filter(|next| Arc::ptr_eq(&next.link, &original.link))
+            .ok_or("Runner binding expired")?;
+        original.scope(plugin)?;
+        current.scope(plugin)?;
+        Ok(current)
+    }
+
     pub(super) fn authorize(
         &self,
         workspace: &str,

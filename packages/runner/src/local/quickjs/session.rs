@@ -168,8 +168,14 @@ impl Bridge {
         }
     }
 
-    fn authorize(&self, build: &Artifact, message: &mut Value) -> Result<(), String> {
-        if let Some(grant) = &self.grant {
+    fn authorize(&self, build: &Artifact, message: &mut Value) -> Result<Self, String> {
+        let mut invocation = self.window_scope();
+        if let Some(original) = &self.grant {
+            let grant = self.leases.pool.databases.for_invocation(
+                &self.leases.workspace,
+                original,
+                &build.id,
+            )?;
             let name = message["fn"].as_str().ok_or("Missing action name")?;
             grant.allow_action(build, name)?;
             if !message["hooks"].is_null() {
@@ -178,8 +184,9 @@ impl Bridge {
             // The continuation for a direct root originates
             // in the native host, never in the window.
             message.as_object_mut().expect("invoke").remove("note");
+            invocation.grant = Some(grant);
         }
-        Ok(())
+        Ok(invocation)
     }
 
     async fn retired(&self) {
@@ -348,7 +355,7 @@ pub(crate) async fn connection(
                     let id = frame_id(&message["id"])?;
                     match message["type"].as_str() {
                         Some("invoke") if message.get("contract").is_none() => {
-                            bridge.authorize(&build,&mut message)?;
+                            let invocation = bridge.authorize(&build, &mut message)?;
                             if message["action"] != true {
                                 send(socket, result(id, Some("local() was removed: rebuild the plugin with action({ on: \"caller\" })"), Value::Null)).await?;
                                 continue;
@@ -364,7 +371,7 @@ pub(crate) async fn connection(
                                 Ok(lease) => {
                                     let cancel = CancellationToken::new();
                                     active.insert(id, cancel.clone());
-                                    calls.spawn(root_call(pool.clone(), bridge.clone(), id, lease, message, cancel));
+                                    calls.spawn(root_call(pool.clone(), invocation, id, lease, message, cancel));
                                 }
                                 Err(error) => send(socket, result(id, Some(&error), Value::Null)).await?,
                             }
@@ -454,13 +461,12 @@ pub(crate) async fn action(
 
 async fn root_call(
     pool: Pool,
-    bridge: Arc<Bridge>,
+    mut bridge: Bridge,
     root: u64,
     lease: Arc<Lease>,
     frame: Value,
     cancel: CancellationToken,
 ) -> (u64, Result<Value, String>) {
-    let mut bridge = bridge.window_scope();
     bridge.budget = engine::HookBudget::default();
     let label = format!("Plugin {} caller action cancelled", lease.build.id);
     let response = tokio::select! {

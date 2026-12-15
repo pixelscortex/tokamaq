@@ -285,6 +285,55 @@ test("a new plugin rotates proofs for future sockets without interrupting an unr
   }
 });
 
+test("the first direct call after a named reload keeps its fresh binding through catalog reconciliation", async () => {
+  const catalog = (code) => ({
+    plugins: [
+      {
+        plugin: { id: "edit" },
+        entries: { local: { entry: "entry", code: "code" } },
+        hashes: { entry: "entry", code },
+      },
+    ],
+  });
+  let notify;
+  const refreshed = Promise.withResolvers();
+  let reads = 0;
+  const server = {
+    plugins: async () => (++reads === 1 ? catalog("one") : refreshed.promise),
+    onPluginsChanged(listener) {
+      notify = listener;
+      return () => {};
+    },
+    query: async () => ({
+      plugin: "edit",
+      build: "db",
+      proof: "proof",
+      auth: { user: { id: "alice" }, device: { id: "mac" } },
+      actions: ["edit/files:read"],
+    }),
+  };
+  const functions = new LocalFunctions(
+    server,
+    async (artifact, receive) => ({
+      async send(message) {
+        if (message.type === "invoke") receive({ type: "result", id: message.id, value: artifact.codeHash });
+      },
+      async close() {},
+    }),
+    "wss://server.test/ws",
+  );
+  const client = new TokamaqClient(server, functions);
+  try {
+    expect(await client.action(refs.files.read, {})).toBe("one");
+    notify({ plugins: ["edit"], catalog: { paged: true } });
+    const first = client.action(refs.files.read, {});
+    refreshed.resolve(catalog("two"));
+    expect(await first).toBe("two");
+  } finally {
+    await functions.close();
+  }
+});
+
 test("Runner requests require an explicit route and only the selected relay can answer", async () => {
   const sent = [];
   let deliver;

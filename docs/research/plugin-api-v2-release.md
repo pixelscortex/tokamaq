@@ -8,9 +8,18 @@ A real Claude session in an isolated macOS window created Postcard, a local HTML
 
 After correcting hook authorization, limiting reloads to affected plugins and inspecting only the selected store's schema, the same desktop profile reopened both designs with Profiles enabled. The inspector matched both titles and displayed the stored HTML. From the original thread Claude added a reset button, loaded build `39f5a9f4` and completed the reply. Reset restored Kyoto without losing either save. In a separate folder selected through the native picker, Claude created Swatches (`5beca125`). The reply finished, the generated TSX opened in Files and the palette cycled back to its starting point. Neither demo is a shipped plugin.
 
-The release build used the same fixes plus the final remote action lease update. The ten-plugin set preserved all ten pre-existing rows in a private copy of the regular store. After installation, the local app showed 29 inspector tables and 37 MCP tools. Claude and Codex both reported signed in using existing CLI setups after a second launch. No agent wrote to a personal project during the test.
+The first installed build included those fixes and the remote action lease update. The ten-plugin set preserved all ten pre-existing rows in a private copy of the regular store. After installation, the local app showed 29 inspector tables and 37 MCP tools. Claude and Codex both reported signed in using existing CLI setups after a second launch. No agent wrote to a personal project during the test.
 
-macOS arm64 0.1.0, locally ad-hoc signed, not notarized. SHA-256: app `3ce5432464a090160aeecb797b08ad15d01987375bad63e5b999132b6911ac6c`, Runner `31a35dcd7239ad73f91efe69b788f958473f1de53e6579f24b06dd252743e460`, plugin host `d066ba53cf12b77cbfde712ce4fb3c849f1f4ba3de8032e301120df72a495d78`. See [the reload rehearsal](./local-plugin-reload.md) for rollback on compile errors, duplicate-hook checks and timings.
+The final bundle adds the reload fixes below. Using its signed Runner and plugin host, a separate desktop IPC test loaded the exact ten plugin builds with a fixture CLI, installed and reloaded Postcard mid-turn, reopened the history and checked profile restrictions. See [the reload rehearsal](./local-plugin-reload.md) for rollback on compile errors, duplicate-hook checks and timings.
+
+macOS arm64 0.1.0, locally ad-hoc signed, not notarized. SHA-256: app `47e7188310f13d1098aa956a19032a99983494b11dd0c610fc20d7667bd27100`, Runner `b3db7586dbebb18dc019c5722990c8efb75a9dbe96f3661d8364ee817d9f1d7c`, plugin host `d066ba53cf12b77cbfde712ce4fb3c849f1f4ba3de8032e301120df72a495d78`.
+
+### Follow-up checks on reload and recovery
+
+- The first call after a named reload now keeps its new binding while the full catalog arrives. Both direct and older sockets release superseded provider builds. A new call on an unchanged socket picks up the current providers only if the caller's original authorization is still live. Already admitted calls keep their existing permissions.
+- Reproduced and fixed two failures in the wider run: the old Codex process did not drain, and replacing Code could break subsequent cleanup of Git snapshot references. The targeted routing and snapshot suites passed after the fixes. The Runner database tests also verify that changing a hook invalidates the old caller.
+- The standalone browser preview now supplies the same base URL as the hosted server. The AI and MCP screens passed on Chromium and WebKit after correcting the preview and waiting for the MCP switch to finish saving.
+- The all-plugin suite is **not green**. [TKM-443](https://linear.app/pixelscortex/issue/TKM-443) tracks the deferred Code Sync plugin. Its server fixtures and both browsers still expect functionality that depends on a path now kept private to the Runner. It is not part of the installed ten.
 
 ## What changes in the app
 
@@ -48,6 +57,10 @@ The [instrumented probe](../../e2e/publication/README.md) measured renderer pain
 - **Hosted:** follow the platform checkout's `docs/workspace-volumes.md`. Fence the old writer and credentials first. Before new writes the frozen source can be reopened. After new writes restore the accepted head onto a fresh disk and compare IDs before routing. Backup is asynchronous: losing a disk can lose unflushed writes. Never substitute a stale backup for pending Runner delivery.
 
 ## Hosted evidence and open risk
+
+**Staging release, 15 December.** Platform `3388c32` now provisions fresh workspaces on Fly volumes. With the first optimized image, the public edge took 5.18 seconds to wake a test workspace. Two authenticated SDK clients saw a Chat update in 138 ms, with a 135 ms write acknowledgement and an accepted backup 11.758 seconds later. After replacement with a fresh disk, both original device credentials recovered the Chat plugin and identical thread and message IDs. These are single samples. The second release candidate updated the web shell; a new Fly machine served its exact entry bundle through the edge. Both tests used synthetic owners. The first installed Chat explicitly; new workspaces have empty plugin directories. No legacy workspace changed.
+
+**Earlier debug rehearsals:**
 
 Two isolated Railway/Fly/Tigris rehearsals used synthetic identities. The final one exercised real control SQL, a legacy SurrealDB 3.0.4 fixture, a pinned Linux debug image, Chat v2 and two issued device keys. After a fenced rollback rehearsal, the source went offline. On the new writer, one message took 171 ms to acknowledge and 172 ms to reach the subscriber. The new backup was observed 3.392 s after acknowledgement. Both devices verified both message IDs after wake and fresh-volume replacement. Replacement through history verification took 21.12 s; including Runner relay, 68.13 s. Cross-workspace backup access and a private remote mutation were denied.
 
