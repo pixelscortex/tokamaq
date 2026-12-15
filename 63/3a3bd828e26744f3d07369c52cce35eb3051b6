@@ -1,0 +1,37 @@
+packages/runner/src/local/database.rs
+  s_2de0eaf69ce681::t_8bc4103a99bc7d 194-211
+packages/runtime/js/local.ts
+  s_2de0eaf69ce681::t_98b741cbf031f5 348-349,351,383
+  s_2de0eaf69ce681::t_5bd4b3cb8cdc9a 344,365
+packages/runtime/tests/local.test.mjs
+  s_2de0eaf69ce681::t_5da93523793b4c 288-289,297-301,303-307,311-314,325-336
+  s_2de0eaf69ce681::t_bac40d3e20796b 290-296,302,308-310,315-324
+docs/research/plugin-api-v2-release.md
+  s_2de0eaf69ce681::t_b363275b20c5ad 17-22,61-63
+  s_2de0eaf69ce681::t_11e2bf0673bf5a 11,13-15
+  s_2de0eaf69ce681::t_2965f50e2822f7 16
+  s_2de0eaf69ce681::t_4f6ef29f768931 64
+packages/runtime/js/local-db.ts
+  s_2de0eaf69ce681::t_5bd4b3cb8cdc9a 203-212
+packages/runner/src/local/quickjs/session.rs
+  s_2de0eaf69ce681::t_e094c1072b9bc0 171-178,187,189,358
+  s_2de0eaf69ce681::t_8bc4103a99bc7d 374,464
+packages/runner/src/local/database/tests.rs
+  s_2de0eaf69ce681::t_f5e9e349521192 365-369,387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "633a3bd828e26744f3d07369c52cce35eb3051b6",
+  "prompts": {},
+  "sessions": {
+    "s_2de0eaf69ce681": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693b-c760-77c0-9d41-4458db54e4da",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
