@@ -1,0 +1,43 @@
+.agents/skills/plugin-state-boundaries/SKILL.md
+  s_5545c230e91e6a::t_42877fbe726bff 1-24
+packages/host/src/programs/lines.rs
+  s_5545c230e91e6a::t_39a55821c77673 5-7,31-33,64-65
+docs/research/plugin-client-server-audit.md
+  s_9854ddf904a0fc::t_f617b911b4181c 1-170
+design/shell.md
+  s_5545c230e91e6a::t_f63b3341b2d074 26,31-33
+  s_5545c230e91e6a::t_4ed4dc67189d9d 362-365
+packages/host/tests/fixture.js
+  s_5545c230e91e6a::t_45e93e1e737983 272,276-277,283-284,286-287,294
+packages/ui/src/status-icon.tsx
+  s_5545c230e91e6a::t_4ed4dc67189d9d 50-53,57,59-62,64,66
+packages/host/README.md
+  s_5545c230e91e6a::t_39a55821c77673 74
+packages/host/tests/programs.rs
+  s_5545c230e91e6a::t_e036d9874da2df 268-269
+  s_5545c230e91e6a::t_45e93e1e737983 255,257-267,273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a6f833cbf9a8957753fbaa01de2fbed8a0fd30df",
+  "prompts": {},
+  "sessions": {
+    "s_5545c230e91e6a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277dc-c8cc-7660-9453-abcd17256cea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    },
+    "s_9854ddf904a0fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c3-9290-74f0-ac63-a23559c85718",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
