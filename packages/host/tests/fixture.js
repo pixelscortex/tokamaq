@@ -269,26 +269,29 @@ Object.assign(functions, {
     console.info("tree", ...pids);
     await new Promise(() => {});
   }),
-  longLine: callerAction(async (_, ctx) => {
+  longLine: callerAction(async (bytes, ctx) => {
     const program = ctx.proc([
       "/bin/sh",
       "-c",
-      `/usr/bin/awk 'BEGIN { for (i=0; i<=1048576; i++) printf "x"; print "" }'
+      `/usr/bin/head -c "$1" /dev/zero | /usr/bin/tr '\\000' x
+        echo
         echo ready >&2
         read -r line
         echo after-read
         echo "received $line" >&2
         read -r line`,
+      "longLine",
+      String(bytes),
     ]);
-    const outputError = await program.stdout.next().then(
-      () => null,
+    const output = await program.stdout.next().then(
+      ({ value }) => value.length,
       (error) => error.message,
     );
     const ready = (await program.stderr.next()).value;
     program.write("probe\n");
     const reply = (await program.stderr.next()).value;
     program.stop("SIGKILL");
-    return [outputError, ready, reply, await program.exited];
+    return [output, ready, reply, await program.exited];
   }),
   inputQueue: callerAction(async (_, ctx) => {
     const program = ctx.proc([

@@ -71,7 +71,7 @@ stops the host and its programs.
 
 The host reads program output on demand and delivers buffered lines in
 batches. An unread stream backs up into the program's pipe. Lines exceeding
-1 MiB cause that stream to fail. Its pipe stays open and unread until the
+32 MiB cause that stream to fail. Its pipe stays open and unread until the
 program stops.
 
 The host caps queued stdin at 64 MiB per program. A write beyond the limit

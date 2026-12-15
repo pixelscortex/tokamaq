@@ -47,23 +47,23 @@ export function StatusIcon(props: {
       >
         <svg
           data-slot="icon"
-          viewBox="0 0 24 24"
-          class={cn(
-            "block shrink-0 origin-center motion-safe:animate-spin",
-            props.size === 12 ? "size-3" : "size-4",
-          )}
+          viewBox="0 0 16 16"
+          fill="none"
+          shape-rendering="geometricPrecision"
+          class={cn("block shrink-0", props.size === 12 ? "size-3" : "size-4")}
           role="img"
           aria-label={ariaLabel()}
         >
+          <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" opacity="0.2" />
           <circle
-            cx="12"
-            cy="12"
-            r="8.5"
-            fill="none"
+            class="origin-center motion-safe:animate-spin"
+            cx="8"
+            cy="8"
+            r="5.5"
             stroke="currentColor"
-            stroke-width="2.25"
+            stroke-width="1.5"
             stroke-linecap="round"
-            stroke-dasharray="38 16"
+            stroke-dasharray="8.64 35"
           />
         </svg>
       </Show>

@@ -1,7 +1,9 @@
 use std::io;
 
-use tokamaq_worker::WORKER_FRAME_BYTES;
 use tokio::io::{AsyncRead, AsyncReadExt};
+
+// CLI JSONL can contain inline images. These lines go straight to QuickJS.
+const PROGRAM_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 pub struct Lines<R> {
     source: Option<R>,
@@ -25,10 +27,10 @@ impl<R: AsyncRead + Unpin> Lines<R> {
     }
 
     pub async fn read(&mut self) -> io::Result<Vec<String>> {
-        if std::mem::take(&mut self.too_long) {
-            return Err(io::Error::other("Program output line exceeds 1 MiB"));
-        }
         while let Some(source) = &mut self.source {
+            if std::mem::take(&mut self.too_long) {
+                return Err(io::Error::other("Program output line exceeds 32 MiB"));
+            }
             // No background read: once the plugin stops taking batches, the
             // pipe fills and the executable blocks instead of growing a queue.
             let size = source.read(&mut self.buffer).await?;
@@ -46,9 +48,6 @@ impl<R: AsyncRead + Unpin> Lines<R> {
             if !lines.is_empty() {
                 return Ok(lines);
             }
-            if std::mem::take(&mut self.too_long) {
-                return Err(io::Error::other("Program output line exceeds 1 MiB"));
-            }
         }
         Ok(Vec::new())
     }
@@ -62,8 +61,8 @@ impl<R: AsyncRead + Unpin> Lines<R> {
             } else {
                 part
             };
-            if self.tail.len() + part.len() > WORKER_FRAME_BYTES {
-                self.tail.clear();
+            if self.tail.len() + part.len() > PROGRAM_LINE_BYTES {
+                self.tail = Vec::new();
                 self.too_long = true;
                 break;
             }

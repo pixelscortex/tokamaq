@@ -252,13 +252,25 @@ async fn parent_fixture() {
 }
 
 #[tokio::test]
-async fn output_lines_over_one_mib_fail_only_the_stream() {
+async fn program_output_accepts_a_full_32_mib_line() {
     let mut host = Host::start();
-    host.invoke(1, "longLine", Value::Null).await;
+    let bytes = 32 * 1024 * 1024;
+    host.invoke(1, "longLine", json!(bytes)).await;
+    assert_eq!(
+        host.receive().await["value"],
+        json!([bytes, "ready", "received probe", 137])
+    );
+}
+
+#[tokio::test]
+async fn output_lines_over_32_mib_fail_only_the_stream() {
+    let mut host = Host::start();
+    host.invoke(1, "longLine", json!(32 * 1024 * 1024 + 1))
+        .await;
     assert_eq!(
         host.receive().await["value"],
         json!([
-            "Program output line exceeds 1 MiB",
+            "Program output line exceeds 32 MiB",
             "ready",
             "received probe",
             137

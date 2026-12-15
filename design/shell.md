@@ -23,13 +23,14 @@ Paper page: `App 1:1 · Shell`.
 | Plugins, owner: Install from GitHub dialog & Remove dialog          | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
 | Database, owner: read-only table explorer, inspector & schema view  | `database*.tsx` (page, sidebar, controls, grid, parts, inspector, fields, schema) | `Shell · database` |
 | `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
+| `/kit`: status icons (dark column)                                   | `packages/ui/src/kit/controls.tsx`                                   | `Kit · StatusIcon`                |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
 `tokamaq.example.app` as its placeholder.
 
-The kit artboard copies only the Input and Switch section of `/kit` (Controls
-tab, dark column), the first primitives with a Paper copy; the rest of the kit is
-not drawn. Focus rings are drawn as the same 2 px gap and 2 px ring in a shadow.
+The kit artboards copy the Input and Switch section and the Small facts status
+row from `/kit` (Controls tab, dark column). Focus rings are drawn as the same
+2 px gap and 2 px ring in a shadow.
 
 Settings lists core workspace primitives with leading 16 px icons — Members
 (shared server owners/admins), Devices (shared server), Plugins, and Database
@@ -357,6 +358,10 @@ mark), `Dialog`, `Icon`, `icons`, `Kbd`, `Menu`, `Resizable`, `Row` (button
 form: the tabs as `variant="tab"`, the welcome choices, recent servers),
 `ScrollArea`, `StatusIcon`, `Toast`, `Tooltip`; its own `Control` (32 px ghost icon
 button with a tooltip and keys) and `Notice`.
+
+Connecting, loading a plugin view and installing a plugin use the running
+`StatusIcon`: a round-ended quarter arc over a stationary 20% track, centered
+at 12 or 16 px. Only the arc rotates, and it stays still with reduced motion.
 
 ## Open questions
 
