@@ -424,8 +424,15 @@ impl Lease {
     }
 }
 
-// The evaluated namespace and its lexical random stream belong to this world.
-type StageModules<'js> = RefCell<HashMap<*const crate::Bundle, EvaluatedStage<'js>>>;
+// Stages intentionally share state. Delegates may share only their factory,
+// never a stage namespace or a previous call's lexical random stream.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ModuleKey {
+    Stage(*const crate::Bundle),
+    Delegate(*const crate::Bundle),
+}
+
+type StageModules<'js> = RefCell<HashMap<ModuleKey, EvaluatedStage<'js>>>;
 
 #[derive(Clone)]
 struct EvaluatedStage<'js> {
@@ -623,22 +630,17 @@ async fn invoke_module<'js>(
         };
         check(&ctx, &lease.active, lease.deadline)
             .map_err(|error| module_error(&ctx, error, &call.bundle, &name))?;
-        let cached = is_stage.then(|| stages.upgrade()).flatten();
-        let module = load_module(
+        let (module, fresh) = load_module(
             &ctx,
             &call.bundle,
             name,
             lease.determinism,
-            cached.as_deref(),
+            stages.upgrade().as_deref(),
+            is_stage,
         )?;
-        module
-            .ready
-            .into_future::<()>()
-            .await
-            .map_err(|error| module_error(&ctx, error, &call.bundle, &module.name))?;
         let function = module
-            .namespace
-            .get::<_, Function>(call.export.as_str())
+            .export(&ctx, &call.export, lease.determinism, fresh)
+            .await
             .map_err(|error| module_error(&ctx, error, &call.bundle, &module.name))?;
         let executor = Executor { ctx, lease, stages };
         let value = execute_export(
@@ -666,16 +668,55 @@ async fn invoke_module<'js>(
     result
 }
 
+impl<'js> EvaluatedStage<'js> {
+    async fn export(
+        &self,
+        ctx: &Ctx<'js>,
+        export: &str,
+        determinism: Option<Determinism>,
+        fresh: bool,
+    ) -> rquickjs::Result<Function<'js>> {
+        self.ready.clone().into_future::<()>().await?;
+        if !fresh {
+            return self.namespace.get(export);
+        }
+        let factory: Function = self.namespace.get("__tokamaqFresh")?;
+        let math: Object = match determinism {
+            Some(inputs) => ctx.eval(format!(
+                "(() => {{ {} }})()",
+                inputs.module_source("return Math;")
+            ))?,
+            None => ctx.globals().get("Math")?,
+        };
+        let instance: Promise = factory.call((math,))?;
+        instance.into_future::<Object>().await?.get(export)
+    }
+}
+
 fn load_module<'js>(
     ctx: &Ctx<'js>,
     bundle: &Arc<crate::Bundle>,
     name: String,
     determinism: Option<Determinism>,
     cache: Option<&StageModules<'js>>,
-) -> Result<EvaluatedStage<'js>, CallError> {
-    let key = Arc::as_ptr(bundle);
+    is_stage: bool,
+) -> Result<(EvaluatedStage<'js>, bool), CallError> {
+    // Older and hand-written modules have no factory; keep their original
+    // per-delegation evaluation semantics. The first call uses the ordinary
+    // ESM exports, which are already a fresh instance of the same factory.
+    let key = if is_stage {
+        ModuleKey::Stage(Arc::as_ptr(bundle))
+    } else {
+        ModuleKey::Delegate(Arc::as_ptr(bundle))
+    };
+    let cache = cache.filter(|_| {
+        is_stage
+            || bundle
+                .source
+                .starts_with("// tokamaq-transaction-factory-v1\n")
+    });
     if let Some(module) = cache.and_then(|cache| cache.borrow().get(&key).cloned()) {
-        return Ok(module);
+        return Ok((module, !is_stage));
     }
     let source = determinism.map(|inputs| inputs.module_source(&bundle.source));
     let module = Module::declare(
@@ -699,7 +740,7 @@ fn load_module<'js>(
     if let Some(cache) = cache {
         cache.borrow_mut().insert(key, module.clone());
     }
-    Ok(module)
+    Ok((module, false))
 }
 
 #[derive(rquickjs::class::Trace, rquickjs::JsLifetime)]

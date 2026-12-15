@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <style>
+    .wall { stroke: #1f1f1f; }
+    .plasma { stroke: #7a2fd6; }
+    @media (prefers-color-scheme: dark) {
+      .wall { stroke: #ededed; }
+      .plasma { stroke: #b78af5; }
+    }
+  </style>
+  <circle class="wall" cx="12" cy="12" r="9.5" stroke-width="1.75" opacity="0.28" />
+  <path class="plasma" d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" stroke-width="1.75" />
+  <circle class="wall" cx="12" cy="12" r="3.75" stroke-width="1.75" />
+</svg>

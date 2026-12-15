@@ -114,12 +114,14 @@ impl Loaded {
                 match Box::pin(self.record_grants_for(database, previous, &self.catalog.order))
                     .await
                 {
-                    // A reload turns a reset reason into an error, so the list is empty.
-                    Ok(_) => return Ok(()),
+                    Ok(()) => return Ok(()),
                     Err(failure) => failure,
                 };
             let Some(id) = failure.plugin.filter(|id| {
-                matches!(&failure.error, Error::IndexBackfill(_))
+                (matches!(&failure.error, Error::IndexBackfill(_))
+                    && !self
+                        .plugin_schema(id)
+                        .is_some_and(|schema| schema["version"] == 2))
                     || previous.is_some_and(|old| old.skipped.contains_key(id))
             }) else {
                 return Err(failure.error);
@@ -133,31 +135,29 @@ impl Loaded {
     pub async fn record_startup_grants(
         &mut self,
         database: &crate::data::Database,
+        policy: StartupPolicy,
     ) -> Result<(), Error> {
         // Catalog order puts required dependencies before their dependents.
-        let mut resets = Vec::new();
         for id in self.catalog.order.clone() {
             if let Some(reason) = self.skipped_dependency(&id) {
                 self.skip(id, reason);
                 continue;
             }
-            match Box::pin(self.record_grants_for(database, None, std::slice::from_ref(&id))).await
+            if let Err(failure) =
+                Box::pin(self.record_grants_for(database, None, std::slice::from_ref(&id))).await
             {
-                Err(InstallFailure {
-                    error: Error::IndexBackfill(message),
-                    ..
-                }) => self.skip(id, message),
-                result => resets.extend(result.map_err(|failure| failure.error)?),
+                let legacy_index_failure = matches!(failure.error, Error::IndexBackfill(_))
+                    && !self.plugin_schema(&id).is_some_and(|s| s["version"] == 2);
+                if legacy_index_failure
+                    || (policy == StartupPolicy::Recover && failure.plugin.is_some())
+                {
+                    self.skip(id, failure.error.to_string());
+                } else {
+                    return Err(failure.error);
+                }
             }
         }
-        self.prune_skipped()?;
-
-        // Resets need the incoming references and indexes of every active plugin.
-        // No schema change asks for a reset yet, so this runs only in tests.
-        for (id, reason) in resets {
-            self.reset_startup_schema(database, &id, &reason).await?;
-        }
-        Ok(())
+        self.prune_skipped()
     }
 
     async fn record_grants_for(
@@ -165,14 +165,14 @@ impl Loaded {
         database: &crate::data::Database,
         previous: Option<&Self>,
         ids: &[String],
-    ) -> Result<Vec<(String, String)>, InstallFailure> {
+    ) -> Result<(), InstallFailure> {
         let mut tx = Box::pin(database.begin())
             .await
             .map_err(|e| invalid(e.to_string()))?;
         match Box::pin(self.stage_grants(&mut tx, previous, ids)).await {
-            Ok((granted, resets)) => {
+            Ok(granted) => {
                 LocalGrants { tx, granted }.commit().await?;
-                Ok(resets)
+                Ok(())
             }
             Err(error) => {
                 Box::pin(tx.rollback())
@@ -203,10 +203,9 @@ impl Loaded {
                         .map_err(|e| invalid(e.to_string()))?,
                 );
             }
-            let (granted, _) =
-                Box::pin(self.stage_grants(&mut tx, Some(previous), &self.catalog.order))
-                    .await
-                    .map_err(|failure| failure.error)?;
+            let granted = Box::pin(self.stage_grants(&mut tx, Some(previous), &self.catalog.order))
+                .await
+                .map_err(|failure| failure.error)?;
             let inserted = granted
                 .iter()
                 .map(|grant| (grant.id.clone(), grant.version.clone()))
@@ -236,7 +235,7 @@ impl Loaded {
         let result = async {
             self.clear_removed_references(&mut tx, Some(attempted))?;
             for id in &self.catalog.order {
-                Box::pin(self.stage_schema(&mut tx, id, false)).await?;
+                Box::pin(self.stage_schema(&mut tx, id)).await?;
             }
             Ok::<_, Error>(())
         }
@@ -257,21 +256,17 @@ impl Loaded {
         tx: &mut Transaction,
         previous: Option<&Self>,
         ids: &[String],
-    ) -> Result<(Vec<Grant>, Vec<(String, String)>), InstallFailure> {
+    ) -> Result<Vec<Grant>, InstallFailure> {
         let table = grant_table()?;
 
         self.clear_removed_references(tx, previous)?;
-        let mut resets = Vec::new();
         for id in ids {
-            if let Some(reason) = Box::pin(self.stage_schema(tx, id, previous.is_none()))
+            Box::pin(self.stage_schema(tx, id))
                 .await
                 .map_err(|error| InstallFailure {
                     plugin: Some(id.clone()),
                     error,
-                })?
-            {
-                resets.push((id.clone(), reason));
-            }
+                })?;
         }
         let mut granted = Vec::new();
         for id in ids {
@@ -288,7 +283,7 @@ impl Loaded {
                 granted.push(grant);
             }
         }
-        Ok((granted, resets))
+        Ok(granted)
     }
 
     fn clear_removed_references(
@@ -313,64 +308,36 @@ impl Loaded {
         Ok(())
     }
 
-    async fn stage_schema(
-        &self,
-        tx: &mut Transaction,
-        id: &str,
-        startup: bool,
-    ) -> Result<Option<String>, Error> {
+    async fn stage_schema(&self, tx: &mut Transaction, id: &str) -> Result<(), Error> {
         let schema = self.schema(id)?;
         let space = DataSpace::plugin(id).map_err(|e| invalid(e.to_string()))?;
         let declares = |owner: &str, table: &str| {
             self.inspected.get(owner).is_some_and(|bundle| {
                 bundle.descriptor["schema"]["tables"]
                     .as_object()
-                    .is_some_and(|tables| tables.contains_key(table))
+                    .and_then(|tables| tables.get(table))
+                    .is_some_and(|definition| definition["placement"] != "runner")
             })
         };
         let targets = crate::schema::RefTargets {
             depends: &self.catalog.plugins[id].manifest.plugin.depends,
             declares: &declares,
         };
-        Box::pin(schema.apply(tx, &space, targets, startup)).await
+        let manifest = &self.catalog.plugins[id].manifest;
+        let bytes = serde_json::to_vec(manifest).map_err(|e| invalid(e.to_string()))?;
+        let build = format!("{:x}", Sha256::digest(bytes));
+        Box::pin(schema.apply(tx, &space, targets, crate::schema::Store::Server, &build))
+            .await
+            .map_err(Into::into)
     }
 
     fn schema(&self, id: &str) -> Result<crate::schema::Schema, Error> {
         match self.inspected.get(id) {
-            Some(inspected) => crate::schema::Schema::parse(&inspected.descriptor["schema"]),
+            Some(inspected) => {
+                crate::schema::Schema::parse(&inspected.descriptor["schema"]).map_err(Into::into)
+            }
             None => Ok(crate::schema::Schema::default()),
         }
-    }
-
-    pub(super) async fn reset_startup_schema(
-        &self,
-        database: &crate::data::Database,
-        id: &str,
-        reason: &str,
-    ) -> Result<(), Error> {
-        let schema = self.schema(id)?;
-        let space = DataSpace::plugin(id).map_err(|e| invalid(e.to_string()))?;
-        let mut tx = Box::pin(database.begin())
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
-
-        let result = async {
-            Box::pin(schema.reset(&mut tx, &space, reason)).await?;
-            Box::pin(self.stage_schema(&mut tx, id, false)).await?;
-            Ok::<_, Error>(())
-        }
-        .await;
-        if let Err(error) = result {
-            Box::pin(tx.rollback())
-                .await
-                .map_err(|e| invalid(format!("{error}; schema rollback failed: {e}")))?;
-            return Err(error);
-        }
-        Box::pin(tx.commit())
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
-        crate::schema::log_reset(reason);
-        Ok(())
     }
 }
 

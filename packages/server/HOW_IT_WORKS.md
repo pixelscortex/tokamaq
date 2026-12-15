@@ -152,7 +152,7 @@ We're building **our own runtime that sits on the database**: SurrealDB stores, 
 
 - `packages/server/README.md`: server CLI, local mode, lifecycle.
 - `packages/server/PLUGINS.md`: plugin manifests, dependencies, exports, reload.
-- `packages/server/src/data/README.md`: the Store boundary and invalidation.
+- `packages/database/README.md`: the shared Store boundary and invalidation.
 - `packages/runtime/ROUTING.md`: window routing.
 - `packages/runtime/PLUGINS.md`: the desktop plugin loader (paged catalog, lazy UI, hot reload).
 - `packages/engine/WEB_APIS.md`: the web APIs that actions get.

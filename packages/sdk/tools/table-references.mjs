@@ -6,6 +6,26 @@ import { serverDirectory } from "./server-files.mjs";
 
 const quote = JSON.stringify;
 
+// Match TableNameForHandle in typed-schema.ts. Until a handle is bound by
+// schema(), its type carries the target rather than its name. Use the same
+// five type parameters as the SDK, preserving unions for equal shapes.
+function handleId(checker, typeOf, tables, owner, brand) {
+  const target = typeOf(brand);
+  const fields = ["fields", "_indexes", "_searchIndexes", "placement", "_synced"];
+  const matches = tables.filter((table) =>
+    fields.every((key) => {
+      const field = typeOf(table).getProperty(key);
+      const expected = target.getProperty(key);
+      if (!field || !expected) return false;
+      const a = typeOf(field);
+      const b = typeOf(expected);
+      return checker.isTypeAssignableTo(a, b) && checker.isTypeAssignableTo(b, a);
+    }),
+  );
+  const names = matches.map((table) => quote(owner + "." + table.name));
+  return "Id<" + (names.join(" | ") || "string") + ">";
+}
+
 /** Read inferred schema types without executing the owner's code. */
 export function tableReferences(folder, owner, config) {
   const entry = resolve(serverDirectory(folder), "schema.ts");
@@ -17,8 +37,13 @@ export function tableReferences(folder, owner, config) {
   const schema = module && checker.getExportsOfModule(module).find((symbol) => symbol.name === "default");
   const tables = schema && checker.getTypeOfSymbolAtLocation(schema, source).getProperty("tables");
   const typeOf = (symbol) => checker.getTypeOfSymbolAtLocation(symbol, source);
+  const handles = tables ? typeOf(tables).getProperties() : [];
 
-  function render(type, omitUndefined = false, ancestors = new Set()) {
+  function renderId(type) {
+    if (type.isIntersection()) {
+      const brand = type.getProperties().find((field) => field.name.startsWith("__@idTargetBrand@"));
+      if (brand) return handleId(checker, typeOf, handles, owner, brand);
+    }
     if (type.aliasSymbol?.name === "Id") {
       const argument = type.aliasTypeArguments[0];
       const members = argument.isUnion() ? argument.types : [argument];
@@ -29,6 +54,11 @@ export function tableReferences(folder, owner, config) {
       );
       return `Id<${names.join(" | ")}>`;
     }
+  }
+
+  function render(type, omitUndefined = false, ancestors = new Set()) {
+    const id = renderId(type);
+    if (id) return id;
     if (type.aliasSymbol?.name === "JsonValue") return "JsonValue";
     if (type.isUnion() || type.isIntersection()) {
       const members = type.types.filter(
@@ -59,7 +89,7 @@ export function tableReferences(folder, owner, config) {
     return `{ ${properties.join("; ")} }`;
   }
 
-  return (tables ? typeOf(tables).getProperties() : []).map((table) => {
+  return handles.map((table) => {
     const fields = typeOf(table).getProperty("fields");
     const document = (fields ? typeOf(fields).getProperties() : []).map((field) => {
       const validator = typeOf(field);

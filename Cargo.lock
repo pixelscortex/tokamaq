@@ -6329,14 +6329,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "subtle",
- "surrealdb-datastore",
- "surrealdb-idx",
  "surrealdb-kvs",
- "surrealdb-kvs-any",
  "surrealdb-types",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "tokamaq-db",
  "tokamaq-telemetry",
  "tokamaq-worker",
  "tokio",
@@ -7876,6 +7874,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokamaq-db"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "surrealdb-datastore",
+ "surrealdb-idx",
+ "surrealdb-kvs",
+ "surrealdb-kvs-any",
+ "surrealdb-types",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "tokamaq-plugin-host"
 version = "0.1.0"
 dependencies = [
@@ -7923,6 +7943,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -17,6 +17,17 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 pub const PATH: &str = "/machine";
+pub const DATABASE_HEADER: &str = "x-tokamaq-runner-db";
+// v2 makes native hook execution mandatory. A v1 peer would silently
+// ignore hook plans on otherwise admissible direct actions.
+pub const DATABASE_VERSION: &str = "2";
+
+/// A subscription cursor is a digest of the tagged result, including errors.
+/// Remote clients never need to upload a previous page back to the Runner.
+pub fn result_hash(result: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(result.to_string().as_bytes()))
+}
 pub const STAGE_PLANS_HEADER: &str = "x-tokamaq-runner-plans";
 pub const STAGE_PLANS: &str = "hooks-and-points";
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
@@ -60,9 +71,54 @@ pub enum Packet {
     },
 }
 
+/// A direct Runner crosses into the workspace only for this nested operation.
+/// The outer action's input can contain device paths or credentials; never ship it.
+#[derive(Serialize, Deserialize)]
+pub struct RunnerOperation {
+    /// Qualified action name and build of each native caller, outermost first.
+    /// Never contains arguments, local paths or returned values.
+    #[serde(default)]
+    pub parents: Vec<(String, String)>,
+    pub plugin: String,
+    pub build: String,
+    pub root: String,
+    pub thread: Option<String>,
+    pub depth: usize,
+    pub name: String,
+    pub payload: Value,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Request {
+    /// Full replacement, including an empty catalog on uninstall. Never sent to a
+    /// plugin-owned machine or a legacy Runner that did not opt into this version.
+    Grants {
+        auth: Box<crate::identity::AuthContext>,
+        proof: String,
+        builds: BTreeMap<String, String>,
+        functions: BTreeMap<String, Vec<String>>,
+        actions: BTreeMap<String, String>,
+        revisions: BTreeMap<String, String>,
+        hook_plans: BTreeMap<String, Value>,
+        #[serde(default)]
+        nested: BTreeMap<String, BTreeMap<String, crate::protocol::ActionTarget>>,
+        local_builds: BTreeMap<String, String>,
+        local_entries: BTreeMap<String, String>,
+    },
+    Database {
+        plugin: String,
+        build: String,
+        request: Value,
+    },
+    Publish {
+        plugin: String,
+        build: String,
+        batch: Value,
+    },
+    RunnerOperation {
+        call: RunnerOperation,
+    },
     Invoke {
         plugin: String,
         entry_hash: String,
@@ -188,6 +244,10 @@ impl Drop for PendingCall<'_> {
 }
 
 impl Peer {
+    pub fn same_connection(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn new() -> (Self, mpsc::Receiver<Packet>) {
         let (tx, rx) = mpsc::channel(CAPACITY);
         (

@@ -13,12 +13,7 @@ import type {
   StoredDocument,
 } from "./host";
 import { callHost } from "./host";
-import {
-  buildFilter,
-  combineFilters,
-  type ExpressionOrValue,
-  type FilterBuilder,
-} from "./database-filter";
+import { buildFilter, combineFilters, type ExpressionOrValue, type FilterBuilder } from "./database-filter";
 import type {
   DataModel,
   Indexes,
@@ -29,6 +24,7 @@ import type {
 } from "./schema";
 import { assertIndexName } from "./schema";
 import type { Fields } from "./validators";
+import type { WritableTable } from "./typed-schema";
 import { validate } from "./validators";
 import type { Id, JsonObject, JsonValue } from "./values";
 import { assertId, assertJson, assertTable, isPlainObject, jsonSnapshot } from "./values";
@@ -128,21 +124,60 @@ export interface TableQuery<
   ): BaseQueryResult<D>;
 }
 
-export interface DatabaseReader<M extends DataModel = DataModel> {
+export type ReservedDbKeys = "get" | "query" | "insert" | "patch" | "replace" | "delete";
+
+export interface TableHandle<
+  D extends object,
+  I extends Indexes = Indexes,
+  S extends SearchIndexes = SearchIndexes,
+  T extends string = string,
+> extends TableQuery<D, I, S> {
+  get(id: Id<T>): Promise<D | null>;
+  where(filter: Partial<D>): FilteredQuery<D>;
+  where<K extends Extract<keyof D, string>>(field: K, operator: "=", value: NoInfer<D[K]>): FilteredQuery<D>;
+}
+
+export interface WritableTableHandle<
+  D extends object,
+  V extends object,
+  I extends Indexes = Indexes,
+  S extends SearchIndexes = SearchIndexes,
+  T extends string = string,
+> extends TableHandle<D, I, S, T> {
+  insert(value: NoInfer<V>): Promise<Id<T>>;
+  patch(id: Id<T>, value: NoInfer<Partial<V>>): Promise<null>;
+  replace(id: Id<T>, value: NoInfer<V>): Promise<null>;
+  delete(id: Id<T>): Promise<null>;
+}
+
+export type TableHandles<M extends DataModel, Writable extends boolean> = string extends keyof M
+  ? unknown
+  : {
+      readonly [T in Exclude<Table<M>, ReservedDbKeys>]: T extends (
+        Writable extends true ? WritableTable<M> : never
+      )
+        ? WritableTableHandle<Doc<M, T>, M[T], IndexesFor<M, T>, SearchIndexesFor<M, T>, T>
+        : TableHandle<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>, T>;
+    };
+
+export type DatabaseReader<M extends DataModel = DataModel> = {
   get<T extends Table<M>>(id: Id<T>): Promise<Doc<M, T> | null>;
   get<T extends Table<M>>(table: T, id: Id<T>): Promise<Doc<M, T> | null>;
   query<T extends Table<M>>(table: T): TableQuery<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>>;
-}
+} & TableHandles<M, false>;
 
-export interface DatabaseWriter<M extends DataModel = DataModel> extends DatabaseReader<M> {
-  insert<T extends Table<M>>(table: T, value: NoInfer<M[T]>): Promise<Id<T>>;
-  patch<T extends Table<M>>(id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
-  patch<T extends Table<M>>(table: T, id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
-  replace<T extends Table<M>>(id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
-  replace<T extends Table<M>>(table: T, id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
-  delete<T extends Table<M>>(id: Id<T>): Promise<null>;
-  delete<T extends Table<M>>(table: T, id: Id<T>): Promise<null>;
-}
+export type DatabaseWriter<M extends DataModel = DataModel> = {
+  get<T extends Table<M>>(id: Id<T>): Promise<Doc<M, T> | null>;
+  get<T extends Table<M>>(table: T, id: Id<T>): Promise<Doc<M, T> | null>;
+  query<T extends Table<M>>(table: T): TableQuery<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>>;
+  insert<T extends WritableTable<M>>(table: T, value: NoInfer<M[T]>): Promise<Id<T>>;
+  patch<T extends WritableTable<M>>(id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
+  patch<T extends WritableTable<M>>(table: T, id: Id<T>, value: NoInfer<Partial<M[T]>>): Promise<null>;
+  replace<T extends WritableTable<M>>(id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
+  replace<T extends WritableTable<M>>(table: T, id: Id<T>, value: NoInfer<M[T]>): Promise<null>;
+  delete<T extends WritableTable<M>>(id: Id<T>): Promise<null>;
+  delete<T extends WritableTable<M>>(table: T, id: Id<T>): Promise<null>;
+} & TableHandles<M, true>;
 
 function document(value: unknown, table?: string): asserts value is StoredDocument {
   assertJson(value, "host document");
@@ -328,7 +363,9 @@ function plan<D extends object, I extends Indexes = Indexes, S extends SearchInd
     },
     withSearchIndex(
       name: string,
-      callback: (q: SearchFilterBuilder<D, { searchField: string; filterFields: readonly string[] }>) => SearchFilter,
+      callback: (
+        q: SearchFilterBuilder<D, { searchField: string; filterFields: readonly string[] }>,
+      ) => SearchFilter,
     ) {
       assertIndexName(name);
       if (s.index || s.search || s.where.length)
@@ -426,6 +463,91 @@ function resolveTableAndId(first: unknown, second?: unknown): { table?: string; 
   return { id: first };
 }
 
+const RESERVED_DB_KEYS = new Set<string>(["get", "query", "insert", "patch", "replace", "delete"]);
+
+function createTableHandle<M extends DataModel, T extends Table<M>>(
+  table: T,
+  reader: {
+    get(table: T, id: Id<T>): Promise<Doc<M, T> | null>;
+    query(table: T): TableQuery<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>>;
+  },
+  writer?: {
+    insert(table: T, value: M[T]): Promise<Id<T>>;
+    patch(table: T, id: Id<T>, value: Partial<M[T]>): Promise<null>;
+    replace(table: T, id: Id<T>, value: M[T]): Promise<null>;
+    delete(table: T, id: Id<T>): Promise<null>;
+  },
+) {
+  const base = {
+    get: (id: Id<T>) => reader.get(table, id),
+    where(first: unknown, operator?: unknown, value?: unknown) {
+      if (arguments.length === 1 && isPlainObject(first)) {
+        let q: TableQuery<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>> | FilteredQuery<Doc<M, T>> =
+          reader.query(table);
+        for (const [k, v] of Object.entries(first)) {
+          if (v !== undefined) {
+            q = q.where(k as Extract<keyof Doc<M, T>, string>, "=", v as never);
+          }
+        }
+        return q;
+      }
+      return reader
+        .query(table)
+        .where(first as Extract<keyof Doc<M, T>, string>, operator as "=", value as never);
+    },
+    filter: (predicate: (q: FilterBuilder<Doc<M, T>>) => ExpressionOrValue<boolean>) =>
+      reader.query(table).filter(predicate),
+    order: (direction: "asc" | "desc") => reader.query(table).order(direction),
+    withIndex: (name: Extract<keyof IndexesFor<M, T>, string>, range?: any) =>
+      reader.query(table).withIndex(name, range),
+    withSearchIndex: (name: Extract<keyof SearchIndexesFor<M, T>, string>, searchFilter: any) =>
+      reader.query(table).withSearchIndex(name, searchFilter),
+    fullTableScan: () => reader.query(table).fullTableScan(),
+    first: () => reader.query(table).first(),
+    unique: () => reader.query(table).unique(),
+    take: (count: number) => reader.query(table).take(count),
+    collect: () => reader.query(table).collect(),
+    paginate: (opts: PaginationOptions) => reader.query(table).paginate(opts),
+    ...(writer
+      ? {
+          insert: (value: M[T]) => writer.insert(table, value),
+          patch: (id: Id<T>, value: Partial<M[T]>) => writer.patch(table, id, value),
+          replace: (id: Id<T>, value: M[T]) => writer.replace(table, id, value),
+          delete: (id: Id<T>) => writer.delete(table, id),
+        }
+      : {}),
+  };
+  return Object.freeze(base);
+}
+
+function isProjection(schema: SchemaDefinition | undefined, table: string) {
+  const definition = schema?.tables[table];
+  return definition?.placement === "server" && !!definition.syncConfig;
+}
+
+function attachTableHandles<M extends DataModel>(
+  target: Record<string, unknown>,
+  schema: SchemaDefinition | undefined,
+  reader: any,
+  writer?: any,
+): void {
+  if (!schema?.tables) return;
+  for (const tableName of Object.keys(schema.tables)) {
+    if (
+      RESERVED_DB_KEYS.has(tableName) ||
+      tableName in Object.prototype ||
+      Object.hasOwn(target, tableName)
+    ) {
+      continue;
+    }
+    target[tableName] = createTableHandle(
+      tableName as Table<M>,
+      reader,
+      isProjection(schema, tableName) ? undefined : writer,
+    );
+  }
+}
+
 export function createDatabase<M extends DataModel>(
   host: HostBridge,
   writable: false,
@@ -441,7 +563,7 @@ export function createDatabase<M extends DataModel>(
   writable: boolean,
   schema?: SchemaDefinition,
 ): DatabaseReader<M> | DatabaseWriter<M> {
-  const reader: DatabaseReader<M> = {
+  const reader = {
     async get<T extends Table<M>>(first: T | Id<T>, second?: Id<T>): Promise<Doc<M, T> | null> {
       const { table, id } = resolveTableAndId(first, second);
       const row = await callHost(host, "db.get", { id });
@@ -450,9 +572,9 @@ export function createDatabase<M extends DataModel>(
       if (row._id !== id) throw new Error("Host db.get returned the wrong id");
       return row as unknown as Doc<M, T>;
     },
-    query(table) {
+    query<T extends Table<M>>(table: T) {
       assertTable(table);
-      return plan<Doc<M, typeof table>, IndexesFor<M, typeof table>, SearchIndexesFor<M, typeof table>>({
+      return plan<Doc<M, T>, IndexesFor<M, T>, SearchIndexesFor<M, T>>({
         host,
         table,
         where: [],
@@ -461,12 +583,19 @@ export function createDatabase<M extends DataModel>(
       });
     },
   };
-  if (!writable) return Object.freeze(reader);
+  if (!writable) {
+    attachTableHandles<M>(reader as Record<string, unknown>, schema, reader);
+    return Object.freeze(reader) as unknown as DatabaseReader<M>;
+  }
   const fileSchema = host.bundleSchema ?? schema;
-  const writer: DatabaseWriter<M> = {
+  function assertWritable(table: string) {
+    if (isProjection(schema, table)) throw new Error(`Published table "${table}" is read-only on the server`);
+  }
+  const writer = {
     ...reader,
-    async insert(table, value) {
+    async insert<T extends Table<M>>(table: T, value: M[T]) {
       assertTable(table);
+      assertWritable(table);
       const snapshot = writeValue(value);
       for (const [field, file] of fileFields(fileSchema, table, snapshot)) await checkFile(host, field, file);
       const id = await callHost(host, "db.insert", {
@@ -474,11 +603,12 @@ export function createDatabase<M extends DataModel>(
         value: snapshot,
       });
       assertId(id, table);
-      return id as Id<typeof table>;
+      return id as Id<T>;
     },
     async patch(first: unknown, second: unknown, third?: unknown) {
       const hasTable = third !== undefined;
       const { table, id } = hasTable ? resolveTableAndId(first, second) : resolveTableAndId(first);
+      assertWritable(table ?? idTable(id));
       const value = hasTable ? third : second;
       const snapshot = writeValue(value);
       for (const [field, file] of fileFields(fileSchema, table ?? idTable(id), snapshot))
@@ -493,6 +623,7 @@ export function createDatabase<M extends DataModel>(
     async replace(first: unknown, second: unknown, third?: unknown) {
       const hasTable = third !== undefined;
       const { table, id } = hasTable ? resolveTableAndId(first, second) : resolveTableAndId(first);
+      assertWritable(table ?? idTable(id));
       const value = hasTable ? third : second;
       const snapshot = writeValue(value);
       for (const [field, file] of fileFields(fileSchema, table ?? idTable(id), snapshot))
@@ -506,10 +637,12 @@ export function createDatabase<M extends DataModel>(
     },
     async delete(first: unknown, second?: unknown) {
       const { id } = resolveTableAndId(first, second);
+      assertWritable(idTable(id));
       const result = await callHost(host, "db.delete", { id });
       if (result !== null) throw new Error("Host db.delete must return null");
       return result;
     },
   };
-  return Object.freeze(writer);
+  attachTableHandles<M>(writer as Record<string, unknown>, schema, reader, writer);
+  return Object.freeze(writer) as unknown as DatabaseWriter<M>;
 }

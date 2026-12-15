@@ -23,6 +23,7 @@ export interface SavedServer {
   platform?: {
     url: string;
     workspaceId: string;
+    userId: string;
   };
 }
 

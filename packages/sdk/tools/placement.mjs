@@ -17,16 +17,22 @@ import { suppliedNodeModules, nodeModule } from "./server-builtins.mjs";
 import { resultValidator } from "./result-validator.mjs";
 import { discoverPoints, originalSymbol } from "./points.mjs";
 import { discoverProviders, contractTarget } from "./contracts.mjs";
+import { serverDirectory } from "./server-files.mjs";
+import { Visibility } from "../src/visibility.ts";
 
 const hookable = (kind) => ["query", "mutation", "action"].includes(kind);
-export const runnerFunction = (kind) => kind === "action" || kind === "actionHook";
+export const runnerFunction = (kind, placement) =>
+  (kind === "action" && placement !== "server") || kind === "actionHook";
 export function runnerProvider(provider) {
-  return localProvider(provider) || provider.methods.some((method) => runnerFunction(method.kind));
+  return (
+    localProvider(provider) ||
+    provider.methods.some((method) => runnerFunction(method.kind, method.placement))
+  );
 }
 
 export function runnerActionFiles(modules, providers, on) {
   const action = (entry) =>
-    runnerFunction(entry.kind) &&
+    runnerFunction(entry.kind, entry.placement) &&
     (entry.kind === "actionHook" ||
       on === undefined ||
       (on === "caller" ? entry.on && entry.on !== "server" : entry.on === on));
@@ -40,6 +46,8 @@ export function runnerActionFiles(modules, providers, on) {
 const serverProvider = (provider) => provider.on === "server";
 const localProvider = (provider) => provider.on === "caller";
 const transaction = (kind) => !runnerFunction(kind) && kind !== "httpAction";
+const runnerDatabase = (kind, placement) =>
+  placement === "runner" && (kind === "query" || kind === "mutation");
 const noFunctions = () => false;
 
 export const lanes = {
@@ -50,9 +58,13 @@ export const lanes = {
     provider: runnerProvider,
     method: runnerFunction,
   },
-  server: { keep: (kind) => kind !== "httpAction", provider: serverProvider },
+  runnerDb: { keep: runnerDatabase, provider: noFunctions, method: noFunctions },
+  server: {
+    keep: (kind, placement) => kind !== "httpAction" && !runnerDatabase(kind, placement),
+    provider: serverProvider,
+  },
   descriptor: {
-    keep: transaction,
+    keep: (kind, placement) => transaction(kind) && !runnerDatabase(kind, placement),
     provider: serverProvider,
     method: transaction,
   },
@@ -88,8 +100,31 @@ export function functionPlacement(root, selected, namespace) {
     },
   )?.options;
   const program = ts.createProgram(files.sort(), pluginCompilerOptions(root, options ?? {}));
+  // An incomplete edit can erase the last recognizable definition in a
+  // module. Diagnose it before partitioning, or no bundle will import it
+  // and a reload will silently remove the previously working function.
+  // The window bundler owns src/client diagnostics. A backend-only build
+  // must still work while the disabled window is being edited.
+  const clientDir = resolve(src, "client") + sep;
+  for (const path of files) {
+    if (path.startsWith(clientDir)) continue;
+    const source = program.getSourceFile(path);
+    const [error] = program.getSyntacticDiagnostics(source);
+    if (!error) continue;
+    const { line, character } = source.getLineAndCharacterOfPosition(error.start ?? 0);
+    const message = ts.flattenDiagnosticMessageText(error.messageText, "\n");
+    throw new Error(`${path}:${line + 1}:${character + 1}: TS${error.code}: ${message}`);
+  }
   const checker = program.getTypeChecker();
   const modules = new Map();
+  // Detect even a schema-only v2 feature through the inferred export. Never
+  // execute a plugin in the build host just to decide the wire version.
+  const schemaFile = program.getSourceFile(join(serverDirectory(root), "schema.ts"));
+  const schemaModule = schemaFile && checker.getSymbolAtLocation(schemaFile);
+  const schema = schemaModule && checker.getExportsOfModule(schemaModule).find((s) => s.name === "default");
+  const schemaType = schema && checker.getTypeOfSymbolAtLocation(schema, schemaFile);
+  const version = schemaType?.getProperty("version");
+  const typedSchema = version && checker.getTypeOfSymbolAtLocation(version, schemaFile).value === 2;
   const stageKind = (type) =>
     ["hook", "trigger"].find((kind) =>
       type.getProperties().some((p) => p.name.startsWith(`__@${kind}Brand@`)),
@@ -141,6 +176,9 @@ export function functionPlacement(root, selected, namespace) {
         if (namespace && info.owner === namespace) throw new Error("Hooks must target another plugin");
         exports.set(value.name, info);
       } else if (definition?.kind) {
+        if (definition.placement && !["server", "runner"].includes(definition.placement)) {
+          throw new Error(`Invalid placement for ${path}:${value.name}`);
+        }
         exports.set(value.name, {
           ...definition,
           ...(hookable(definition.kind) ? { type, source, symbol: originalSymbol(checker, value) } : {}),
@@ -180,7 +218,7 @@ export function functionPlacement(root, selected, namespace) {
         return;
       }
       const method = !erased && fields.get(node);
-      if (method && lane.method && !lane.method(method.kind)) {
+      if (method && lane.method && !lane.method(method.kind, method.placement)) {
         cuts.push([
           node.getStart(file),
           node.end,
@@ -192,11 +230,9 @@ export function functionPlacement(root, selected, namespace) {
       if (!erased && ts.isVariableDeclaration(node) && node.initializer) {
         const type = checker.getTypeAtLocation(node.initializer);
         const stage = stageKind(type);
-        const target =
-          stage === "hook"
-            ? hookInfo(type, node).kind
-            : (stage ?? definitionTypeInfo(checker, type, node)?.kind);
-        if (target && lane.keep && !lane.keep(target)) {
+        const definition = !stage && definitionTypeInfo(checker, type, node);
+        const target = stage === "hook" ? hookInfo(type, node).kind : (stage ?? definition?.kind);
+        if (target && lane.keep && !lane.keep(target, definition?.placement)) {
           cuts.push([node.initializer.getStart(file), node.initializer.end, "undefined"]);
           references(node.initializer, discard, true);
           return;
@@ -257,11 +293,11 @@ export function functionPlacement(root, selected, namespace) {
       contents = contents.slice(0, start) + replacement + contents.slice(end);
     return contents;
   }
-  function points(server, organized) {
+  function points(server, organized, keep = lanes.server.keep) {
     return Object.fromEntries(
       [...modules].flatMap(([path, definitions]) =>
         [...definitions].flatMap(([name, definition]) =>
-          definition.points?.size
+          keep(definition.kind, definition.placement) && definition.points?.size
             ? [
                 [
                   `${moduleName(server, path, organized)}:${name}`,
@@ -274,11 +310,11 @@ export function functionPlacement(root, selected, namespace) {
     );
   }
 
-  function results(server, organized) {
+  function results(server, organized, keep = lanes.server.keep) {
     return Object.fromEntries(
       [...modules].flatMap(([path, definitions]) =>
-        [...definitions].flatMap(([name, { kind, type, source }]) => {
-          const result = hookable(kind) && resultValidator(checker, type, source);
+        [...definitions].flatMap(([name, { kind, type, source, placement }]) => {
+          const result = keep(kind, placement) && hookable(kind) && resultValidator(checker, type, source);
           return result ? [[`${moduleName(server, path, organized)}:${name}`, result]] : [];
         }),
       ),
@@ -345,10 +381,13 @@ export function functionPlacement(root, selected, namespace) {
   for (const path of files) {
     const file = program.getSourceFile(path);
     function visit(node) {
-      if (
-        ts.isCallExpression(node) &&
-        definitionTypeInfo(checker, checker.getTypeAtLocation(node), node)?.kind === "action"
-      ) {
+      const def =
+        ts.isCallExpression(node) && definitionTypeInfo(checker, checker.getTypeAtLocation(node), node);
+      if (def?.placement && ["query", "mutation"].includes(def.kind)) {
+        const options = node.arguments[0];
+        if (options) checkTransactionGlobals(checker, options, path);
+      }
+      if (def?.kind === "action") {
         const options = node.arguments[0];
         const type = options && checker.getTypeAtLocation(options);
         if (type?.getProperty("handler") && type.getProperty("on")) {
@@ -363,7 +402,65 @@ export function functionPlacement(root, selected, namespace) {
     visit(file);
   }
 
-  return { modules, providers, callerFiles, transform, edits, results, points };
+  const formatVersion =
+    typedSchema ||
+    allDefinitions.some((def) => def.placement) ||
+    providers.some((p) => p.methods.some((m) => m.placement))
+      ? 2
+      : 1;
+  if (formatVersion === 2 && schemaType && !typedSchema && !selected) {
+    throw new Error("Plugin API v2 requires schema(...) or extendSchema(legacy, typed) in schema.ts");
+  }
+  if (typedSchema && !selected) {
+    const tables = checker.getTypeOfSymbolAtLocation(schemaType.getProperty("tables"), schemaFile);
+    const published = tables.getProperties().some((table) => {
+      const marker = checker.getTypeOfSymbolAtLocation(table, schemaFile).getProperty("_synced");
+      return (
+        marker &&
+        checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(marker, schemaFile)).intrinsicName ===
+          "true"
+      );
+    });
+    if (published) {
+      const directory = serverDirectory(root);
+      const receive = [...modules]
+        .find(
+          ([file]) =>
+            moduleName(directory, file, directory === resolve(root, "src/server")) === "publication",
+        )?.[1]
+        .get("receive");
+      if (
+        receive?.kind !== "mutation" ||
+        receive.placement === "runner" ||
+        receive.visibility !== Visibility.Internal
+      )
+        throw new Error("Published tables require a server.internalMutation named publication:receive");
+    }
+  }
+  return { modules, providers, callerFiles, transform, edits, results, points, formatVersion };
+}
+
+// A mixed file has DOM and Node typings for actions. Do not let those ambient
+// declarations make direct I/O in database handlers appear valid. Host grants
+// and the transaction VM remain the authority for dynamically constructed code.
+const ioGlobals = new Set(["fetch", "WebSocket", "XMLHttpRequest", "EventSource", "process", "Bun", "Deno"]);
+function checkTransactionGlobals(checker, options, path) {
+  function visit(node) {
+    if (ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node) && ioGlobals.has(node.text)) {
+      const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+      const access = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+      if (
+        (!access || node.parent.expression.getText() === "globalThis") &&
+        (!declaration || declaration.getSourceFile().isDeclarationFile) &&
+        !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)
+      ) {
+        throw new Error(`${path}: ${node.text} is unavailable in queries and mutations; use an action`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(options);
 }
 
 function isDeclarationName(node) {
@@ -417,7 +514,9 @@ export function moduleName(root, file, organized) {
 export function placedModules(placement, root, organized, keep) {
   return [...placement.modules].flatMap(([path, exports]) => {
     const names = keep
-      ? [...exports].filter(([, definition]) => keep(definition.kind)).map(([name]) => name)
+      ? [...exports]
+          .filter(([, definition]) => keep(definition.kind, definition.placement))
+          .map(([name]) => name)
       : [...exports.keys()];
     return names.length ? [[path, moduleName(root, path, organized), names]] : [];
   });
@@ -470,7 +569,7 @@ export function registrySource({
   );
   const targets = registrations.flatMap((p, i) =>
     (localProvider(p) ? [] : p.methods)
-      .filter((m) => lane.method?.(m.kind) !== false)
+      .filter((m) => lane.method?.(m.kind, m.placement) !== false)
       .map(
         (m) =>
           `${JSON.stringify(contractTarget(p, m))}: provider${i}.implementation[${JSON.stringify(m.member)}]`,
@@ -498,6 +597,8 @@ export function registrySource({
       `import {createRegistry,createHookRegistry} from "@tokamaq/sdk";\n${definitions}\nexport const functions = ${registry};\nexport const hooks = createHookRegistry({${entries.join(",")}}, ${hookKinds});\n${localProviders.length && lane === lanes.local ? `export const contractProviders = {${localProviders.join(",")}};\n` : ""}`
     );
   const boundHost = hasSchema ? "{ ...host, bundleSchema: schemaValue }" : "host";
+  const v2 = placement?.formatVersion === 2;
+  const target = v2 ? `placement: "${lane === lanes.runnerDb ? "runner" : "server"}", ` : "";
   return (
     header +
     'import {createRegistry, functionMetadata, schemaMetadata, invokeFunction, createHookRegistry, hookMetadata, invokeHook, createTriggerRegistry, triggerMetadata, invokeTrigger, type HostBridge, type JsonValue} from "@tokamaq/sdk";\n' +
@@ -506,7 +607,9 @@ export function registrySource({
     "\n" +
     (hasSchema
       ? `import schemaValue from ${JSON.stringify(join(root, "schema"))};\nexport const schema = schemaMetadata(schemaValue);\n`
-      : "export const schema = schemaMetadata(null);\n") +
+      : v2
+        ? "export const schema = {version: 2, tables: {}};\n"
+        : "export const schema = schemaMetadata(null);\n") +
     `export const functions = ${registry};\nexport const metadata = ${
       metadata?.length
         ? `[...functionMetadata(functions), ...${JSON.stringify(metadata)}]`
@@ -514,7 +617,7 @@ export function registrySource({
     };\n` +
     `export const hooks = createHookRegistry({${entries.join(",")}}, ${hookKinds});\n` +
     `const triggers = createTriggerRegistry({${entries.join(",")}});\n` +
-    `export const describe = () => ({schema, functions: metadata, hooks: hookMetadata(hooks), triggers: triggerMetadata(triggers),${hasActionHooks ? " actionHooks: true," : ""} results: ${JSON.stringify(results ?? {})}${points && Object.keys(points).length ? `, points: ${JSON.stringify(points)}` : ""}${serverData.length ? `, contractProviders: {${serverData.join(",")}}` : ""}});\n` +
+    `export const describe = () => ({${target}schema, functions: metadata, hooks: hookMetadata(hooks), triggers: triggerMetadata(triggers),${hasActionHooks ? " actionHooks: true," : ""} results: ${JSON.stringify(results ?? {})}${points && Object.keys(points).length ? `, points: ${JSON.stringify(points)}` : ""}${serverData.length ? `, contractProviders: {${serverData.join(",")}}` : ""}});\n` +
     `export const invoke = (request: {name: string; args: JsonValue}, host: HostBridge) => invokeFunction(functions, request, ${boundHost});\n` +
     `export const invoke_hook = (request: Parameters<typeof invokeHook>[1], host: HostBridge) => invokeHook(hooks, request, ${boundHost});\n` +
     `export const invoke_trigger = (request: Parameters<typeof invokeTrigger>[1], host: HostBridge) => invokeTrigger(triggers, request, ${boundHost});\n`

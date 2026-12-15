@@ -1,0 +1,137 @@
+---
+title: "Build a thread panel"
+description: "Follow a thread from creation to a checkout on a selected Runner."
+---
+
+This walkthrough uses **Plugin API v2**, which is in this checkout and [not yet released](/docs/today). The plugin has two responsibilities: keep a shared thread and remember which checkout this machine uses for it. We’ll use a thread ID as the only link between them.
+
+## 1. Declare the records
+
+```ts title="src/server/schema.ts"
+import { schema, table, t } from "@tokamaq/sdk";
+
+export const threads = table({
+  title: t.string(),
+  archived: t.boolean(),
+}).server();
+
+export const checkouts = table({
+  threadId: t.id(threads),
+  root: t.string(),
+  label: t.string().optional(),
+})
+  .unique((f) => [f.threadId])
+  .runner();
+
+export default schema({ threads, checkouts });
+```
+
+A thread belongs to the workspace. A checkout belongs to the Runner. The ID carries a type across the boundary, but the Runner never follows it into the server database.
+
+Bind the function builders to the schema once. A file whose name starts with `_` holds helpers, not functions.
+
+```ts title="src/server/_functions.ts"
+import { createTypedFunctions } from "@tokamaq/sdk";
+import schema from "./schema";
+
+export const { server, runner } = createTypedFunctions(schema);
+```
+
+`server` sees only `threads`. `runner` sees only `checkouts`. See [schema and ownership](/docs/schema) for how the host checks writes.
+
+## 2. Create the thread
+
+```ts title="src/server/threads.ts"
+import { t } from "@tokamaq/sdk";
+import { server } from "./_functions";
+
+export const create = server.mutation({
+  args: { title: t.string() },
+  async handler(ctx, { title }) {
+    const name = title.trim();
+    if (!name) throw new Error("Give the thread a title");
+    return ctx.db.threads.insert({ title: name, archived: false });
+  },
+});
+```
+
+The mutation explicitly sets `archived: false`. Its caller supplies only the title. No machine name or absolute path crosses the workspace boundary. Add your own membership check before the insert; `ctx.auth.user` is the signed-in member.
+
+## 3. Save the binding
+
+Database functions for Runner tables live in their own module. The build rejects a module that mixes a Runner query or mutation with machine APIs such as `node:fs`.
+
+```ts title="src/server/checkouts.ts"
+import { t } from "@tokamaq/sdk";
+import { runner } from "./_functions";
+import { threads } from "./schema";
+
+export const find = runner.query({
+  args: { threadId: t.id(threads) },
+  async handler({ db }, { threadId }) {
+    const row = await db.checkouts.where({ threadId }).first();
+    return row ? { id: row._id } : null;
+  },
+});
+
+export const bind = runner.internalMutation({
+  args: { threadId: t.id(threads), root: t.string() },
+  async handler({ db }, { threadId, root }) {
+    const row = await db.checkouts.where({ threadId }).first();
+    if (row) await db.checkouts.replace(row._id, { threadId, root });
+    else await db.checkouts.insert({ threadId, root });
+    return null;
+  },
+});
+```
+
+`find` returns only what the window needs. A remote phone can ask about the checkout by ID without learning the full path. `bind` is internal: a window cannot call it.
+
+## 4. Attach a checkout
+
+```ts title="src/server/files.ts"
+import { stat } from "node:fs/promises";
+import { t } from "@tokamaq/sdk";
+import { runner } from "./_functions";
+import { internal } from "./_generated/internal";
+import { threads } from "./schema";
+
+export const attach = runner.action({
+  args: { threadId: t.id(threads), root: t.string() },
+  async handler(ctx, { threadId, root }) {
+    const found = await stat(root).catch(() => undefined);
+    if (!found?.isDirectory()) throw new Error("Choose an existing folder on this machine");
+    await ctx.runMutation(internal.checkouts.bind, { threadId, root });
+    return null;
+  },
+});
+```
+
+The action checks the folder on the Runner, then saves the binding in a separate transaction. Keeping the disk check in an action means a transaction retry never repeats it. A stored path alone grants nothing; each later action decides what it reads.
+
+## 5. Call it from the window
+
+```ts title="src/client/ThreadPanel.tsx"
+import { useAction, useMutation } from "@tokamaq/sdk/solid";
+import { api } from "../server/_generated/api";
+
+const create = useMutation(api.threads.create);
+const attach = useAction(api.files.attach);
+
+async function start(title: string, root: string) {
+  const threadId = await create({ title });
+  selected.set(threadId);
+  await attach({ threadId, root });
+}
+```
+
+Here `selected` is [window state](/docs/state). Once a thread is selected, mount the panel from the [introduction](/docs). Its checkout subscription starts as `null` and updates after `bind` commits.
+
+## 6. Try a second machine
+
+1. On the Mac, attach a folder and read a file through a [Runner action](/docs/actions).
+2. Open the thread on Windows. The same title appears, but the local binding is absent.
+3. Attach a different folder. The Mac binding stays intact.
+4. Disconnect the Windows Runner. Keep the conversation readable and disable file commands until it reconnects.
+
+If attachment fails, retry **only attachment**. The thread already exists. Treating these two commits as one operation would risk creating a second thread.

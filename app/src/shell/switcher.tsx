@@ -1,15 +1,13 @@
-import { For, Show, createEffect, createSignal, flush, untrack } from "solid-js";
+import { For, Show, createEffect, createSignal, flush, onCleanup, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { MenuTrigger } from "@ui-sdk/solid/menu";
 import { Button, Dialog, Icon, Menu, Toast, cn, icons } from "@tokamaq/ui";
 import {
-  clearPlatformAccount,
   createPlatformWorkspace,
   defaultPlatformUrl,
   desktopSignIn,
   listPlatformWorkspaces,
-  loadPlatformAccount,
   openPlatformWorkspaceSession,
   renamePlatformWorkspace,
   type PlatformAccount,
@@ -103,10 +101,11 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
   });
 
   const [renaming, setRenaming] = createSignal(false, { ownedWrite: true });
-  const [account, setAccount] = createSignal<PlatformAccount | null>(
-    servers.canAdd ? loadPlatformAccount() : null,
-    { ownedWrite: true },
-  );
+  const cloud = servers.cloud;
+  const account = cloud.account;
+  const lifetime = new AbortController();
+  onCleanup(() => lifetime.abort());
+  const active = (owner: PlatformAccount | null) => !lifetime.signal.aborted && cloud.current(owner);
   const [cloudWorkspaces, setCloudWorkspaces] = createSignal<PlatformWorkspace[]>([], {
     ownedWrite: true,
   });
@@ -121,34 +120,36 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
       return [];
     }
     try {
-      const list = await listPlatformWorkspaces(acc.platformUrl, acc.token);
+      const list = await cloud.request(acc, (signal) =>
+        listPlatformWorkspaces(acc.platformUrl, acc.token, signal),
+      );
+      if (!active(acc)) return [];
       setCloudWorkspaces(list);
       // Sync workspace names from the platform onto saved remote servers so renames show up immediately.
       for (const ws of list) {
         const match = untrack(servers.list).find(
           (s) =>
             s.kind === "remote" &&
-            (s.platform?.workspaceId === ws.id ||
-              s.address.replace(/\/+$/, "") === ws.httpUrl.replace(/\/+$/, "")),
+            s.platform?.workspaceId === ws.id &&
+            s.platform.userId === acc.user.id &&
+            s.platform.url === acc.platformUrl,
         );
         if (match && match.name !== ws.name) {
           servers.rename(match.id, ws.name);
         }
       }
       return list;
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("expired")) {
-        clearPlatformAccount();
-        setAccount(null);
-        setCloudWorkspaces([]);
-      }
+    } catch {
       return [];
     }
   };
 
   // Load cloud workspaces on boot and whenever the switcher menu opens.
   createEffect(account, (acc) => {
-    if (acc) void refreshCloudWorkspaces(acc);
+    setCloudWorkspaces([]);
+    setCreateDialog(false);
+    setRenaming(false);
+    if (acc && !untrack(signingIn)) void refreshCloudWorkspaces(acc);
   });
   createEffect(shell.serverMenuOpen, (open) => {
     if (open && untrack(account)) void refreshCloudWorkspaces();
@@ -162,18 +163,22 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
       return;
     }
     try {
-      const session = await openPlatformWorkspaceSession(acc.platformUrl, workspace.id, acc.token);
+      const session = await cloud.request(acc, (signal) =>
+        openPlatformWorkspaceSession(acc.platformUrl, workspace.id, acc.token, signal),
+      );
+      if (!active(acc)) return;
       const saved = servers.save({
         address: session.httpUrl.replace(/\/+$/, ""),
         token: session.token,
         name: workspace.name,
         displayName: acc.user.name || servers.displayName(),
-        platform: { url: acc.platformUrl, workspaceId: workspace.id },
+        platform: { url: acc.platformUrl, workspaceId: workspace.id, userId: acc.user.id },
       });
       flush();
       if (saved.id === untrack(servers.current).id) shell.session.retry();
       else shell.switchServer(saved.id);
     } catch (error) {
+      if (!active(acc)) return;
       Toast.toast("Couldn't open workspace", {
         description: error instanceof Error ? error.message : String(error),
       });
@@ -184,9 +189,14 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
     if (untrack(signingIn)) return;
     setSigningIn(true);
     try {
-      const signedIn = await desktopSignIn(platformUrl);
-      setAccount(signedIn);
+      const result = await desktopSignIn(platformUrl, lifetime.signal);
+      if (!active(null)) return;
+      cloud.replace(result);
+      flush();
+      const signedIn = untrack(account);
+      if (!signedIn) return;
       const list = await refreshCloudWorkspaces(signedIn);
+      if (!active(signedIn)) return;
       const firstReady = list.find((w) => w.status === "ready");
       if (firstReady) {
         await openCloudWorkspace(firstReady);
@@ -196,6 +206,7 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
         });
       }
     } catch (error) {
+      if (lifetime.signal.aborted) return;
       Toast.toast("Sign in cancelled or failed", {
         description: error instanceof Error ? error.message : String(error),
       });
@@ -228,9 +239,7 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
       const acc = untrack(account);
       if (acc) void invoke("sign_in_open_browser", { url: acc.platformUrl }).catch(() => {});
     } else if (value === "cloud-sign-out") {
-      clearPlatformAccount();
-      setAccount(null);
-      setCloudWorkspaces([]);
+      cloud.replace(null);
     } else if (value === "add") shell.openConnect();
     else if (value === "rename") setRenaming(true);
     else if (value === "remove") {
@@ -402,8 +411,12 @@ export function ServerSwitcher(props: { compact?: boolean }): JSX.Element {
         onCreate={async (name) => {
           const acc = untrack(account);
           if (!acc) return;
-          const created = await createPlatformWorkspace(acc.platformUrl, acc.token, name);
+          const created = await cloud.request(acc, (signal) =>
+            createPlatformWorkspace(acc.platformUrl, acc.token, name, signal),
+          );
+          if (!active(acc)) return;
           await refreshCloudWorkspaces(acc);
+          if (!active(acc)) return;
           setCreateDialog(false);
           if (created.status === "ready") {
             await openCloudWorkspace(created);
@@ -425,7 +438,13 @@ function RenameDialog(props: {
   const [saving, setSaving] = createSignal(false, { ownedWrite: true });
   const cloudBinding = () => {
     const cur = shell.servers.current();
-    return cur.kind === "remote" && cur.platform && props.account ? cur.platform : undefined;
+    return cur.kind === "remote" &&
+      cur.platform &&
+      props.account &&
+      cur.platform.url === props.account.platformUrl &&
+      cur.platform.userId === props.account.user.id
+      ? cur.platform
+      : undefined;
   };
   createEffect(
     () => props.open,
@@ -442,7 +461,11 @@ function RenameDialog(props: {
     if (binding && props.account) {
       setSaving(true);
       try {
-        await renamePlatformWorkspace(binding.url, props.account.token, binding.workspaceId, trimmed);
+        const owner = props.account;
+        await shell.servers.cloud.request(owner, (signal) =>
+          renamePlatformWorkspace(binding.url, owner.token, binding.workspaceId, trimmed, signal),
+        );
+        if (!shell.servers.cloud.current(owner)) return;
         shell.servers.rename(cur.id, trimmed);
         props.onCloudRenamed();
         props.onOpenChange(false);

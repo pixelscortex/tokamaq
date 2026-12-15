@@ -1,0 +1,63 @@
+---
+title: "Live queries"
+description: "A query returns a value. A subscription keeps that value current as the underlying records change."
+---
+
+Use a query for deterministic TypeScript and database reads. Tokamaq tracks what the function reads, including reads made inside helpers. In [Plugin API v2](/docs/today) the builder names the database: `server.query` or `runner.query`. The examples take both from [`_functions.ts`](/docs/schema#type-the-database).
+
+## A filtered inbox
+
+```ts title="src/server/tasks.ts"
+export const inbox = server.query(async ({ db, auth }) => {
+  const open = await db.tasks.where({ assignee: auth.user.id, done: false }).order("desc").collect();
+
+  return { items: open.slice(0, 50), total: open.length };
+});
+```
+
+The list and total come from the same snapshot. The host supplies the member identity. `order` sorts by creation time. The window subscribes to the returned object with `useQuery(api.tasks.inbox)`.
+
+`collect()` loads every match. Use `take(50)` when you only need the first rows; there is no count operation.
+
+## How a change reaches the window
+
+Suppose Mira has 52 open tasks. The window shows the newest 50 and a count of 52. Another person completes task 51, which Mira cannot see in the list.
+
+1. The mutation commits. The engine considers both the old and new task records.
+2. The old record matched Mira’s filter. The new one does not.
+3. The engine reruns the entire query, including the TypeScript. It records the new reads.
+4. The list is unchanged, but the count is now 51. The new result reaches Mira’s window.
+
+Tracking only the IDs displayed on screen would miss that change. Even an **empty** inbox depends on the filter: the first matching insert must wake it up.
+
+## Complex reads
+
+Use ordinary control flow to choose the next read. An authorized thread query can load the thread first, then its most recent messages.
+
+```ts title="src/server/threads.ts"
+export const get = server.query({
+  args: { id: t.id(threads) },
+  async handler(ctx, { id }) {
+    const thread = await ctx.db.threads.get(id);
+    if (!thread || !(await canRead(ctx, thread))) return null;
+
+    const messages = await ctx.db.messages.where({ threadId: id }).order("desc").take(30);
+
+    return { title: thread.title, messages };
+  },
+});
+```
+
+Here `canRead` is a plugin helper that reads membership in the same transaction. If access changes, the next run can return `null` and stop tracking messages. The window must clear the old content on revocation.
+
+`t.id(threads)` in `args` gives the handler an `Id<"threads">`. The argument is checked before the handler runs.
+
+## Indexes and subscriptions
+
+A database index helps find matching rows. A subscription dependency helps decide whether to rerun a function. They solve different problems.
+
+The engine tracks exact IDs, equality filters and whole tables. A read through `withIndex` conservatively depends on the entire table. This can cause an extra run, but does not mean every subscriber receives a new value.
+
+## What cannot go in a query
+
+Reading a file, making a network request or checking an untracked clock gives the engine no reliable signal to rerun. A query or mutation cannot ask for network, process or file capabilities, and the build rejects a Runner query module that imports `node:fs`. Use an [action](/docs/actions) for external work, or [derive a value in the window](/docs/state) for display.

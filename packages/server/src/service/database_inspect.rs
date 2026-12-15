@@ -1,5 +1,6 @@
 use super::*;
 use crate::data::{Order, Table};
+use crate::schema::{Schema, Store};
 use serde::Serialize;
 use serde_json::{Map, Value as JsonValue, json};
 use std::time::Instant;
@@ -161,8 +162,17 @@ impl Coordinator {
         fallback_schema: Option<&JsonValue>,
     ) -> Result<JsonValue, Error> {
         let started = Instant::now();
-        let (plugin_title, plugin_version, space, table_def) =
-            self.resolve_table(&query.plugin, &query.table, fallback_schema)?;
+        let (plugin_title, plugin_version, space, schema) =
+            self.resolve_plugin(&query.plugin, fallback_schema)?;
+        let mut tx = self
+            .database
+            .read_only()
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let schema = inspector_schema(&tx, schema)?;
+        let table_def = schema["tables"].get(&query.table).ok_or_else(|| {
+            Error::Invalid(format!("Unknown table: {}/{}", query.plugin, query.table))
+        })?;
         let logical = Table::new(&query.table).map_err(|e| Error::Invalid(e.to_string()))?;
         let physical = space
             .table(&logical)
@@ -174,11 +184,6 @@ impl Coordinator {
             return Err(Error::Invalid(format!("Unknown index: {index_name}")));
         }
 
-        let mut tx = self
-            .database
-            .read_only()
-            .await
-            .map_err(|e| Error::Invalid(e.to_string()))?;
         let mut runner = tx.query(&physical).order(query.order);
         if let Some(index_name) = &query.index {
             runner = runner.with_index(index_name);
@@ -233,10 +238,9 @@ impl Coordinator {
         }))
     }
 
-    fn resolve_table<'a>(
+    fn resolve_plugin<'a>(
         &'a self,
         plugin: &str,
-        table: &str,
         fallback_schema: Option<&'a JsonValue>,
     ) -> Result<(String, Option<String>, DataSpace, &'a JsonValue), Error> {
         if let Some(loaded) = &self.plugins {
@@ -248,9 +252,6 @@ impl Coordinator {
             let schema = loaded
                 .plugin_schema(plugin)
                 .ok_or_else(|| Error::Invalid(format!("Plugin {plugin} has no schema")))?;
-            let def = schema["tables"]
-                .get(table)
-                .ok_or_else(|| Error::Invalid(format!("Unknown table: {plugin}/{table}")))?;
             let space = DataSpace::plugin(plugin).map_err(|e| Error::Invalid(e.to_string()))?;
             return Ok((
                 artifact
@@ -261,13 +262,11 @@ impl Coordinator {
                     .unwrap_or_else(|| plugin.to_owned()),
                 Some(artifact.manifest.plugin.version.to_string()),
                 space,
-                def,
+                schema,
             ));
         }
-        let def = fallback_schema
-            .and_then(|schema| schema["tables"].get(table))
-            .ok_or_else(|| Error::Invalid(format!("Unknown table: {table}")))?;
-        Ok(("App".into(), None, self.space.clone(), def))
+        let schema = fallback_schema.ok_or_else(|| Error::Invalid("App has no schema".into()))?;
+        Ok(("App".into(), None, self.space.clone(), schema))
     }
 
     fn resolve_record_space(&self, raw_id: &str) -> Result<(String, DataSpace, String), Error> {
@@ -290,12 +289,31 @@ impl Coordinator {
     }
 }
 
+fn inspector_schema<'a>(
+    tx: &crate::data::Transaction,
+    schema: &'a JsonValue,
+) -> Result<std::borrow::Cow<'a, JsonValue>, Error> {
+    if schema["version"] != 2 {
+        return Ok(std::borrow::Cow::Borrowed(schema));
+    }
+    let store = if tx.is_runner_store() {
+        Store::Runner
+    } else {
+        Store::Server
+    };
+    let selected = Schema::parse(schema)?.for_store(store);
+    serde_json::to_value(selected)
+        .map(std::borrow::Cow::Owned)
+        .map_err(|e| Error::Invalid(e.to_string()))
+}
+
 async fn collect_plugin_tables(
     tx: &crate::data::Transaction,
     plugin_id: &str,
     space: &DataSpace,
     schema: &JsonValue,
 ) -> Result<Vec<TableSummary>, Error> {
+    let schema = inspector_schema(tx, schema)?;
     let Some(tables_map) = schema.get("tables").and_then(JsonValue::as_object) else {
         return Ok(Vec::new());
     };
@@ -627,5 +645,67 @@ fn format_validator(desc: &JsonValue) -> String {
             format!("v.object({{{keys} fields}})")
         }
         other => format!("v.{other}()"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{Database, Storage, json_object};
+
+    #[tokio::test]
+    async fn mixed_plugin_lists_server_rows_and_only_public_runner_fields() {
+        let schema = json!({"version":2, "tables":{
+            "threads":{"placement":"server","description":{"kind":"object","fields":{
+                "title":{"kind":"string"}
+            }}},
+            "drafts":{"placement":"runner","description":{"kind":"object","fields":{
+                "text":{"kind":"string"}
+            }}},
+            "output":{"placement":"runner","description":{"kind":"object","fields":{
+                "text":{"kind":"string"},
+                "path":{"kind":"optional","inner":{"kind":"string"}}
+            }},"indexes":[
+                {"name":"by_text","fields":["text"],"unique":false},
+                {"name":"by_path","fields":["path"],"unique":false}
+            ],"sync":{
+                "mode":"one-way","writer":"single-runner","destination":"server",
+                "visibleFields":["text"],"allowAppend":true,"allowUpdate":true,"allowDelete":false
+            }}
+        }});
+        let db = Database::open(Storage::Memory).await.unwrap();
+        let space = DataSpace::plugin("chat").unwrap();
+        let physical = |name| space.table(&Table::new(name).unwrap()).unwrap();
+        let mut tx = db.begin().await.unwrap();
+        Schema::parse(&schema)
+            .unwrap()
+            .install(&mut tx, &space, Store::Server, "mixed")
+            .await
+            .unwrap();
+        tx.insert(
+            &physical("threads"),
+            json_object(&json!({"title":"visible"})).unwrap(),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let tx = db.read_only().await.unwrap();
+        let tables = collect_plugin_tables(&tx, "chat", &space, &schema)
+            .await
+            .unwrap();
+        assert_eq!(tables.len(), 2);
+        let threads = tables.iter().find(|t| t.table == "threads").unwrap();
+        assert_eq!(threads.row_count, 1);
+        let output = tables.iter().find(|t| t.table == "output").unwrap();
+        assert!(output.fields.iter().any(|f| f.name == "text"));
+        assert!(!output.fields.iter().any(|f| f.name == "path"));
+        assert_eq!(output.indexes.len(), 1);
+        assert_eq!(output.indexes[0].name, "by_text");
+        assert!(matches!(
+            tx.count_table(&physical("drafts")).await,
+            Err(crate::data::Error::AccessDenied)
+        ));
+        tx.rollback().await.unwrap();
     }
 }

@@ -1,0 +1,63 @@
+---
+title: "useQuery"
+description: "Subscribe to a typed result and keep the last valid answer visible while it refreshes."
+---
+
+The hook takes a generated query reference and, when needed, a reactive argument function. The window supplies its connected client. This is the [Plugin API v2](/docs/today) signature.
+
+```ts title="src/client/ThreadPanel.tsx"
+import { useQuery } from "@tokamaq/sdk/solid";
+import { api } from "../server/_generated/api";
+
+const thread = useQuery(api.threads.get, () => ({ id: threadId() }));
+const inbox = useQuery(api.tasks.inbox);
+```
+
+## Target a Runner
+
+Provide reactive arguments separately from routing options. With no arguments, pass the options directly after the reference.
+
+```ts title="src/client/ThreadPanel.tsx"
+const all = useQuery(api.checkouts.list, { on: macId });
+const binding = useQuery(api.checkouts.find, () => ({ threadId: threadId() }), {
+  on: macId,
+});
+```
+
+Omit `on` for the local Runner. A server query always uses the workspace, and its reference does not accept `on`. See [Servers and Runners](/docs/environments) for how remote requests travel.
+
+For [a published reply](/docs/routing#show-each-word-once), subscribe once with `published(local, shared)`. Tokamaq keeps the producing window on its latest local version while the workspace catches up.
+
+## Reading the result
+
+| Expression           | Meaning                                                                          |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `thread()`           | The last value for this exact query, or `undefined` before any answer            |
+| `thread.loading`     | The first answer is pending and there is no usable value                         |
+| `thread.refreshing`  | A refresh is running while a previous answer is available                        |
+| `thread.stale`       | The value has not yet been confirmed for the current connection                  |
+| `thread.unsynced`    | This window produced the value and the workspace has not caught up               |
+| `thread.publication` | `pending`, `accepted` or `rejected` for a published value; otherwise `undefined` |
+| `thread.error`       | The latest request failed                                                        |
+
+A successful query can return `null`. For `threads.get` that means no readable record. Do not treat it as a pending request.
+
+Some failures arrive as an error and no value: `Not signed in`, `Local Runner unavailable` for a Runner query in a window with no Runner, and `Runner relay unavailable` when the connection cannot reach another machine.
+
+## A to B and back
+
+Open thread A, then B, then A again. When B first opens, showing A’s messages under B’s title would be a privacy bug. When A reopens, its own cached result can appear immediately.
+
+The cache key includes the workspace, member, plugin build, function, arguments and resolved target. Two mounted panels with the same key share one subscription. The subscription is released when its last consumer goes away.
+
+## Reconnecting
+
+On sign-out, permission loss or a change of identity, the cache clears protected results. An error from the function itself clears the value too, which is how lost access to one record reaches the screen.
+
+If the desktop loses its workspace connection during an active Runner action, the window stays mounted for up to 45 seconds. Already authorized local output can keep updating. The app checks the member, device, role and plugin build before reconnecting live queries. It never retries actions or mutations automatically.
+
+The cache lives in memory and keeps up to 64 results that nothing is reading. The cache writes nothing to disk. A disconnected window cannot run a new workspace query. Runner storage and its publication queue are separate from this cache.
+
+## The v1 signature
+
+Released v1 takes the client explicitly and returns accessors: `useQuery(client, ref, args)` with `result.data()`, `result.loading()` and `result.error()`. It still works beside the v2 form and is marked deprecated. See [v1 and v2](/docs/today).

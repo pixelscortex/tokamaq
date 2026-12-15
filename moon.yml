@@ -46,7 +46,7 @@ tasks:
     options:
       cache: false
   wiki-check:
-    command: "proto run bun -- check --no-script --project wiki/tsconfig.json"
+    command: "proto run bun -- run --cwd wiki types:check"
     options:
       cache: false
   rust-test:
@@ -66,6 +66,7 @@ tasks:
     # unrelated frontend change from forcing another release link.
     inputs:
       - "/packages/server/**/*"
+      - "/packages/database/**/*"
       - "/packages/engine/**/*"
       - "/packages/worker/**/*"
       - "/packages/host/**/*"

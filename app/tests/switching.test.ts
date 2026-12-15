@@ -24,6 +24,8 @@ vi.mock("../src/plugins/views", () => ({
   },
 }));
 
+import { createServers } from "../src/host/servers";
+import { ACCOUNT_STORAGE_KEY, clearPlatformAccount, savePlatformAccount } from "../src/host/cloud";
 import { createSession } from "../src/shell/session";
 
 class FakeSocket extends EventTarget {
@@ -241,3 +243,46 @@ async function advance(ms = 0) {
   await vi.advanceTimersByTimeAsync(ms);
   flush();
 }
+
+test("signing out in another window retires the workspace UI, socket and native Runner together", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  native.desktop = true;
+  native.setRemote.mockResolvedValue(1);
+  localStorage.clear();
+  await createRoot(async (dispose) => {
+    const url = "https://cloud.example";
+    savePlatformAccount({ platformUrl: url, user: { id: "a", email: "a@test", name: "A" }, token: "login" });
+    const servers = createServers({ local: () => endpointFor("local") });
+    const remote = servers.save({
+      name: "A",
+      address: "https://a.test",
+      token: "abc.def.ghi",
+      displayName: "A",
+      platform: { userId: "a", url, workspaceId: "one" },
+    });
+    servers.select(remote.id);
+    flush();
+    const session = createSession({
+      routing: {} as never,
+      server: () => servers.current().id,
+      remote: () => servers.current().kind === "remote",
+      getEndpoint: () => servers.endpointOf(servers.current()),
+    });
+    await advance();
+    const first = FakeSocket.all[0]!;
+    first.open();
+    await advance();
+    expect(session.connection().state).toBe("connected");
+    expect(native.setRemote).toHaveBeenLastCalledWith({ origin: "https://a.test", key: "abc.def.ghi" });
+    clearPlatformAccount();
+    window.dispatchEvent(new StorageEvent("storage", { key: ACCOUNT_STORAGE_KEY }));
+    await advance();
+    expect(first.readyState).toBe(3);
+    expect(shells[0]!.disposed).toBe(true);
+    expect(native.setRemote).toHaveBeenLastCalledWith(null);
+    expect(FakeSocket.all.at(-1)?.url.host).toBe("local.test");
+    dispose();
+    localStorage.clear();
+  });
+});

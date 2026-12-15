@@ -32,6 +32,7 @@ pub(crate) mod caller_grants;
 mod http;
 mod storage;
 pub(crate) use http::HttpCalls;
+pub(crate) mod database_link;
 mod machines;
 use machines::Selection;
 pub(crate) use machines::{Machines, Owner as MachineOwner};
@@ -40,6 +41,7 @@ pub(crate) use machines::{Machines, Owner as MachineOwner};
 pub(crate) struct RunnerConnection {
     pub dispatch: RunnerDispatch,
     pub stage_plans: bool,
+    pub database: Option<database_link::DatabaseLink>,
 }
 
 pub struct RunnerAction {
@@ -186,6 +188,7 @@ pub(crate) fn resolve(
                         RunnerConnection {
                             dispatch,
                             stage_plans: true,
+                            database: None,
                         },
                         false,
                     ));

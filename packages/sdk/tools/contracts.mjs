@@ -205,7 +205,10 @@ export function discoverProviders(root, files, program, checker) {
             throw new Error(
               `${path}: contract "${contract.name}" method "${field.name.text}" requires action({ on: "caller" })`,
             );
-          if (info?.kind) methods.push({ member: field.name.text, kind: info.kind, on, field });
+          if (info?.placement === "runner" && info.kind !== "action")
+            throw new Error(`${path}: Runner database functions cannot provide server contract methods`);
+          if (info?.kind)
+            methods.push({ member: field.name.text, kind: info.kind, on, field, placement: info.placement });
         }
       }
       providers.push({

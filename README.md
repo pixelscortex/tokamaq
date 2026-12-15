@@ -50,7 +50,8 @@ touched, so threads, settings and installed plugins stay the same.
 
 ## Packages
 
-`packages/server` owns storage and plugin execution. `packages/engine` keeps
+`packages/database` shares storage and live queries between the workspace
+and Runner. `packages/server` hosts plugin execution. `packages/engine` keeps
 QuickJS for server plugins. `packages/runtime` keeps a server-only Rust facade,
 server process tooling, and reusable TypeScript catalog/reload logic.
 `packages/sdk` supplies the portable protocol and Solid 2 DOM integrations.

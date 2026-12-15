@@ -134,16 +134,18 @@ posixOnly(
       assert.equal(scaffolded.status, 0, scaffolded.err);
       assert.match(scaffolded.out, /^loaded abc [a-f0-9]{64}$/);
       assert.ok(scaffolded.err.includes(`Runner: ${base}`), scaffolded.err);
-      const ref = createApi("abc").hello.read;
-      assert.match(await client.query(ref, {}), /^Hello, .+!$/);
+      const starter = createApi("abc");
+      assert.deepEqual(await client.query(starter.threads.list, {}), []);
+      const id = await client.mutation(starter.threads.create, { title: "Keep on reload" });
+      const ref = starter.hello.read;
       await assert.rejects(access(join(source, "node_modules")), { code: "ENOENT" });
 
       const hello = join(source, "src/server/hello.ts");
       const writeRevision = (v) =>
         writeFile(
           hello,
-          `import { query } from "@tokamaq/sdk";
-export const read = query({ handler: () => ({ v: ${v} }) });
+          `import { server } from "@tokamaq/sdk";
+export const read = server.query({ handler: () => ({ v: ${v} }) });
 `,
         );
       await writeRevision(1);
@@ -160,11 +162,18 @@ export const read = query({ handler: () => ({ v: ${v} }) });
       const broken = load();
       assert.equal(broken.status, 1, broken.err);
       assert.equal(broken.out, "failed build");
-      assert.match(broken.err, /hello\.ts:1:\d+: Unexpected ;/);
+      assert.match(broken.err, /hello\.ts:1:\d+: TS1109: Expression expected\./);
       const after = await catalog();
       assert.equal(after.revision, first.out.split(" ")[2]);
       assert.equal(after.problems.abc.phase, "build");
-      assert.ok(broken.err.includes(after.problems.abc.message), after.problems.abc.message);
+      // The catalog prepends a relative, author-facing headline to the
+      // compiler's stderr (which also includes absolute paths and frames).
+      const problem = after.problems.abc.message;
+      const headline = "src/server/hello.ts:1:23: TS1109: Expression expected.";
+      assert.equal(problem.split("\n", 1)[0].replaceAll("\\", "/"), headline);
+      const detail = problem.slice(problem.indexOf("\n\n") + 2);
+      assert.ok(detail.includes("TS1109: Expression expected.") && broken.err.includes(detail), problem);
+      assert.equal(await readFile(manifest, "utf8"), originalManifest);
       const afterBuild = await client.query(ref, {});
       assert.deepEqual(afterBuild, { v: 1 });
 
@@ -190,6 +199,7 @@ export const read = query({ handler: () => ({ v: ${v} }) });
       assert.match(fixed.out, /^loaded abc [a-f0-9]{64}$/);
       assert.deepEqual((await catalog()).problems, {});
       const updated = await live.until("new revision on the existing subscription", (value) => value.v === 2);
+      assert.equal((await client.query(starter.threads.list, {}))[0]._id, id);
       assert.equal(runner.pid, pid);
       assert.equal(runner.exitCode, null);
       await assert.rejects(access(join(source, "node_modules")), { code: "ENOENT" });
@@ -291,8 +301,8 @@ posixOnly(
       const edit = (value) =>
         writeFile(
           hello,
-          `import { query } from "@tokamaq/sdk";
-export const read = query({ handler: () => ${JSON.stringify(value)} });
+          `import { server } from "@tokamaq/sdk";
+export const read = server.query({ handler: () => ${JSON.stringify(value)} });
 `,
         );
       await edit("one change");

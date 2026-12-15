@@ -240,7 +240,10 @@ impl Installation {
     }
     /// Rewrites an installed bundle (and its manifest hash) the way a bundle
     /// built by an older SDK or a non-SDK tool would differ.
-    fn rewrite_bundle(&self, id: &str, from: &str, to: &str) {
+    fn rewrite_schema(&self, id: &str, value: &str) {
+        // The bundler may rename `schema` to avoid a collision with the SDK
+        // export. Keep the generated binding intact; replace only its value.
+        const EXPRESSION: &str = "schemaMetadata(schema_default)";
         let root = self.plugins().join(id);
         let manifest_path = root.join("manifest.json");
         let mut manifest: Value =
@@ -248,11 +251,12 @@ impl Installation {
         for name in ["bundle.js", "transactions.js"] {
             let path = root.join(name);
             let source = std::fs::read_to_string(&path).unwrap();
-            assert!(
-                source.contains(from),
-                "{name}: bundle rewrite target missing: {from}"
+            assert_eq!(
+                source.matches(EXPRESSION).count(),
+                1,
+                "{name}: expected exactly one schema metadata expression"
             );
-            let changed = source.replace(from, to);
+            let changed = source.replace(EXPRESSION, value);
             std::fs::write(&path, &changed).unwrap();
             manifest["hashes"][name] = format!("{:x}", Sha256::digest(changed.as_bytes())).into();
         }
@@ -284,8 +288,6 @@ impl Drop for Installation {
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
-
-const BUNDLE_SCHEMA: &str = "var schema = schemaMetadata(schema_default);";
 
 // ---------------------------------------------------------------------------
 // Session helpers
@@ -1318,7 +1320,7 @@ fn changed_skipped_build_reports_inspection_failure_without_blocking_reload() {
             .await
             .unwrap();
 
-        installation.rewrite_bundle("alpha", BUNDLE_SCHEMA, "var schema = 42;");
+        installation.rewrite_schema("alpha", "42");
         let catalog = server.reload_plugin("beta".into()).await.unwrap();
         assert_eq!(plugin_ids(&catalog), ["beta"]);
         assert!(
@@ -1706,7 +1708,7 @@ fn bundles_with_a_null_or_empty_schema_load_and_serve_unindexed_queries() {
         for legacy in ["null", "{}"] {
             let installation = Installation::new(false);
             installation.install(&ALPHA);
-            installation.rewrite_bundle("alpha", BUNDLE_SCHEMA, &format!("var schema = {legacy};"));
+            installation.rewrite_schema("alpha", legacy);
             let server = installation
                 .load()
                 .await
@@ -1765,7 +1767,7 @@ fn server_rejects_invalid_schema_registries_from_non_sdk_bundles() {
             let installation = Installation::new(false);
             installation.install(&ALPHA);
             let schema = json!({"tables":{"todos":{"description":description,"indexes":indexes}}});
-            installation.rewrite_bundle("alpha", BUNDLE_SCHEMA, &format!("var schema = {schema};"));
+            installation.rewrite_schema("alpha", &schema.to_string());
             let error = installation
                 .load()
                 .await
@@ -1831,7 +1833,7 @@ fn server_refuses_oversized_schema_registries() {
             let installation = Installation::new(false);
             installation.install(&ALPHA);
             let schema = json!({"tables": tables});
-            installation.rewrite_bundle("alpha", BUNDLE_SCHEMA, &format!("var schema = {schema};"));
+            installation.rewrite_schema("alpha", &schema.to_string());
             let error = installation
                 .load()
                 .await
@@ -1848,7 +1850,7 @@ fn server_refuses_oversized_schema_registries() {
             .map(|i| index(&format!("by_{i}"), json!(fields[..=i % 16])))
             .collect();
         let schema = json!({"tables": {"todos": table(&fields, Value::Array(indexes))}});
-        installation.rewrite_bundle("alpha", BUNDLE_SCHEMA, &format!("var schema = {schema};"));
+        installation.rewrite_schema("alpha", &schema.to_string());
         if let Err(error) = installation.load().await {
             panic!("schema at the caps was refused: {error}");
         }

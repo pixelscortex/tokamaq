@@ -27,6 +27,39 @@ const imports = `
   import * as owner from "plugin:owner/client";
 `;
 
+test("inferred Solid rows expose document fields, not private types from the entire model", async () => {
+  await scratch(async (root) => {
+    const owner = await source(
+      root,
+      "row-owner",
+      `
+      import { For } from "solid-js";
+      import { schema, table, t, type Doc, type ModelForPlacement } from "@tokamaq/sdk";
+      const data = schema({
+        rows: table({ title: t.string(), label: t.string().optional() }).server(),
+        privateRows: table({ privateField: t.string() }).runner(),
+      });
+      type Row = Doc<ModelForPlacement<typeof data, "server">, "rows">;
+      const rows: Row[] = [];
+      type Decorated = Omit<Row, "label"> & { status: boolean };
+      const decorated: Decorated[] = [];
+      export function List() {
+        return <For each={rows} keyed={item => item._id}>{(item) => <span>{item().title}</span>}</For>;
+      }
+      export function Other() {
+        return <For each={decorated}>{() => <span>Decorated</span>}</For>;
+      }
+    `,
+    );
+    built(owner);
+    const output = await readFile(resolve(owner, "src/_generated/components.d.ts"), "utf8");
+    expect(output).not.toMatch(/unknown<|ResolveTablesModel|privateField/);
+    expect(output).toMatch(/\$row: .*title"?: string/);
+    expect(output).toMatch(/\$row: .*status"?: boolean/);
+    expect(output).toContain('Id<"rows">');
+  });
+}, 30_000);
+
 test("find resolves the placements and stores the literal search with the found element", async () => {
   await scratch(async (root) => {
     built(await source(root, "owner", screen));

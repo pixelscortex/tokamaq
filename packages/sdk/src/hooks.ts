@@ -12,7 +12,8 @@ import {
   type QueryContext,
 } from "./functions";
 import type { HostBridge } from "./host";
-import type { DataModel, ModelFromSchema, SchemaDefinition } from "./schema";
+import type { DataModel, SchemaDefinition } from "./schema";
+import { filterSchemaByPlacement, type ServerModel } from "./typed-schema";
 import { jsonSnapshot, type JsonObject, type JsonValue } from "./values";
 import { Visibility } from "./visibility";
 
@@ -95,8 +96,8 @@ function hookBuilder<M extends DataModel>(schema?: SchemaDefinition): HookBuilde
 
 export const hook = hookBuilder<Record<string, JsonObject>>();
 
-export function createHook<S extends SchemaDefinition>(schema: S): HookBuilder<ModelFromSchema<S>> {
-  return hookBuilder(schema);
+export function createHook<S extends SchemaDefinition>(schema: S): HookBuilder<ServerModel<S>> {
+  return hookBuilder(filterSchemaByPlacement(schema, "server"));
 }
 
 export function createHookRegistry(modules: Record<string, object>, kinds: Record<string, HookKind> = {}) {

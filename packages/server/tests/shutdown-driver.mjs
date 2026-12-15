@@ -188,7 +188,16 @@ async function saturated(binary) {
           value: rows[0]?.value,
           reopenExit: final.code,
         },
-        { queued, exit: 0, stderr: "", persisted: 1, value: "accepted before shutdown", reopenExit: 0 },
+        {
+          queued,
+          exit: 0,
+          // The overflow sentinel closes the writer *before* shutdown.
+          // Only that deliberate admission refusal should be logged.
+          stderr: queued ? "Connection ended by the server: request not admitted" : "",
+          persisted: 1,
+          value: "accepted before shutdown",
+          reopenExit: 0,
+        },
         "graceful shutdown must drain accepted mutation despite saturated command admission",
       );
     });

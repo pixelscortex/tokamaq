@@ -332,7 +332,7 @@ export function componentParts(entry: ts.SourceFile, program: ts.Program, plugin
                 const itemType = first
                   ? propsType(first)
                   : contextualItem
-                    ? checker.typeToString(checker.getTypeOfSymbolAtLocation(contextualItem, callback))
+                    ? typeShape(checker.getTypeOfSymbolAtLocation(contextualItem, callback))
                     : "unknown";
                 const keyed = opening.attributes.properties.find(
                   (attr): attr is ts.JsxAttribute =>

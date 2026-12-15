@@ -2,25 +2,25 @@
   "name": "@tokamaq/wiki",
   "private": true,
   "type": "module",
-  "sideEffects": false,
   "scripts": {
-    "dev": "bun scripts/sync-content.mjs && proto run node -- node_modules/fumapress/cli.js dev",
-    "build": "bun scripts/sync-content.mjs && bun scripts/check-api.mjs && proto run node -- node_modules/fumapress/cli.js build",
-    "start": "proto run node -- node_modules/fumapress/cli.js start",
-    "types:check": "tsc --noEmit"
+    "dev": "proto run node -- node_modules/astro/bin/astro.mjs dev",
+    "build": "proto run node -- node_modules/astro/bin/astro.mjs build",
+    "start": "proto run node -- node_modules/astro/bin/astro.mjs preview",
+    "types:check": "proto run node -- node_modules/astro/bin/astro.mjs check"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
-    "fumadocs-core": "16.18.4",
-    "fumadocs-mdx": "15.5.3",
-    "fumadocs-typescript": "5.6.0",
-    "fumadocs-ui": "npm:@fumadocs/base-ui@16.18.4",
-    "fumapress": "2.0.1",
+    "@astrojs/react": "7.1.10",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fumadocs/astro": "0.4.1",
+    "astro": "7.5.1",
+    "fumadocs-core": "16.20.6",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "waku": "1.0.0-rc.4"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@astrojs/check": "0.9.12",
     "@tailwindcss/vite": "4.3.5",
     "@types/mdx": "2.0.14",
     "@types/node": "26.6.6",

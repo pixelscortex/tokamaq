@@ -1,0 +1,88 @@
+---
+title: "Actions"
+description: "Read files and run tools on the machine that owns them. Keep those effects outside transactions."
+---
+
+Use `runner.action` when an operation needs a machine capability. Use `server.action` for a workspace service, such as a request that needs a server-held credential. Both are [Plugin API v2](/docs/today) spellings of what v1 writes as `action({ on: "caller" })` and `action`.
+
+## Read a file
+
+```ts title="src/server/files.ts"
+import { readFile, realpath } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { t } from "@tokamaq/sdk";
+import { runner } from "./_functions";
+import { internal } from "./_generated/internal";
+import { threads } from "./schema";
+
+export const read = runner.action({
+  args: { threadId: t.id(threads), path: t.string() },
+  async handler(ctx, { threadId, path }) {
+    const saved = await ctx.runQuery(internal.checkouts.root, { threadId });
+    if (!saved) throw new Error("Attach a folder first");
+
+    const root = await realpath(saved);
+    const file = await realpath(resolve(root, path));
+    if (!file.startsWith(root + sep)) throw new Error("Outside the checkout");
+    return readFile(file, "utf8");
+  },
+});
+```
+
+`root` is an internal Runner query for this plugin. It resolves the checkout on the selected Runner.
+
+```ts title="src/server/checkouts.ts"
+export const root = runner.internalQuery({
+  args: { threadId: t.id(threads) },
+  async handler({ db }, { threadId }) {
+    return (await db.checkouts.where({ threadId }).first())?.root ?? null;
+  },
+});
+```
+
+A Runner action is ordinary code on that machine. The plugin confines the path to the checkout, including after resolving links. The host does not do it for you.
+
+The query reads a binding. The action reads bytes. Selecting a file does not create a workspace record, and changing the file on disk does not invalidate a database query.
+
+## Keep the local path short
+
+```ts title="src/client/FilePanel.tsx"
+import { isFailure } from "@tokamaq/sdk";
+
+const read = useAction(api.files.read);
+
+const source = await read({ threadId, path: "src/main.ts" });
+if (isFailure(source)) return showUnavailable(source.kind);
+```
+
+Without `on`, a Runner action runs on the Runner beside this window. The file does not pass through the workspace server.
+
+A Runner action can also answer with a machine failure such as `noMachine` or `machineOffline`. Its result type includes that case, so check `isFailure` before using the value. An error thrown by the handler still rejects the promise.
+
+For a remote file, use `useAction(api.files.read, { on: macId })`. The workspace server relays the request to your authorized Mac Runner. If that machine has no checkout, offer to attach one there.
+
+Show the source as soon as it arrives. Fetch the diff separately. When the reader switches from A to B, cancel A or ignore its late result. A bounded file cache belongs to the viewer and needs an explicit freshness signal.
+
+## Who understands Git?
+
+The Code plugin does. The host exposes a process capability. The plugin chooses the executable, handles its output and decides what to do when it is missing.
+
+```ts title="Inside a Runner action"
+const proc = ctx.proc(["git", "status", "--short"], { cwd: root });
+```
+
+Permission to launch a process does not guarantee Git is installed. There is no built-in `git` capability. If other plugins need the same feature, expose a [typed contract](/docs/contracts).
+
+## Coordinating multiple owners
+
+An action can call a query, perform external work and submit a mutation. Each database call has a separate transaction. Use actions for explicit calls across owners. A Runner query that needs workspace data cannot fetch it mid-query. Have the action read it from the server, or combine the two subscriptions in the window.
+
+Inside a Runner action, `ctx.runQuery` and `ctx.runMutation` reach this plugin’s own Runner tables and the workspace’s functions. They cannot reach another plugin’s Runner store.
+
+**Private workspace calls.** In this release, a direct action can call its own plugin’s internal server functions from the embedded Runner or a workspace owner’s device. A device key identifies the account but cannot prove which binary is running. Other members must use public workspace functions. A window cannot call an internal function directly.
+
+Only the nested call’s arguments go to the server, along with its action, build, and caller context. Keep checkout paths and credentials out of those arguments. The server checks the current plugin build and the caller’s permissions for each call. If the device disconnects, a workspace call can fail while local work continues. Creating a caller grant still requires the embedded Runner.
+
+For [a published reply](/docs/routing#follow-one-reply), the action writes locally. The engine delivers the change to the workspace, and `ctx.flushPublications()` waits for it.
+
+If a file operation succeeds but saving its result fails, retry the save independently. Never assume a network timeout cancelled the external work.

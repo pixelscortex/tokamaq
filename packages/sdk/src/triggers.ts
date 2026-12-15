@@ -1,6 +1,7 @@
 import { createFunctions, invokeFunction, mutation, type MutationContext } from "./functions";
 import type { HostBridge } from "./host";
-import type { DataModel, ModelFromSchema, SchemaDefinition } from "./schema";
+import type { DataModel, SchemaDefinition } from "./schema";
+import { filterSchemaByPlacement, type ServerModel, type WritableTable } from "./typed-schema";
 import type { TableDocument, TableReference } from "./validators";
 import type { Id, JsonObject, JsonValue } from "./values";
 
@@ -36,6 +37,10 @@ function triggerBuilder<M extends DataModel, Local extends string>(
   schema?: SchemaDefinition,
 ): TriggerBuilder<M, Local> {
   return (table, handler) => {
+    if (typeof table === "string" && schema?.version === 2) {
+      const target = schema.tables[table];
+      if (!target || target.syncConfig) throw new Error("Triggers require a server-owned table");
+    }
     const build = schema ? createFunctions(schema).mutation : mutation;
     return Object.freeze({
       [triggerBrand]: true as const,
@@ -57,8 +62,8 @@ export const trigger = triggerBuilder<Record<string, JsonObject>, never>();
 
 export function createTrigger<S extends SchemaDefinition>(
   schema: S,
-): TriggerBuilder<ModelFromSchema<S>, Extract<keyof S["tables"], string>> {
-  return triggerBuilder(schema);
+): TriggerBuilder<ServerModel<S>, WritableTable<ServerModel<S>>> {
+  return triggerBuilder(filterSchemaByPlacement(schema, "server"));
 }
 
 export function createTriggerRegistry(modules: Record<string, object>) {

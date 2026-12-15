@@ -1,0 +1,151 @@
+---
+title: "v1 and v2"
+description: "What released builds run, what this checkout adds, and how to move a plugin across."
+---
+
+There are two plugin APIs. Know which one your host runs before you copy an example.
+
+|               | v1                                           | v2                                             |
+| ------------- | -------------------------------------------- | ---------------------------------------------- |
+| Status        | Released. Installed apps and servers run it. | In this checkout. Not in any release yet.      |
+| Tables        | On the server only                           | On the server or on a Runner, stated per table |
+| Runner code   | Actions with `on: "caller"`                  | Actions, queries and mutations                 |
+| Record checks | Types and indexes; ordinary fields unchecked | Every write validated against the schema       |
+| This guide    | The examples on this page                    | Every other chapter                            |
+
+A host built from this checkout loads both. v1 plugins keep working unchanged. A v2 plugin needs a v2 host, so do not install one on a released server.
+
+## v1: declare a server table
+
+```ts title="src/server/schema.ts"
+import { defineSchema, defineTable, v } from "@tokamaq/sdk";
+
+export default defineSchema({
+  notes: defineTable({ text: v.string(), done: v.boolean() }),
+});
+```
+
+Bind functions to the schema for typed table names and records. Validators check arguments at runtime. These snippets demonstrate a shared list; add membership checks before exposing private notes.
+
+```ts title="src/server/notes.ts"
+import { createFunctions, v } from "@tokamaq/sdk";
+import schema from "./schema";
+
+const { query, mutation } = createFunctions(schema);
+
+export const list = query({
+  args: { done: v.boolean() },
+  handler: (ctx, { done }) => ctx.db.query("notes").where("done", "=", done).order("desc").take(50),
+});
+
+export const add = mutation({
+  args: { text: v.string() },
+  handler: (ctx, { text }) => ctx.db.insert("notes", { text, done: false }),
+});
+```
+
+## v1: subscribe in Solid
+
+Use the client supplied by the shell and the generated references for your plugin. Adjust the relative import to match the component’s location.
+
+```ts title="src/client/Notes.tsx"
+import { useClient, useQuery } from "@tokamaq/sdk/solid"
+import { api } from "../server/_generated/api"
+
+export function Notes() {
+  const client = useClient()
+  const notes = useQuery(client, api.notes.list, () => ({ done: false }))
+
+  return (
+    <section>
+      {notes.error() ? "Could not load notes" :
+        notes.loading() ? "Loading…" : notes.data()?.length}
+    </section>
+  )
+}
+```
+
+The hook subscribes while the component is mounted. It clears data when its arguments change and has no shared cache.
+
+Use the same client for a write. After the insert commits, the server updates the subscription. There is no separate refresh call.
+
+```ts title="In the submit handler"
+await client.mutation(api.notes.add, { text: "Read this" });
+```
+
+## v1: run a caller action
+
+```ts title="src/server/tools.ts"
+import { action } from "@tokamaq/sdk";
+
+export const gitVersion = action({
+  on: "caller",
+  handler: async (ctx) => {
+    const git = ctx.proc(["git", "--version"]);
+    let version = "";
+    for await (const chunk of git.stdout) version += chunk;
+    await git.exited;
+    return version.trim();
+  },
+});
+```
+
+A caller action needs a connected Runner with the matching plugin build and the required permission. Handle machine failures at the call site.
+
+## What v1 leaves unchecked
+
+A v1 schema supplies TypeScript types and index definitions. Function argument validators run at runtime, but the store does not check ordinary fields on a write. Index backfills do not migrate record contents.
+
+`v.ref(chat.tables.threads)` checks that the target exists when assigned. Deleting the target deletes the referring rows. In v2 a [reference blocks the delete](/docs/schema#delete-deliberately) instead.
+
+## What v2 changes
+
+| v1                                               | v2                                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------- |
+| `defineSchema`, `defineTable`                    | [`schema`, `table`, `.server()` or `.runner()`](/docs/schema)        |
+| `v.string()`                                     | `t.string()`; `t.id(table)` and `t.ref(table)` take a table handle   |
+| `createFunctions(schema)`                        | [`createTypedFunctions(schema)`](/docs/schema#type-the-database)     |
+| `query`, `mutation`                              | `server.query`, `server.mutation`, `runner.query`, `runner.mutation` |
+| `action({ on: "caller", … })`                    | [`runner.action`](/docs/actions)                                     |
+| `ctx.db.query("notes")`                          | Also `ctx.db.notes`, with `where({ … })`, `get`, `insert`, `patch`   |
+| `useQuery(client, ref, args)`, `result.data()`   | [`useQuery(ref, args)`](/docs/use-query), `result()` and a cache     |
+| `client.mutation(ref, args)`                     | [`useMutation`](/docs/use-mutation) with optional `.optimistic`      |
+| No Runner data                                   | Runner tables and [one-way publication](/docs/routing)               |
+| `state`, `derived`, `contract`, `provide`, hooks | Unchanged                                                            |
+
+v2 lowers to the same wire protocol with a placement added. `v` validators still work inside `table()` and in function arguments.
+
+## Move from v1 to v2
+
+Move one table at a time. `extendSchema` keeps the old tables exactly as they were and adds placed ones beside them.
+
+```ts title="src/server/schema.ts"
+import { defineSchema, defineTable, extendSchema, schema, table, t, v } from "@tokamaq/sdk";
+
+const old = defineSchema({
+  notes: defineTable({ text: v.string(), done: v.boolean() }),
+});
+
+export const drafts = table({ text: t.string() }).runner();
+
+export default extendSchema(old, schema({ drafts }));
+```
+
+1. **Wrap the schema.** Tables from `old` stay on the server with v1 rules: no record validation, cascading references. Existing functions and windows keep working.
+2. **Add new tables as v2.** Each needs `.server()` or `.runner()`. Write their functions with the placed builders.
+3. **Convert an old table.** Move its definition from `old` into `schema({ … })` under the same name, with `.server()`. On load the host validates every stored row against the new shape. One bad row fails the load with a message such as `row notes:…: notes.done: required field is missing`, so repair the data first.
+4. **Replace cascades.** A v2 `t.ref` blocks a delete. Delete or detach dependents in the same mutation.
+5. **Drop the wrapper.** When `old` is empty, export `schema({ … })` directly. A mixed schema needs at least one placed table.
+6. **Move the window.** Change `useQuery(client, ref, args)` to `useQuery(ref, args)` and read `result()` in place of `result.data()`. Both forms run side by side.
+
+The host refuses the load, and names the table, when a build tries to:
+
+- return a validated table to v1 rules, or load a plain v1 build over a v2 schema;
+- move a table between server and Runner, or turn publication on or off;
+- remove a table that still has rows.
+
+There is no data migration API. Write a mutation that rewrites the rows, and run it while the table is still under v1 rules.
+
+## Not in v2
+
+Offline replication, expiring tables, replayable streams, two-way sync and configurable cascades. A published table has one writer and cannot delete records. None of these is required for a live query over the workspace database.

@@ -54,6 +54,15 @@ export interface CatalogContribution {
   installOrder?: number;
 }
 const moduleName = (id: string) => `@plugins/${id}/ui`;
+
+// Server asset URLs contain the revision of the *entire* workspace. A new
+// plugin changes every URL but does not replace any existing module owner.
+function uiBuild(manifest: PluginManifest) {
+  const { plugin, entries, hashes } = manifest;
+  const path = (value?: string) => value?.replace(/^\/plugins\/[^/]+\/[^/]+\/assets\//, "");
+  return JSON.stringify([plugin, hashes, path(entries.ui?.code), path(entries.ui?.css)]);
+}
+
 function catalog(value: JsonValue): PluginCatalog {
   const candidate = value as unknown as PluginCatalog;
   if (
@@ -171,7 +180,8 @@ export function createPluginLoader(registry: PluginModuleHost, assets: PluginAss
       // Diff the complete paged catalog too, so no installed-count ceiling can
       // silently prevent a module from retiring (including added/removed ids).
       for (const [id, previous] of manifests()) {
-        if (JSON.stringify(previous) !== JSON.stringify(nextManifests.get(id))) invalidations.add(id);
+        const current = nextManifests.get(id);
+        if (!current || uiBuild(previous) !== uiBuild(current)) invalidations.add(id);
       }
       for (const id of nextManifests.keys()) if (!manifests().has(id)) invalidations.add(id);
       const updated = { ...parsed, changedPlugins: [...reportedChanges] };

@@ -1,5 +1,7 @@
 use super::*;
+use crate::schema::Store;
 use crate::{host::action_process::Source, plugins::StartupPolicy};
+use sha2::{Digest, Sha256};
 
 struct Startup {
     bundle: Option<Arc<Bundle>>,
@@ -41,10 +43,31 @@ impl Server {
 
     /// Kernel-selected plugin space. Callers cannot select it in request payloads.
     pub async fn load_in_space(
+        database: Database,
+        pool: Arc<Pool>,
+        bundle: Arc<Bundle>,
+        space: DataSpace,
+    ) -> Result<Self, Error> {
+        Self::load_standalone(database, pool, bundle, space, Store::Server).await
+    }
+
+    /// The verified local host chooses the Runner store; bundle metadata alone
+    /// cannot grant access to either a local database or the workspace.
+    pub async fn load_runner_in_space(
+        database: Database,
+        pool: Arc<Pool>,
+        bundle: Arc<Bundle>,
+        space: DataSpace,
+    ) -> Result<Self, Error> {
+        Self::load_standalone(database, pool, bundle, space, Store::Runner).await
+    }
+
+    async fn load_standalone(
         mut database: Database,
         pool: Arc<Pool>,
         bundle: Arc<Bundle>,
         space: DataSpace,
+        store: Store,
     ) -> Result<Self, Error> {
         let Some(transactions) = bundle.transactions() else {
             let error = Error::Invalid(
@@ -55,6 +78,7 @@ impl Server {
         let inspected = async {
             let inspected = inspect(&pool, transactions.clone()).await?;
 
+            check_placement(&inspected.descriptor, store)?;
             let legacy_action_source = if inspected
                 .kinds
                 .values()
@@ -66,7 +90,9 @@ impl Server {
             } else {
                 None
             };
-            initialize_standalone_schema(&mut database, &space, &inspected.descriptor).await?;
+            let build = format!("{:x}", Sha256::digest(transactions.source().as_bytes()));
+            initialize_standalone_schema(&database, &space, &inspected.descriptor, store, &build)
+                .await?;
             Ok((inspected, legacy_action_source))
         }
         .await;
@@ -148,7 +174,7 @@ impl Server {
         let loaded = match loaded {
             Ok(mut loaded) => {
                 async {
-                    Box::pin(loaded.record_startup_grants(&database)).await?;
+                    Box::pin(loaded.record_startup_grants(&database, policy)).await?;
                     Ok(Arc::new(loaded))
                 }
                 .await
@@ -207,6 +233,7 @@ impl Server {
         };
 
         let remote = database.remote();
+        let backup_reader = database.backup_reader();
         let changes = database.subscribe(); // Before any initial subscription run.
         let (commands, receiver) = mpsc::channel(COMMANDS);
 
@@ -251,6 +278,7 @@ impl Server {
         tokio::spawn(actor.run(receiver, close_receiver));
 
         Ok(Self {
+            backup_reader,
             storage_folder,
             remote,
             commands,
@@ -376,49 +404,49 @@ async fn startup_error(database: &mut Database, error: Error) -> Error {
     }
 }
 
+fn check_placement(descriptor: &Json, store: Store) -> Result<(), Error> {
+    let functions = descriptor["functions"].as_array().expect("inspected");
+    if store == Store::Runner
+        && functions
+            .iter()
+            .any(|f| f["kind"] == "action" || f["placement"] != "runner")
+    {
+        return Err(Error::Invalid(
+            "Runner database bundles may only export Runner queries and mutations".into(),
+        ));
+    }
+    if store == Store::Server
+        && functions
+            .iter()
+            .any(|f| f["kind"] != "action" && f["placement"] == "runner")
+    {
+        return Err(Error::Invalid(
+            "Runner database functions cannot execute on the workspace".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn initialize_standalone_schema(
-    database: &mut Database,
+    database: &Database,
     space: &DataSpace,
     descriptor: &Json,
+    store: Store,
+    build: &str,
 ) -> Result<(), Error> {
     let schema = crate::schema::Schema::parse(&descriptor["schema"])?;
-
     let mut tx = Box::pin(database.begin())
         .await
         .map_err(|e| Error::Invalid(e.to_string()))?;
-
-    let result = async {
-        let empty = std::collections::BTreeMap::new();
-        let targets = || crate::schema::RefTargets {
-            depends: &empty,
-            declares: &|_, _| false,
-        };
-        let reset = Box::pin(schema.apply(&mut tx, space, targets(), true)).await?;
-        if let Some(reason) = &reset {
-            Box::pin(schema.reset(&mut tx, space, reason)).await?;
-            Box::pin(schema.apply(&mut tx, space, targets(), false)).await?;
-        }
-        Ok::<_, Error>(reset)
+    if let Err(error) = Box::pin(schema.install(&mut tx, space, store, build)).await {
+        Box::pin(tx.rollback())
+            .await
+            .map_err(|e| Error::Invalid(format!("{error}; schema rollback failed: {e}")))?;
+        return Err(error.into());
     }
-    .await;
-    match result {
-        Ok(reset) => {
-            Box::pin(tx.commit())
-                .await
-                .map_err(|e| Error::Invalid(e.to_string()))?;
-            if let Some(reason) = reset {
-                crate::schema::log_reset(&reason);
-            }
-        }
-        Err(error) => {
-            Box::pin(tx.rollback())
-                .await
-                .map_err(|e| Error::Invalid(format!("{error}; schema rollback failed: {e}")))?;
-
-            return Err(error);
-        }
-    }
-    Ok(())
+    Box::pin(tx.commit())
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))
 }
 
 fn action_startup() -> Result<Option<Arc<crate::host::action_process::Supervisor>>, Error> {

@@ -122,6 +122,7 @@ impl std::error::Error for Error {}
 /// The caller's Tokio runtime must remain alive through close; embedded storage
 /// belongs on that runtime, outside the JavaScript executors.
 pub struct Server {
+    pub backup_reader: Option<crate::data::backup::Reader>,
     pub(crate) storage_folder: Arc<crate::storage::Folder>,
     remote: Option<Arc<crate::data::RemoteSync>>,
     commands: mpsc::Sender<Command>,
@@ -201,6 +202,9 @@ impl WindowParent {
 }
 
 pub(crate) enum Command {
+    Publication(Box<publication::Request>),
+    RunnerEvent(Box<runner_relay::Delivery>),
+    RunnerScope(Box<runner_scope::Admission>),
     Storage(Box<storage::StorageCommand>),
     DatabaseInspect(Box<database_inspect::DatabaseInspect>),
     Connect(SessionAuth, oneshot::Sender<Result<Connection, Error>>),
@@ -261,7 +265,25 @@ pub(crate) enum Command {
     ),
 }
 
+/// Native-only. An action in a verified Runner build may call its own
+/// standalone bundle's private handlers, unlike a window or relay request.
+pub(crate) struct RunnerTransaction {
+    scope: String,
+    plugin: String,
+    name: String,
+    args: Json,
+    mutation: bool,
+}
+
 pub(crate) enum Action {
+    RunnerDb {
+        id: u64,
+        kind: crate::protocol::RunnerDbKind,
+        name: String,
+        args: Json,
+        on: String,
+    },
+    RunnerTransaction(RunnerTransaction),
     Plugins(u64),
     Cancel(u64),
     HookStage {
@@ -299,12 +321,7 @@ pub(crate) enum Action {
 
 struct Subscription {
     query: SubscriptionQuery,
-    reads: ReadSet,
-    last: Option<Result<Json, CallError>>,
-    dirty: bool,
-    // A runtime/admission failure may not have reached all reads. Until a
-    // successful run, changed tables conservatively invalidate this subscription.
-    uncertain: bool,
+    live: crate::data::LiveQuery<Json, CallError>,
 }
 
 #[derive(Clone)]
@@ -314,6 +331,7 @@ enum SubscriptionQuery {
 }
 
 struct Client {
+    relays: BTreeMap<u64, runner_relay::Pending>,
     auth: SessionAuth,
     output: mpsc::Sender<Event>,
     slow: Arc<AtomicBool>,
@@ -367,7 +385,10 @@ mod http_actions;
 mod invocation_tests;
 mod invocations;
 mod plugin_control;
+mod publication;
 mod requests;
+mod runner_relay;
+mod runner_scope;
 mod server;
 mod session;
 mod startup;

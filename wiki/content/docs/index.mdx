@@ -1,65 +1,40 @@
 ---
-title: Getting started
-description: Build, run and check Tokamaq.
+title: "Plugin API"
+description: "Build a plugin that shares a conversation while keeping each checkout on the machine that owns it."
 ---
 
-Tokamaq is a Rust server with TypeScript plugins and a Solid 2 web client.
-Tauri 2 supplies the desktop window. The client is rendered in the browser DOM.
+Open the same thread on your Mac and Windows PC. The messages follow your account. Opening a file should use the checkout on the machine you selected.
 
-| Directory           | Purpose                                                           |
-| ------------------- | ----------------------------------------------------------------- |
-| `packages/server/`  | Server and storage; builds `tokamaq-server`                       |
-| `packages/engine/`  | Server QuickJS engine, budgets and worker pool                    |
-| `packages/runtime/` | Server facade, local server tools, reusable plugin lifecycle code |
-| `packages/sdk/`     | Portable transport and plugin API, plus Solid 2 DOM entries       |
-| `packages/build/`   | Server artifact compiler and static contribution analysis         |
-| `packages/ui/`      | Placeholder for web primitives and tokens                         |
-| `app/`              | Vite web app and Tauri host; `/kit` holds the controls page       |
-| `wiki/`             | This docs site                                                    |
+**Plugin API v2.** These chapters describe the API in this checkout. It has not shipped in a release. Released builds run v1: read [v1 and v2](/docs/today) before you pick one.
 
-## Run
+## One window, two sources
 
-Install proto and rustup, then use the pinned tools in `.prototools`.
-On macOS, install Xcode command-line tools. Other platforms need Tauri's native
-build prerequisites.
-
-```sh
-proto run bun -- install --frozen-lockfile
+```ts title="ThreadPanel.tsx"
+const thread = useQuery(api.threads.get, () => ({ id: threadId() }));
+const checkout = useQuery(api.checkouts.find, () => ({
+  threadId: threadId(),
+}));
 ```
 
-Run `proto run bun -- run app` for the desktop client. It starts the Runner
-and connects automatically. Install plugins from the separate
-[tokamaq-plugins repository](https://github.com/pixelscortex/tokamaq-plugins);
-use its `./install.sh --dev` for the development app. For browser development,
-run `proto run bun -- run server:start` and `proto run bun -- run --cwd app dev`
-in separate terminals, then open `http://127.0.0.1:1420`. The browser server helper
-uses a disposable store and an empty plugins folder by default.
+The first subscription follows the workspace. The second uses the local Runner unless you [target another machine](/docs/environments). Both expose live results. Only the Runner needs to know where a checkout lives.
 
-## Test and build
+Switch machines and the conversation stays open. If the new Runner has no checkout, offer to attach one. If it is offline, show that instead. An empty result and an unreachable machine mean different things.
 
-```sh
-proto run bun -- run check
-proto run bun -- run typecheck
-proto run bun -- run test
-proto run bun -- run e2e
-proto run bun -- x playwright install --no-shell chromium webkit
-proto run bun -- run e2e:browser
-proto run bun -- run --cwd app build
-proto run bun -- run --cwd app tauri build --no-sign
-```
+## Choose where work belongs
 
-Ready pull requests run the Linux TypeScript and lint checks. Run the browser
-suite locally; the Rust integration and desktop build workflows are manual.
-On macOS arm64, `bash .ci/release-macos.sh` produces an unsigned app, zip and
-standalone server archive in `.ci-results/macos-arm64`. The manual release
-workflow uploads these artifacts without signing, notarization or publishing.
+| What are you building?                              | Reach for                           |
+| --------------------------------------------------- | ----------------------------------- |
+| A selected tab, a draft or a scroll position        | [Window state](/docs/state)         |
+| Messages you can read from both machines            | [Server tables](/docs/schema)       |
+| A searchable project list on one machine            | [Runner tables](/docs/environments) |
+| An agent reply that appears locally before it syncs | [How data travels](/docs/routing)   |
+| A live inbox with filters and counts                | [Queries](/docs/queries)            |
+| A change that must commit as a unit                 | [Mutations](/docs/mutations)        |
+| A file read, a process or an HTTP request           | [Actions](/docs/actions)            |
+| A feature another plugin can implement              | [Contracts](/docs/contracts)        |
 
-## Docs
+## Follow one interaction
 
-```sh
-moon run wiki:dev
-moon run wiki:build
-```
+[Build the thread panel](/docs/walkthrough) follows a click from a window to a Runner and back. Then read [how queries stay live](/docs/queries) and [when to update the UI optimistically](/docs/use-mutation).
 
-See [Architecture](/docs/architecture), [Design rules](/docs/design), and
-[Plugin installation](/docs/server/plugins).
+Each database stays authoritative for its own records. A cached result can make a view open instantly. It does not give the client permission to commit shared changes offline.

@@ -76,7 +76,7 @@ nine writes rather than relying on replies whose receiver has disappeared.
 Both drivers clean up child processes, sockets, streams and owned storage on
 failure; neither changes production stack sizes or implementation code.
 
-`internal/datastore_owner.rs` is a **private child module** of `data`, enabled
+`packages/database/src/ownership_tests.rs` is a **private child module** of `tokamaq-db`, enabled
 only for unit tests. It compares native reads/writes on the retained explicit
 Datastore with public adapter transactions, tests invisibility before commit and
 after rollback, native/SDK typed conflicts, and uses a weak owner reference to

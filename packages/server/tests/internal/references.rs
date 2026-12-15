@@ -1,6 +1,6 @@
-use super::*;
-use crate::data::{Database, Object, Storage, json_object};
+use crate::data::{DataSpace, Database, Id, Object, Storage, Table, Transaction, json_object};
 use serde_json::json;
+use std::collections::BTreeMap;
 
 use crate::schema::{RefTargets, Schema};
 
@@ -20,7 +20,8 @@ async fn apply(tx: &mut Transaction, space: &DataSpace, schema: Schema) {
                 depends: &BTreeMap::from([("owner".into(), "*".into())]),
                 declares: &|owner, table| owner == "owner" && table == "items",
             },
-            false,
+            crate::schema::Store::Server,
+            "legacy",
         )
         .await
         .unwrap();
@@ -218,6 +219,7 @@ async fn hidden_ref_index_backfills_existing_rows_and_is_dropped_with_the_ref() 
 
     let mut install = rows.database.begin().await.unwrap();
     apply(&mut install, &rows.dependent, ref_schema()).await;
+    assert!(has_hidden_ref_index(&install).await);
     install.commit().await.unwrap();
 
     let mut delete = rows.database.begin().await.unwrap();
@@ -232,23 +234,19 @@ async fn hidden_ref_index_backfills_existing_rows_and_is_dropped_with_the_ref() 
         link_schema(json!({"kind": "string"})),
     )
     .await;
-    let core = &remove.state.storage;
-    assert!(
-        remove
-            .inner
-            .get_tb_index(
-                core.ns,
-                core.db,
-                &rows.links.as_str().into(),
-                "$ref:item",
-                None
-            )
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(!has_hidden_ref_index(&remove).await);
     remove.delete(&rows.second).await.unwrap();
     assert!(remove.get(&second).await.unwrap().is_some());
     remove.commit().await.unwrap();
     rows.database.close().await.unwrap();
+}
+
+async fn has_hidden_ref_index(tx: &Transaction) -> bool {
+    let indexes = serde_json::to_value(tx.plugin_indexes("dependent").await.unwrap()).unwrap();
+    indexes["tables"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|list| list.as_array().unwrap())
+        .any(|index| index["name"] == "$ref:item")
 }

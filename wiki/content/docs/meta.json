@@ -1,5 +1,23 @@
 {
-  "title": "Docs",
-  "root": true,
-  "pages": ["index", "how-it-works", "architecture", "server", "runtime", "api", "design"]
+  "pages": [
+    "---Getting started---",
+    "index",
+    "walkthrough",
+    "---Plugin API v2---",
+    "environments",
+    "routing",
+    "schema",
+    "queries",
+    "mutations",
+    "actions",
+    "contracts",
+    "---Window API v2---",
+    "state",
+    "use-query",
+    "use-mutation",
+    "---Versions and hosting---",
+    "today",
+    "hosting",
+    "design"
+  ]
 }

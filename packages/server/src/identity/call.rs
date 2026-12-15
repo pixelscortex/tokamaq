@@ -54,6 +54,18 @@ impl CallNote {
         depth: usize,
         thread_id: Option<String>,
     ) -> Result<Self, String> {
+        let mut note = Self::from_runner_parent(auth, depth, thread_id)?;
+        note.window_continuation = true;
+        Ok(note)
+    }
+
+    /// Only the admitted native Runner can ask the attached machine to
+    /// execute a nested action. Window continuations stay on the public path.
+    pub(crate) fn from_runner_parent(
+        auth: &AuthContext,
+        depth: usize,
+        thread_id: Option<String>,
+    ) -> Result<Self, String> {
         if let Some(thread_id) = &thread_id
             && !(thread_id.starts_with(tokamaq_worker::CHAT_THREAD_ID_PREFIX)
                 && thread_id
@@ -67,7 +79,6 @@ impl CallNote {
             auth: Some(auth.clone()),
             thread_id,
             depth,
-            window_continuation: true,
             ..Self::default()
         })
     }

@@ -73,7 +73,7 @@ impl ActionOperations {
     }
 }
 impl RunnerActionUpstream {
-    pub(super) fn embedded(ops: ActionOperations) -> Self {
+    pub(crate) fn embedded(ops: ActionOperations) -> Self {
         Self(Upstream::Embedded(ops))
     }
 

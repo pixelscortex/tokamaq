@@ -21,34 +21,29 @@ impl Coordinator {
         // Admission transfers call ownership to the coordinator. Disconnect
         // retires subscriptions and delivery, not accepted mutations waiting in
         // the command queue. Shutdown must drain those calls too.
-        if !self.sessions.contains_key(&session) && !matches!(&action, Action::Call { .. }) {
+        if !self.sessions.contains_key(&session)
+            && !matches!(&action, Action::Call { .. } | Action::RunnerTransaction(_))
+        {
             return;
         }
 
         match action {
-            Action::Cancel(id) => {
-                if let Some(client) = self.sessions.get_mut(&session) {
-                    client.window_notes.retain(|_, (request, _)| *request != id);
-                    client.hook_scopes.remove(&id);
-                }
-                if let Some((cancel, _)) = self.action_cancellations.get(&(session, id)) {
-                    cancel.cancel();
+            Action::RunnerTransaction(tx) => {
+                self.runner_transaction(session, auth, tx).await;
+            }
+            Action::RunnerDb {
+                id,
+                kind,
+                name,
+                args,
+                on,
+            } => {
+                if let Err(message) = self.start_runner(session, id, kind, name, args, &on) {
+                    self.respond(session, id, Err(message.to_owned()));
                 }
             }
-
-            Action::HookStage { id, scope, done } => {
-                let client = self.sessions.get_mut(&session).expect("checked session");
-                let allowed = if done {
-                    client.hook_scopes.remove(&scope).is_some()
-                } else {
-                    client
-                        .hook_scopes
-                        .get(&scope)
-                        .is_some_and(|budget| budget.take())
-                };
-                self.respond(session, id, Ok(serde_json::json!(allowed)));
-            }
-
+            Action::Cancel(id) => self.cancel_action(session, id),
+            Action::HookStage { id, scope, done } => self.hook_stage(session, id, scope, done),
             Action::Plugins(id) => {
                 let result = self.catalog_page(None, 0);
                 self.respond(session, id, result);
@@ -78,6 +73,10 @@ impl Coordinator {
                 local_parent,
                 placement,
             } => match self.request_caller(session, auth, &name, &args, local_parent, placement) {
+                Ok(caller) if name == "tokamaq:runnerBinding" => {
+                    let result = self.runner_binding(session, &caller.auth, expected, &args);
+                    self.respond(session, id, result.map_err(str::to_owned));
+                }
                 Ok(caller) if name == "tokamaq:callerOperation" => {
                     self.respond_caller_operation(session, id, caller, expected, args)
                         .await;
@@ -89,14 +88,63 @@ impl Coordinator {
                 self.subscribe(session, id, name, args).await;
             }
             Action::Unsubscribe(id) => {
-                self.sessions
-                    .get_mut(&session)
-                    .expect("checked session")
-                    .subscriptions
-                    .remove(&id);
+                let client = self.sessions.get_mut(&session).expect("checked session");
+                client.subscriptions.remove(&id);
+                client.relays.remove(&id);
                 self.emit(session, Event::Unsubscribed { id });
             }
         }
+    }
+
+    async fn runner_transaction(&mut self, session: u64, auth: SessionAuth, tx: RunnerTransaction) {
+        let expected = if tx.mutation {
+            FunctionKind::Mutation
+        } else {
+            FunctionKind::Query
+        };
+        let result = if self.plugins.is_none()
+            && self.space.owner() == Some(tx.plugin.as_str())
+            && self.kinds.get(&tx.name) == Some(&expected)
+            && !auth.revoked.is_cancelled()
+        {
+            let caller = auth.caller.read().expect("auth lock").clone();
+            let mut note = crate::identity::CallNote::from(Some(caller));
+            note.session_revoked = Some(auth.revoked.clone());
+            crate::data::publication::within_action(
+                tx.scope,
+                self.invoke_function_in(None, &tx.name, tx.args, tx.mutation, note),
+            )
+            .await
+        } else {
+            Err("Runner transaction is unavailable in this scope".into())
+        };
+        self.drain_changes();
+        self.refresh().await;
+        self.respond_call(session, 1, result);
+    }
+
+    fn cancel_action(&mut self, session: u64, id: u64) {
+        if let Some(client) = self.sessions.get_mut(&session) {
+            client.relays.remove(&id);
+            client.window_notes.retain(|_, (request, _)| *request != id);
+            client.hook_scopes.remove(&id);
+        }
+        if let Some((cancel, _)) = self.action_cancellations.get(&(session, id)) {
+            cancel.cancel();
+        }
+    }
+
+    fn hook_stage(&mut self, session: u64, id: u64, scope: u64, done: bool) {
+        let client = self.sessions.get_mut(&session).expect("checked session");
+        let allowed = if done {
+            client.hook_scopes.remove(&scope).is_some()
+        } else {
+            client
+                .hook_scopes
+                .get(&scope)
+                .is_some_and(|budget| budget.take())
+        };
+        self.respond(session, id, Ok(serde_json::json!(allowed)));
     }
 
     fn request_caller(

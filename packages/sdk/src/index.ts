@@ -21,6 +21,8 @@ export type {
 } from "./validators";
 
 export { defineSchema, defineTable, schemaMetadata } from "./schema";
+export { published, type PublishedValue, type LocalPublishedValue, type PublicationState } from "./published";
+export { extendSchema } from "./extend-schema";
 export type {
   SchemaDefinition,
   TableDefinition,
@@ -30,6 +32,26 @@ export type {
   DataModel,
   ModelFromSchema,
 } from "./schema";
+
+export { schema, table, t } from "./typed-schema";
+export type {
+  Placement,
+  SyncOptions,
+  SyncMetadata,
+  FieldToken,
+  FieldSelector,
+  TypedValidator,
+  TypedTableDefinition,
+  RunnerTableDefinition,
+  TableHandleTarget,
+  UnplacedTableBuilder,
+  TypedSchemaDefinition,
+  TablesByPlacement,
+  ModelForPlacement,
+} from "./typed-schema";
+
+export { server, runner, createServer, createRunner, createTypedFunctions } from "./typed-functions";
+export type { PlacedDatabaseBuilder, PlacedActionBuilder, PlacedFunctionNamespace } from "./typed-functions";
 
 export {
   query,
@@ -108,7 +130,7 @@ export type {
   PaginateRequest,
 } from "./host";
 
-export { createApi, functionName } from "./api";
+export { createApi, functionName, functionPlacement } from "./api";
 export type {
   FunctionReference,
   ApiFromModule,
@@ -120,6 +142,9 @@ export type {
   PointReference,
   ArgsOf,
   ResultOf,
+  PlacementOf,
+  RunnerTargetOptions,
+  CallOptionsFor,
 } from "./api";
 
 export { TokamaqClient } from "./client";

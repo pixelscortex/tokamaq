@@ -54,6 +54,7 @@ impl Coordinator {
                 Event::Subscription { id, .. } => {
                     if let Some(client) = self.sessions.get_mut(&session) {
                         client.subscriptions.remove(&id);
+                        client.relays.remove(&id);
                     }
                     // Response is also the protocol's terminal subscription
                     // failure: SDK releases its observer/capacity immediately.

@@ -96,10 +96,12 @@ case "$1" in
     export TOKAMAQ_PLUGIN_HOST="$runner_debug/tokamaq-plugin-host"
     test "$("$TOKAMAQ_PLUGIN_HOST" --capabilities)" = "actions local"
     check_channel_bundle runner "$TOKAMAQ_PLUGIN_HOST"
+    proto run bun -- packages/runner/tests/database.mjs "$runner_debug/tokamaq-runner"
+    proto run bun -- packages/runtime/tests/runner-db.mjs "$runner_debug/tokamaq-server" "$runner_debug/tokamaq-runner"
 
     # Server and host suites are split below; no Tauri bundle is built here.
     cargo test --locked --workspace --lib --exclude tokamaq-worker --exclude server
-    cargo test --locked -p tokamaq-worker -p tokamaq-runner
+    cargo test --locked -p tokamaq-db -p tokamaq-worker -p tokamaq-runner
     cargo test --locked -p tokamaq-plugin-host --test protocol --test programs
     cargo test --locked -p tokamaq-plugin-host --bin tokamaq-plugin-host protocol::tests::
 

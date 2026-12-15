@@ -22,6 +22,16 @@ pub struct Artifact {
     permissions: BTreeSet<String>,
     http_slots: Arc<std::sync::OnceLock<Arc<tokio::sync::Semaphore>>>,
 }
+impl Artifact {
+    /// A caller may retain its local scope only while the whole build and
+    /// its effective permissions are identical, including server-only changes.
+    pub(crate) fn runner_revision(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(&(&self.manifest, &self.permissions))
+            .expect("plugin manifest is JSON");
+        format!("{:x}", Sha256::digest(bytes))
+    }
+}
 #[derive(Clone)]
 pub struct Catalog {
     pub order: Vec<String>,
@@ -55,7 +65,9 @@ pub(crate) struct Loaded {
 
 impl Loaded {
     pub(crate) fn plugin_schema(&self, id: &str) -> Option<&Value> {
-        self.inspected.get(id).map(|bundle| &bundle.descriptor["schema"])
+        self.inspected
+            .get(id)
+            .map(|bundle| &bundle.descriptor["schema"])
     }
 }
 

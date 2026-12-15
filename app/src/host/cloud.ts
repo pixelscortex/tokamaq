@@ -38,7 +38,13 @@ export interface PlatformWorkspaceSession {
   expiresIn: number;
 }
 
-const ACCOUNT_STORAGE_KEY = "tokamaq.platform-account";
+export const ACCOUNT_STORAGE_KEY = "tokamaq.platform-account";
+
+export class PlatformSessionExpired extends Error {
+  constructor() {
+    super("Platform session expired");
+  }
+}
 
 export const defaultPlatformUrl = (): string =>
   (import.meta.env.VITE_TOKAMAQ_CLOUD_URL || "").trim().replace(/\/+$/, "");
@@ -118,7 +124,7 @@ export async function fetchPlatformMe(
     credentials: "omit",
     signal,
   });
-  if (res.status === 401) throw new Error("Platform session expired");
+  if (res.status === 401) throw new PlatformSessionExpired();
   if (!res.ok) throw new Error(`Platform profile failed (${res.status})`);
   const data = (await res.json()) as { user?: PlatformUser };
   if (!data.user?.id) throw new Error("Invalid platform profile response");
@@ -138,7 +144,7 @@ export async function listPlatformWorkspaces(
     credentials: sessionToken ? "omit" : "include",
     signal,
   });
-  if (res.status === 401) throw new Error("Platform session expired");
+  if (res.status === 401) throw new PlatformSessionExpired();
   if (!res.ok) throw new Error(`Platform workspaces failed (${res.status})`);
   const data = (await res.json()) as { workspaces?: PlatformWorkspace[] };
   return data.workspaces ?? [];
@@ -162,7 +168,7 @@ export async function createPlatformWorkspace(
     body: JSON.stringify({ name }),
     signal,
   });
-  if (res.status === 401) throw new Error("Platform session expired");
+  if (res.status === 401) throw new PlatformSessionExpired();
   if (!res.ok) throw new Error(`Create workspace failed (${res.status})`);
   const data = (await res.json()) as { workspace?: PlatformWorkspace };
   if (!data.workspace?.id) throw new Error("Invalid create workspace response");
@@ -188,7 +194,7 @@ export async function renamePlatformWorkspace(
     body: JSON.stringify({ name }),
     signal,
   });
-  if (res.status === 401) throw new Error("Platform session expired");
+  if (res.status === 401) throw new PlatformSessionExpired();
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error || `Rename workspace failed (${res.status})`);
@@ -217,9 +223,12 @@ export async function openPlatformWorkspaceSession(
     body: JSON.stringify({ deviceName: isTauri() ? "Tokamaq Desktop" : "Tokamaq App" }),
     signal,
   });
-  if (res.status === 401) throw new Error("Platform session expired");
+  if (res.status === 401) throw new PlatformSessionExpired();
   if (!res.ok) throw new Error(`Workspace session exchange failed (${res.status})`);
-  return (await res.json()) as PlatformWorkspaceSession;
+  const session = (await res.json()) as PlatformWorkspaceSession;
+  if (session.workspaceId !== workspaceId || !session.httpUrl || !session.token)
+    throw new Error("Invalid workspace session response");
+  return session;
 }
 
 function randomState(): string {
@@ -228,15 +237,13 @@ function randomState(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function desktopSignIn(platformUrl: string): Promise<PlatformAccount> {
+export async function desktopSignIn(platformUrl: string, signal?: AbortSignal): Promise<PlatformAccount> {
   const cleanUrl = platformUrl.trim().replace(/\/+$/, "");
   if (!isTauri()) {
     throw new Error("Desktop sign-in is only available in the Tokamaq desktop app.");
   }
   const state = randomState();
   const token = await invoke<string>("platform_sign_in", { platformUrl: cleanUrl, state });
-  const user = await fetchPlatformMe(cleanUrl, token);
-  const account: PlatformAccount = { platformUrl: cleanUrl, token, user };
-  savePlatformAccount(account);
-  return account;
+  const user = await fetchPlatformMe(cleanUrl, token, signal);
+  return { platformUrl: cleanUrl, token, user };
 }

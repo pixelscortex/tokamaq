@@ -4,12 +4,12 @@
 //! without SQL or an auto-committing feature capability.
 
 // Embedded datastore startup contains deeply nested engine futures.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 mod actions;
 pub mod auth_provider;
 mod backend;
-pub mod data;
+pub use tokamaq_db as data;
 mod environment;
 mod host;
 mod http_actions;
@@ -22,6 +22,7 @@ pub mod protocol;
 mod schema;
 mod service;
 pub mod storage;
+pub mod volume;
 mod web;
 pub mod websocket;
 
@@ -32,6 +33,10 @@ pub use actions::{
 pub use backend::{Backend, BackendConfig};
 pub use environment::Snapshot as ActionEnvironment;
 pub use service::{Error, Event, Server, Session, SessionSender};
+
+#[cfg(test)]
+#[path = "../tests/internal/references.rs"]
+mod reference_tests;
 
 #[cfg(test)]
 mod tests {

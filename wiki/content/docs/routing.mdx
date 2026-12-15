@@ -1,0 +1,208 @@
+---
+title: "How data travels"
+description: "Show a reply on the machine generating it, then share it with other windows without rendering it twice."
+---
+
+**Plugin API v2**, in this checkout and [not yet released](/docs/today). Your Mac is generating an answer. You have the same thread open on your phone. The Mac can show the words as they arrive. The phone follows the copy saved to the workspace.
+
+Those are two separate facts: **the Runner produced the text** and **the server accepted it into the thread**. Only the second needs a server round trip.
+
+## Who calls whom?
+
+| Route                           | Example                                                             | What gets saved?                                                              |
+| ------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Window → server                 | Subscribe to a thread or archive it.                                | Only a mutation changes workspace records.                                    |
+| Window → local Runner           | Watch the active reply or read a file on this Mac.                  | A Runner mutation can save local records. Reading a file saves nothing.       |
+| Server → Runner                 | A server action asks your attached Mac to start an authorized turn. | Dispatch alone saves no output.                                               |
+| Runner → server                 | Read shared context or publish a local change.                      | Only accepted publications and authorized server writes change the workspace. |
+| Window → server → remote Runner | Your phone asks your Mac to read a file.                            | The server relays the result back. It does not add the file to the thread.    |
+
+A **relay** carries a request and its response. **Publishing** changes shared data. If the phone disconnects, other windows can still read what the server has already saved. Whether a running command continues after disconnect is a separate decision for the action.
+
+The Runner opens the connection to the server. The server can send work back over that connection after checking the account, plugin and target. For now, target only your own attached machines. Two Runners do not connect to each other or gain access to each other’s records.
+
+## Follow one reply
+
+The Runner writes the reply to a [table that opts into publication](/docs/schema#publish-selected-records). **Tokamaq delivers it.** The plugin never manages a retry queue. It does decide who may write, in one mutation the host calls.
+
+```text
+Runner mutation
+  └─ Local commit: record + queued copy
+       ├─ Local subscription → Mac window
+       └─ Background delivery → publication:receive → other windows
+```
+
+First the server records which device may write this run. `ctx.auth` comes from the host, never from arguments.
+
+```ts title="src/server/runs.ts"
+import { t } from "@tokamaq/sdk";
+import { server } from "./_functions";
+import { runs, threads } from "./schema";
+
+export const start = server.mutation({
+  args: { threadId: t.id(threads) },
+  handler: ({ db, auth }, { threadId }) =>
+    db.runs.insert({ threadId, writer: auth.device.id, version: 0, text: "" }),
+});
+```
+
+The Runner then appends locally. Each write to a published table queues the whole visible record, not a difference.
+
+```ts title="src/server/replies.ts"
+import { t } from "@tokamaq/sdk";
+import { runner } from "./_functions";
+import { internal } from "./_generated/internal";
+import { runs } from "./schema";
+
+export const append = runner.internalMutation({
+  args: { runId: t.id(runs), text: t.string() },
+  async handler({ db }, { runId, text }) {
+    const row = await db.replies.where({ runId }).first();
+    const next = { runId, version: (row?.version ?? 0) + 1, text: (row?.text ?? "") + text };
+    if (row) await db.replies.replace(row._id, next);
+    else await db.replies.insert(next);
+    return null;
+  },
+});
+
+export const generate = runner.action({
+  args: { runId: t.id(runs) },
+  async handler(ctx, { runId }) {
+    for (const text of ["Hello", " world"]) {
+      await ctx.runMutation(internal.replies.append, { runId, text });
+    }
+    await ctx.flushPublications();
+    return null;
+  },
+});
+```
+
+`ctx.flushPublications()` exists only in a Runner action. It waits until the workspace has acknowledged what this plugin had queued when it was called. Call it before you report a reply as saved.
+
+The server side is one internal mutation with a fixed name: `receive`, exported from `src/server/publication.ts`. It is mandatory for any plugin with a `.sync()` table, and no window or plugin can call it.
+
+```ts title="src/server/publication.ts"
+import { t } from "@tokamaq/sdk";
+import { server } from "./_functions";
+import { replies, runs } from "./schema";
+
+const row = t.object({
+  _id: t.id(replies),
+  _creationTime: t.number(),
+  runId: t.id(runs),
+  version: t.number(),
+  text: t.string(),
+});
+
+export const receive = server.internalMutation({
+  args: {
+    table: t.literal("replies"),
+    record: row,
+    previous: t.union(row, t.null()),
+    version: t.number(),
+  },
+  async handler({ db, auth }, { record }) {
+    const run = await db.runs.get(record.runId);
+    if (!run || run.writer !== auth.device.id) throw new Error("Not this run's writer");
+    if (record.version !== run.version + 1) throw new Error("Out of order");
+
+    await db.runs.patch(run._id, { version: record.version, text: record.text });
+    return null;
+  },
+});
+```
+
+1. **Commit locally.** In one transaction, the Runner stores the record and a queued copy of its visible fields. Local readers can display it immediately. Rollback produces neither a visible update nor a pending upload.
+2. **Deliver in order.** Tokamaq sends one queued record at a time. The server checks the plugin build, that the sender is a signed-in person’s Runner, and that this record keeps the same member and device it started with. It stores the copy and calls `receive` in the same transaction. `version` counts the accepted writes to that record.
+3. **Decide in `receive`.** Returning accepts. Throwing rejects: nothing is saved, and delivery of that record stops. `ctx.auth` is the publishing member and device.
+4. **Notify listeners.** The workspace updates its [live queries](/docs/queries). Query the active reply separately from older messages so each update doesn’t resend the whole conversation. Other windows can read accepted history after the Runner goes away.
+
+## Show each word once
+
+The window subscribes to one logical reply. Both queries identify the same attempt by `key`. The Runner also supplies `writer`: the ID of the synced row, even if the preview text lives in a separate private draft. This lets the Runner remember which publication the workspace refused.
+
+```ts title="src/server/replies.ts"
+export const active = runner.query({
+  args: { runId: t.id(runs) },
+  async handler({ db }, { runId }) {
+    const row = await db.replies.where({ runId }).first();
+    return row && { key: runId, writer: row._id, version: row.version, value: row.text };
+  },
+});
+```
+
+```ts title="src/server/runs.ts"
+export const current = server.query({
+  args: { runId: t.id(runs) },
+  async handler({ db, auth }, { runId }) {
+    const run = await db.runs.get(runId);
+    if (!run) return null;
+    return {
+      key: runId,
+      version: run.version,
+      value: run.text,
+      ...(run.writer === auth.device.id && { producer: run.writer }),
+    };
+  },
+});
+```
+
+`published(local, shared)` joins them into one reference. The Runner query comes first, the server query second, and both must belong to the same plugin and take the same arguments.
+
+```ts title="src/client/ActiveReply.tsx"
+import { published } from "@tokamaq/sdk";
+import { useQuery } from "@tokamaq/sdk/solid";
+import { api } from "../server/_generated/api";
+
+const reply = useQuery(published(api.replies.active, api.runs.current), () => ({
+  runId: runId(),
+}));
+```
+
+`reply()` is the unwrapped `value`. Add your own access check to `current`; neither query calls the other, and the phone needs no Runner.
+
+| Event                          | Generating Mac | Phone       |
+| ------------------------------ | -------------- | ----------- |
+| Runner saves “Hello”           | Hello          | Waiting     |
+| Runner adds “ world”           | Hello world    | Waiting     |
+| Workspace has accepted “Hello” | Hello world    | Hello       |
+| Workspace catches up           | Hello world    | Hello world |
+
+The local value is shown only when the shared answer names this device as `producer`, the `key` matches and the local `version` is higher. Otherwise the window shows the shared value. The shared copy replaces the local view without appending the same words again. This rule applies to a `published` reference, not to arbitrary queries across two databases.
+
+Unlike [an optimistic archive](/docs/use-mutation), the Mac is displaying something the agent already produced. `reply.publication` is `"pending"` while this preview is ahead and `"accepted"` once the shared query includes it. If the workspace refuses that writer, the hook restores the last shared value and reports `"rejected"`. Reopening the view does not bring back the rejected preview.
+
+## If publication falls behind
+
+- **Lost acknowledgement:** Tokamaq retries the same record, backing off up to five seconds. The server recognizes an exact repeat and accepts it without running `receive` again. Delivery never calls the model again.
+- **Disconnected:** The queue is stored with the Runner’s records and survives a restart. `flushPublications()` gives up after 45 seconds with `Runner publications have not been acknowledged`; the queue is kept. Report the reply as unsaved, not as lost.
+- **Queue full:** The next write to a published table fails with `publication queue full; pause until delivery resumes`. Pause or stop the producer.
+- **Rejected:** `flushPublications()` fails with `The workspace rejected a Runner publication`. Later writes to that record fail with `publication rejected; start a new attempt`. Surface the failure and start a new record.
+
+## Limits
+
+If a restored workspace asks for an earlier version, the Runner replays the
+missing projections from its recent history. It never runs the action again.
+If the gap is older than that history, the writer is rejected. Other writers
+can continue. Reconcile the affected reply before starting a new attempt.
+
+Drain pending writes on the original device and build before upgrading.
+A different build cannot take over a pending queue. An upgrade clears the
+old build’s replay history.
+
+| Limit                             | Value                                                 |
+| --------------------------------- | ----------------------------------------------------- |
+| Queued records per plugin store   | 1,024                                                 |
+| Queued bytes per plugin store     | 16 MiB                                                |
+| Recent accepted projections       | 256 or 16 MiB, whichever comes first                  |
+| Delivery batch                    | 16 records or 768 KiB, at most one version per record |
+| One published record, as queued   | 448 KiB                                               |
+| Wait inside `flushPublications()` | 45 seconds                                            |
+| One delivery attempt              | 10 seconds                                            |
+| Writers per record                | One member and device                                 |
+
+`receive` gets the new and the previous record together. The AI plugin caps a published report at 350 KiB for that reason.
+
+## What v1 does
+
+In [released v1](/docs/today), queries and mutations run on the server, and the chat window sees output only after a server write. Runner tables, direct local dispatch and publication are v2. This design allows one writer per record. It does not synchronize entire checkouts or merge edits from multiple writers.

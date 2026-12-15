@@ -34,6 +34,9 @@ pub(super) async fn upgrade(
     let stage_plans = headers
         .get(machine_wire::STAGE_PLANS_HEADER)
         .is_some_and(|value| value == machine_wire::STAGE_PLANS);
+    let database = headers
+        .get(machine_wire::DATABASE_HEADER)
+        .is_some_and(|value| value == machine_wire::DATABASE_VERSION);
     let Ok(permit) = adapter.connections.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
@@ -42,7 +45,7 @@ pub(super) async fn upgrade(
         .max_message_size(MESSAGE_BYTES)
         .on_upgrade(move |socket| async move {
             let _permit = permit;
-            connection(socket, adapter, identity, revoked, stage_plans).await;
+            connection(socket, adapter, identity, revoked, stage_plans, database).await;
         })
         .into_response()
 }
@@ -120,7 +123,28 @@ async fn operation(
     peer: Peer,
     plugin: Option<Arc<str>>,
     request: Request,
+    database: Option<crate::actions::database_link::DatabaseLink>,
+    server: Arc<crate::Server>,
 ) -> Result<Value, String> {
+    if let Request::RunnerOperation { call } = request {
+        let auth = database
+            .ok_or("machineForbidden")?
+            .wait_ready(&server)
+            .await?;
+        return server.runner_operation(&auth, call).await;
+    }
+    if let Request::Publish {
+        plugin,
+        build,
+        batch,
+    } = request
+    {
+        let auth = database
+            .ok_or("machineForbidden")?
+            .wait_ready(&server)
+            .await?;
+        return server.publish(&auth, &plugin, &build, batch).await;
+    }
     let Request::Operation {
         root,
         scope,
@@ -250,6 +274,7 @@ async fn connection(
     identity: Identity,
     revoked: CancellationToken,
     stage_plans: bool,
+    database: bool,
 ) {
     if revoked.is_cancelled() || adapter.stopping.is_cancelled() {
         return;
@@ -259,12 +284,24 @@ async fn connection(
     let replaced = CancellationToken::new();
     identity.seen(&adapter.identities, DeviceSocket::MachineOpened);
     let (id, owner, plugin) = identity.machine();
+    let database = match &identity {
+        Identity::Person(auth) if database => {
+            Some(crate::actions::database_link::DatabaseLink::new(
+                peer.clone(),
+                auth.clone(),
+                replaced.clone(),
+                revoked.clone(),
+            ))
+        }
+        _ => None,
+    };
     let Some(registration) = adapter.server.machines().connect(
         id,
         owner,
         crate::actions::RunnerConnection {
             dispatch: dispatch_to(peer.clone(), scopes.clone(), plugin.clone()),
             stage_plans,
+            database: database.clone(),
         },
         replaced.clone(),
         revoked.clone(),
@@ -272,56 +309,123 @@ async fn connection(
         identity.seen(&adapter.identities, DeviceSocket::MachineClosed);
         return;
     };
-    let (interval, limit) = machine_wire::heartbeat();
-    let mut ticks = tokio::time::interval(interval);
-    let mut deadline = tokio::time::Instant::now() + limit;
     let mut incoming = Incoming::default();
-    loop {
-        let send = tokio::select! {
-            biased;
-            () = adapter.stopping.cancelled() => break,
-            () = revoked.cancelled() => break,
-            () = replaced.cancelled() => break,
-            () = peer.stop().cancelled() => break,
-            () = tokio::time::sleep_until(deadline) => break,
-            reaped = incoming.reap() => if reaped { continue } else { break },
-            message = socket.recv() => match message {
-                Some(Ok(Message::Text(text))) => {
-                    let Ok(packet) = serde_json::from_str::<Packet>(&text) else { break };
-                    let scopes = scopes.clone();
-                    let (operation_peer, plugin) = (peer.clone(), plugin.clone());
-                    incoming.receive(&peer, packet, move |_, request, _| async move { operation(scopes, operation_peer, plugin, request).await.map_err(Into::into) });
-                    continue;
-                }
-                Some(Ok(Message::Pong(_))) => {
-                    deadline = tokio::time::Instant::now() + limit;
-                    identity.seen(&adapter.identities, DeviceSocket::MachineHeartbeat);
-                    continue;
-                }
-                Some(Ok(Message::Ping(_))) => continue,
-                _ => break,
-            },
-            Some(packet) = outgoing.recv() => {
-                let Ok(text) = serde_json::to_string(&packet) else { break };
-                if text.len() > MESSAGE_BYTES { break; }
-                Message::Text(text.into())
-            },
-            _ = ticks.tick() => Message::Ping(Default::default()),
-        };
-        if !tokio::select! {
-            biased;
-            () = replaced.cancelled() => false,
-            () = revoked.cancelled() => false,
-            result = tokio::time::timeout_at(deadline, socket.send(send)) => matches!(result, Ok(Ok(()))),
-        } {
-            break;
-        }
-    }
+    let active = ActiveMachine {
+        peer: &peer,
+        scopes: &scopes,
+        plugin: &plugin,
+        database: &database,
+        replaced: &replaced,
+        revoked: &revoked,
+    };
+    active
+        .run(
+            &mut socket,
+            &adapter,
+            &identity,
+            &mut incoming,
+            &mut outgoing,
+        )
+        .await;
     peer.stop().cancel();
     drop(registration);
     identity.seen(&adapter.identities, DeviceSocket::MachineClosed);
     finish_socket(socket, &revoked, &replaced).await;
     incoming.shutdown().await;
+}
+
+struct ActiveMachine<'a> {
+    peer: &'a Peer,
+    scopes: &'a Scopes,
+    plugin: &'a Option<Arc<str>>,
+    database: &'a Option<crate::actions::database_link::DatabaseLink>,
+    replaced: &'a CancellationToken,
+    revoked: &'a CancellationToken,
+}
+
+impl ActiveMachine<'_> {
+    async fn run(
+        self,
+        socket: &mut WebSocket,
+        adapter: &Adapter,
+        identity: &Identity,
+        incoming: &mut Incoming,
+        outgoing: &mut tokio::sync::mpsc::Receiver<Packet>,
+    ) {
+        let Self {
+            peer,
+            scopes,
+            plugin,
+            database,
+            replaced,
+            revoked,
+        } = self;
+        let (interval, limit) = machine_wire::heartbeat();
+        let mut ticks = tokio::time::interval(interval);
+        let mut deadline = tokio::time::Instant::now() + limit;
+
+        let grants = async {
+            if let Some(link) = database {
+                link.maintain(&adapter.server, &adapter.identities).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::pin!(grants);
+        loop {
+            let send = tokio::select! {
+                biased;
+                () = adapter.stopping.cancelled() => break,
+                () = revoked.cancelled() => break,
+                () = replaced.cancelled() => break,
+                () = peer.stop().cancelled() => break,
+                () = &mut grants => break,
+                () = tokio::time::sleep_until(deadline) => break,
+                reaped = incoming.reap() => if reaped { continue } else { break },
+                message = socket.recv() => match message {
+                    Some(Ok(Message::Text(text))) => {
+                        let Ok(packet) = serde_json::from_str::<Packet>(&text) else { break };
+                        let scopes = scopes.clone();
+                        let (operation_peer, plugin) = (peer.clone(), plugin.clone());
+                        let database = database.clone();
+                        let server = adapter.server.clone();
+                        incoming.receive(peer, packet, move |_, request, _| async move {
+                            operation(scopes, operation_peer, plugin, request, database, server).await.map_err(Into::into)
+                        });
+                        continue;
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        deadline = tokio::time::Instant::now() + limit;
+                        identity.seen(&adapter.identities, DeviceSocket::MachineHeartbeat);
+                        continue;
+                    }
+                    Some(Ok(Message::Ping(_))) => continue,
+                    _ => break,
+                },
+                Some(packet) = outgoing.recv() => {
+                    let Ok(text) = serde_json::to_string(&packet) else { break };
+                    if text.len() > MESSAGE_BYTES { break; }
+                    Message::Text(text.into())
+                },
+                // The desktop treats the first heartbeat as readiness. Do not
+                // invite a local bind until the device has installed its grants.
+                _ = async {
+                    if database.as_ref().is_some_and(|link| !link.acknowledged()) {
+                        std::future::pending::<()>().await;
+                    }
+                    ticks.tick().await
+                } => Message::Ping(Default::default()),
+            };
+            if !tokio::select! {
+                biased;
+                () = replaced.cancelled() => false,
+                () = revoked.cancelled() => false,
+                result = tokio::time::timeout_at(deadline, socket.send(send)) => matches!(result, Ok(Ok(()))),
+            } {
+                break;
+            }
+        }
+    }
 }
 
 async fn finish_socket(

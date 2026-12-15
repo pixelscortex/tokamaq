@@ -100,6 +100,24 @@ loads server actions from the full server bundle.
 Unchanged output preserves bytes and modification times. The manifest is
 published last; installation still needs its own complete-artifact staging.
 
+The compiler selects format v2 for a typed `schema(...)` or a placed definition.
+Unchanged v1 plugins still build under format v1. During a partial migration use
+`extendSchema(legacy, typed)` so the loader can distinguish legacy tables.
+The generated reference carries the execution target, including through re-exports.
+
+| Declaration                       | Executes in           | Artifact          |
+| --------------------------------- | --------------------- | ----------------- |
+| `server.query`, `server.mutation` | Server transaction    | `transactions.js` |
+| `runner.query`, `runner.mutation` | Runner transaction    | `runner-db.js`    |
+| `server.action`                   | Server action process | `bundle.js`       |
+| `runner.action`                   | Runner action process | `local.js`        |
+
+Both transaction descriptors carry the same schema; their function sets are
+disjoint. The manifest declares `entries.runnerDb` only when needed and lists
+the Runner functions and their public subset. A table marked `.runner().sync()`
+requires an internal server mutation named `publication:receive`. Rebuild all
+entries together after moving a handler or changing its visibility.
+
 The UI target emits browser ESM in `ui.js` and `ui.js.map`, compiled with Solid 2
 DOM JSX. `ui: false` explicitly disables the
 UI target; `backend: false` disables the server target. The server output is declared in `entries.server`.

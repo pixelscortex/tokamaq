@@ -1,0 +1,44 @@
+---
+title: "Window state"
+description: "Keep the parts of a view that only the reader cares about in the window."
+---
+
+A thread title belongs to everyone who can read the thread. Which message you have selected belongs to your window. Changing that selection should never wait for the server. Window state is the same in v1 and v2.
+
+## State and derived values
+
+```ts title="src/client/ThreadPanel.tsx"
+import { state, derived } from "@tokamaq/sdk/client";
+
+const filter = state("");
+const showArchived = state(false, { keep: "device" });
+
+const visible = derived(() => {
+  const term = filter().trim().toLowerCase();
+  return (threads() ?? []).filter(
+    (thread) => (showArchived() || !thread.archived) && thread.title.toLowerCase().includes(term),
+  );
+});
+```
+
+`threads` here is a [query result](/docs/use-query) containing a bounded list. Typing changes the filtered list locally. Searching beyond the loaded rows needs a separate database query.
+
+## Persistence
+
+| Setting          | Use it for                       | Behavior                           |
+| ---------------- | -------------------------------- | ---------------------------------- |
+| `state(initial)` | A selection or open menu         | Lives with the view                |
+| `keep: "device"` | A panel width or last active tab | Restores on this device            |
+| `keep: "me"`     | A small personal preference      | Loads and saves through the server |
+
+A personal preference is not a live shared table. A restored selected ID may point to a deleted item. Check that the item is still present before reopening it.
+
+## Combine sources without copying
+
+```ts title="src/client/ThreadPanel.tsx"
+const canOpen = derived(() => Boolean(thread() && checkout()));
+```
+
+If the thread subscription loses access, the button disables. If the Runner attaches a checkout, the button enables. Neither change needs a write to the other database.
+
+Use `derived` for values you can recompute. Avoid a second writable copy of a query result just to make filtering feel instantaneous.

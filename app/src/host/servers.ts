@@ -1,5 +1,11 @@
 import { createSignal, type Accessor } from "solid-js";
-import { jwtExpiresSoon, loadPlatformAccount, openPlatformWorkspaceSession } from "./cloud";
+import {
+  jwtExpiresSoon,
+  openPlatformWorkspaceSession,
+  PlatformSessionExpired,
+  type PlatformAccount,
+} from "./cloud";
+import { createPlatformSession } from "./platform-session";
 import { endpoint as configuredEndpoint, hosted, hostedTokenKey, type Endpoint } from "./endpoint";
 import { nameFromHost } from "./invite";
 import { loadServers, storeServers, type SavedServer, type SavedState } from "./saved-servers";
@@ -14,6 +20,7 @@ export type Server =
   | (SavedServer & { kind: "remote" | "origin" });
 
 export interface Servers {
+  cloud: ReturnType<typeof createPlatformSession>;
   list: Accessor<readonly Server[]>;
   current: Accessor<Server>;
   /** Selects a server by id; false when there is no such server. */
@@ -24,7 +31,7 @@ export interface Servers {
     token: string;
     name: string;
     displayName: string;
-    platform?: { url: string; workspaceId: string };
+    platform?: SavedServer["platform"];
   }): Server;
   rename(id: string, name: string): void;
   remove(id: string): void;
@@ -144,49 +151,66 @@ export function createServers(options: ServersOptions): Servers {
     return all.find((server) => server.id === state().selected) ?? all[0]!;
   };
 
-  const refreshing = new Map<string, Promise<{ address: string; token: string }>>();
+  const refreshing = new Map<string, Promise<SavedServer>>();
+  const owned = (binding: SavedServer["platform"], account: PlatformAccount | null) =>
+    !!binding && !!account && binding.url === account.platformUrl && binding.userId === account.user.id;
+  const forgetOtherAccounts = (account: PlatformAccount | null) => {
+    refreshing.clear();
+    // Only platform-issued credentials belong to a cloud login. A manual server can
+    // have a /w/... path too. Old platform entries without an owner must be reopened.
+    const keep = (item: SavedServer) => !item.platform || owned(item.platform, account);
+    // Another window may have added a manual server since this window last
+    // saved its list. Purge the latest persisted list, not an older snapshot.
+    const stored = loadServers(storage);
+    const servers = stored.servers.filter(keep);
+    const dropped = servers.length !== stored.servers.length;
+    if (!dropped && latest.servers.every(keep)) return;
+    const selection = (id?: string) => (servers.some((item) => item.id === id) ? id : thisMac.id);
+    const displayName = stored.servers.some((item) => !keep(item) && item.displayName === stored.displayName)
+      ? servers.find((item) => item.id === latest.selected)?.displayName
+      : stored.displayName;
+    latest = { servers, displayName, selected: selection(latest.selected) };
+    setState(latest);
+    if (dropped) storeServers({ servers, displayName, selected: selection(stored.selected) }, storage);
+  };
+  const cloud = createPlatformSession(storage, !options.origin, forgetOtherAccounts);
+  if (!options.origin) forgetOtherAccounts(cloud.account());
 
-  const refreshCloudSession = (server: SavedServer): Promise<{ address: string; token: string }> => {
+  const resolveCloud = async (server: SavedServer): Promise<SavedServer> => {
+    const account = cloud.account();
+    const binding = server.platform!;
+    if (!account || !cloud.current(account) || !owned(binding, account)) throw new PlatformSessionExpired();
+    const saved = latest.servers.find((item) => item.id === server.id);
+    if (!saved || !owned(saved.platform, account) || saved.platform?.workspaceId !== binding.workspaceId)
+      throw new PlatformSessionExpired();
+    if (saved.token && !jwtExpiresSoon(saved.token, 300) && !/\/w\/[A-Za-z0-9_-]+\/?$/.test(saved.address))
+      return saved;
     const existing = refreshing.get(server.id);
     if (existing) return existing;
-    const task = (async () => {
-      const account = loadPlatformAccount(storage);
-      if (!account) return { address: server.address, token: server.token };
-      const base = server.address.replace(/\/+$/, "");
-      let workspaceId = server.platform?.url === account.platformUrl ? server.platform.workspaceId : undefined;
-      if (!workspaceId) {
-        try {
-          const match = new URL(base).pathname.match(/^\/w\/([A-Za-z0-9_-]+)$/);
-          workspaceId = match?.[1];
-        } catch {
-          workspaceId = undefined;
-        }
-      }
-      if (!workspaceId) return { address: server.address, token: server.token };
-      try {
-        const refreshed = await openPlatformWorkspaceSession(account.platformUrl, workspaceId, account.token);
-        const nextAddress = refreshed.httpUrl.replace(/\/+$/, "");
-        const nextPlatform = { url: account.platformUrl, workspaceId };
+    const task = cloud
+      .request(account, (signal) =>
+        openPlatformWorkspaceSession(account.platformUrl, binding.workspaceId, account.token, signal),
+      )
+      .then((session) => {
+        if (refreshing.get(server.id) !== task || !cloud.current(account)) throw new PlatformSessionExpired();
+        const next = { ...saved, address: session.httpUrl.replace(/\/+$/, ""), token: session.token };
         update((previous) => ({
           ...previous,
           servers: previous.servers.map((item) =>
-            item.id === server.id
-              ? { ...item, address: nextAddress, token: refreshed.token, platform: nextPlatform }
-              : item,
+            item.id === server.id ? { ...item, address: next.address, token: next.token } : item,
           ),
         }));
-        return { address: nextAddress, token: refreshed.token };
-      } catch {
-        return { address: server.address, token: server.token };
-      }
-    })().finally(() => {
-      refreshing.delete(server.id);
-    });
+        return next;
+      })
+      .finally(() => {
+        if (refreshing.get(server.id) === task) refreshing.delete(server.id);
+      });
     refreshing.set(server.id, task);
     return task;
   };
 
   return {
+    cloud,
     list,
     current,
     select(id) {
@@ -201,9 +225,16 @@ export function createServers(options: ServersOptions): Servers {
       return true;
     },
     save(entry) {
-      const existing = latest.servers.find((server) => server.address === entry.address);
+      const platform = entry.platform;
+      const owner = cloud.account();
+      if (platform && (!owned(platform, owner) || !cloud.current(owner))) throw new PlatformSessionExpired();
+      const existing = latest.servers.find((server) =>
+        platform
+          ? owned(server.platform, owner) && server.platform?.workspaceId === platform.workspaceId
+          : !server.platform && server.address === entry.address,
+      );
       const id = existing?.id ?? (options.origin ? originEntryId(options.origin) : crypto.randomUUID());
-      const platform = entry.platform ?? existing?.platform;
+      refreshing.delete(id);
       const saved: SavedServer = {
         id,
         name: existing?.name ?? entry.name,
@@ -235,6 +266,7 @@ export function createServers(options: ServersOptions): Servers {
     },
     remove(id) {
       if (options.origin) return;
+      refreshing.delete(id);
       update((previous) => ({
         ...previous,
         servers: previous.servers.filter((server) => server.id !== id),
@@ -248,11 +280,13 @@ export function createServers(options: ServersOptions): Servers {
         if (!options.local) throw new Error("This window has no local server.");
         return options.local();
       }
-      const isLegacyPathPrefix = /\/w\/[A-Za-z0-9_-]+\/?$/.test(server.address);
-      const resolved =
-        server.kind === "remote" && (isLegacyPathPrefix || jwtExpiresSoon(server.token, 300))
-          ? await refreshCloudSession(server)
-          : { address: server.address, token: server.token };
+      const resolved = server.kind === "remote" && server.platform ? await resolveCloud(server) : server;
+      if (
+        server.kind === "remote" &&
+        server.platform &&
+        !latest.servers.some((item) => item.id === server.id && item.token === resolved.token)
+      )
+        throw new PlatformSessionExpired();
       const base = resolved.address.replace(/\/+$/, "");
       const http = new URL(base);
       const wsProtocol = http.protocol === "https:" ? "wss:" : "ws:";

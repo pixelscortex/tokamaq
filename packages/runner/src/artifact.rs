@@ -99,7 +99,7 @@ fn quickjs_bundle_inner(
     snapshot(&folder, "local.js", &request.code_hash).map_err(ArtifactError::Invalid)
 }
 
-async fn fetch_runner_file(
+pub(super) async fn fetch_runner_file(
     client: &Client,
     source: &RemotePluginSource,
     plugin_id: &str,

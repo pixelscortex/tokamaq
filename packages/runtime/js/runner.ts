@@ -1,4 +1,5 @@
-import type { JsonValue } from "@tokamaq/sdk";
+import { WebSocketTransport, type JsonValue } from "@tokamaq/sdk";
+import type { OpenRunnerDatabase, RunnerBinding } from "./local-db";
 import { WORKER_FRAME_BYTES } from "../../sdk/src/worker-limits";
 import { RunnerUnavailable, type LaunchLocalWorker, type LocalArtifact } from "./local";
 
@@ -8,6 +9,82 @@ type WorkerEvent =
   | { type: "closed"; reason: string };
 
 type RunnerEndpoint = { ws: string; token: string | null };
+
+async function workerSocket(endpoint: () => Promise<RunnerEndpoint>) {
+  const { ws, token } = await endpoint().catch((error) => {
+    throw new RunnerUnavailable(String(error), { cause: error });
+  });
+  if (!token) throw new RunnerUnavailable("Missing Runner secret");
+  const origin = new URL(ws);
+  if (
+    !["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname) ||
+    !["ws:", "wss:"].includes(origin.protocol) ||
+    origin.username ||
+    origin.password
+  )
+    throw new RunnerUnavailable("Runner IPC requires a loopback endpoint");
+  const socket = new WebSocket(new URL("/local-worker", origin), ["tokamaq", `tokamaq.bearer.${token}`]);
+  return { origin, socket };
+}
+
+/** Reuse SDK request correlation and frame validation only after the native
+ * Runner has verified the grant, member, workspace and installed build. */
+export function runnerDatabase(endpoint: () => Promise<RunnerEndpoint>): OpenRunnerDatabase {
+  return async (workspace, binding, disconnected) => {
+    const { socket } = await workerSocket(endpoint);
+    return new Promise<WebSocketTransport>((resolve, reject) => {
+      const deadline = setTimeout(() => fail("Runner database connection timed out"), 10_000);
+      const cleanup = () => {
+        clearTimeout(deadline);
+        socket.removeEventListener("message", ready);
+        socket.removeEventListener("close", closed);
+        socket.removeEventListener("error", closed);
+        socket.removeEventListener("open", bind);
+      };
+      const fail = (reason: string) => {
+        cleanup();
+        socket.close();
+        reject(new RunnerUnavailable(reason));
+      };
+      const closed = () => fail("Runner database disconnected");
+      const bind = () => {
+        try {
+          socket.send(
+            JSON.stringify({
+              type: "bind",
+              workspace,
+              member: binding.auth.user.id,
+              plugin: binding.plugin,
+              build: binding.build,
+              proof: binding.proof,
+            }),
+          );
+        } catch {
+          closed();
+        }
+      };
+      const ready = (event: MessageEvent) => {
+        try {
+          const reply = JSON.parse(event.data);
+          if (reply?.type !== "ready") {
+            fail(typeof reply?.reason === "string" ? reply.reason : "Runner database authorization failed");
+            return;
+          }
+          cleanup();
+          const transport = new WebSocketTransport(socket);
+          socket.addEventListener("close", disconnected, { once: true });
+          resolve(transport);
+        } catch {
+          fail("Invalid Runner database handshake");
+        }
+      };
+      socket.addEventListener("open", bind);
+      socket.addEventListener("message", ready);
+      socket.addEventListener("close", closed);
+      socket.addEventListener("error", closed);
+    });
+  };
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,13 +101,8 @@ export function runnerLauncher(
   endpoint: () => Promise<RunnerEndpoint>,
   onClosedFrame?: (event: Extract<WorkerEvent, { type: "closed" }>) => void,
 ): LaunchLocalWorker {
-  return async (artifact, receive, closed, workspace) => {
-    const { ws, token } = await endpoint().catch((error) => {
-      throw new RunnerUnavailable(String(error), { cause: error });
-    });
-    if (!token) throw new RunnerUnavailable("Missing Runner secret");
-    const socket = new WebSocket(new URL("/local-worker", ws), ["tokamaq", `tokamaq.bearer.${token}`]);
-    const origin = new URL(ws);
+  return async (artifact, receive, closed, workspace, binding) => {
+    const { origin, socket } = await workerSocket(endpoint);
     const worker = new RunnerWorker(
       socket,
       artifact,
@@ -38,6 +110,7 @@ export function runnerLauncher(
       closed,
       workspace ?? origin.origin + origin.pathname,
       onClosedFrame,
+      binding,
     );
     await worker.ready;
     return worker;
@@ -63,10 +136,16 @@ class RunnerWorker {
     private readonly closed: (reason: string) => void,
     workspace: string | undefined,
     private readonly onClosedFrame?: (event: Extract<WorkerEvent, { type: "closed" }>) => void,
+    binding?: RunnerBinding,
   ) {
     socket.addEventListener("open", () => {
       try {
-        this.write({ type: "start", artifact, workspace });
+        this.write({
+          type: "start",
+          artifact,
+          workspace,
+          ...(binding && { member: binding.auth.user.id, proof: binding.proof }),
+        });
       } catch (error) {
         this.finish(String(error));
       }

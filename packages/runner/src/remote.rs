@@ -25,6 +25,7 @@ const FRAME_BYTES: usize = engine::MAX_WIRE_MESSAGE_BYTES;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKOFF_MIN: Duration = Duration::from_millis(250);
 const BACKOFF_MAX: Duration = Duration::from_secs(15);
+const DIRECT_SESSION_GRACE: Duration = Duration::from_secs(45);
 
 pub(super) struct Config {
     url: reqwest::Url,
@@ -118,7 +119,7 @@ pub(super) async fn run(config: Config, stop: CancellationToken) -> Result<()> {
     let plugins = config.plugins.canonicalize()?;
     crate::ownership::private_directory(&config.data)?;
     let local = Local::new(plugins, config.data.canonicalize()?);
-    let workspace: Arc<str> = Arc::from(config.url.as_str());
+    let workspace = workspace_url(&config.url)?;
 
     let result = reconnect(
         &local,
@@ -141,6 +142,18 @@ pub(super) async fn desktop(
 ) -> Result<()> {
     ensure!(crate::valid_secret(&target.key), "Invalid device key");
     let url = machine_url(&target.origin)?;
+    reconnect(
+        local,
+        &url,
+        workspace_url(&url)?,
+        bearer(&target.key)?,
+        stop,
+        status,
+    )
+    .await
+}
+
+fn workspace_url(url: &reqwest::Url) -> Result<Arc<str>> {
     // Use the same workspace scope as the desktop window's fallback route.
     let mut workspace = url.clone();
     let scheme = if url.scheme() == "https" {
@@ -157,23 +170,17 @@ pub(super) async fn desktop(
         .unwrap_or_default()
         .to_owned();
     workspace.set_path(&format!("{prefix}/ws"));
-    reconnect(
-        local,
-        &url,
-        Arc::from(workspace.as_str()),
-        bearer(&target.key)?,
-        stop,
-        status,
-    )
-    .await
+    Ok(Arc::from(workspace.as_str()))
 }
 
 struct RemoteSourceGuard<'a> {
     local: &'a Local,
+    workspace: Arc<str>,
 }
 
 impl Drop for RemoteSourceGuard<'_> {
     fn drop(&mut self) {
+        self.local.pool.databases.revoke(&self.workspace);
         self.local.pool.set_remote_source(None);
     }
 }
@@ -202,7 +209,10 @@ async fn reconnect(
         base_url: remote_base_url(url),
         auth: key.clone(),
     }));
-    let _remote_source = RemoteSourceGuard { local };
+    let _remote_source = RemoteSourceGuard {
+        local,
+        workspace: workspace.clone(),
+    };
     let mut client = reqwest::Client::builder()
         .http1_only()
         .redirect(reqwest::redirect::Policy::none());
@@ -263,6 +273,10 @@ async fn connect(
         .header(header::SEC_WEBSOCKET_KEY, &nonce)
         .header(header::SEC_WEBSOCKET_PROTOCOL, protocol)
         .header(machine_wire::STAGE_PLANS_HEADER, machine_wire::STAGE_PLANS)
+        .header(
+            machine_wire::DATABASE_HEADER,
+            machine_wire::DATABASE_VERSION,
+        )
         .send()
         .await?;
     if matches!(
@@ -295,6 +309,68 @@ async fn connect(
     ))
 }
 
+fn dispatch_packet(
+    local: &Local,
+    workspace: &Arc<str>,
+    incoming: &mut Incoming,
+    peer: &Peer,
+    packet: Packet,
+) {
+    let pool = local.pool.clone();
+    let workspace = workspace.clone();
+    let peer_for_call = peer.clone();
+    incoming.receive(peer, packet, move |id, request, retiring| async move {
+        match request {
+            Request::Grants { .. } => {
+                pool.databases
+                    .remote(workspace, request, peer_for_call, pool.remote_source())?;
+                return Ok(serde_json::Value::Null);
+            }
+            Request::Database {
+                plugin,
+                build,
+                request,
+            } => {
+                let grant = pool
+                    .databases
+                    .current(&workspace)
+                    .ok_or("Runner database unavailable")?;
+                return grant
+                    .relay(&plugin, &build, request)
+                    .await
+                    .map_err(Into::into);
+            }
+            _ => {}
+        }
+        let Request::Invoke {
+            plugin,
+            entry_hash,
+            code_hash,
+            name,
+            args,
+        } = request
+        else {
+            return Err("Expected a machine action invocation".into());
+        };
+        let leases = Arc::new(quickjs::Leases::new(&pool, workspace));
+        quickjs::action(
+            pool,
+            leases,
+            RunnerAction {
+                plugin,
+                entry_hash,
+                code_hash,
+                name,
+                args,
+                upstream: RunnerActionUpstream::connected(peer_for_call, id),
+                retiring,
+            },
+        )
+        .await
+        .map_err(Into::into)
+    });
+}
+
 async fn connection(
     local: &Local,
     mut socket: WebSocketStream<reqwest::Upgraded>,
@@ -319,20 +395,7 @@ async fn connection(
             message = socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
                     let Ok(packet) = serde_json::from_str::<Packet>(&text) else { break };
-                    let pool = local.pool.clone();
-                    let workspace = workspace.clone();
-                    let peer_for_call = peer.clone();
-                    incoming.receive(&peer, packet, move |id, request, retiring| async move {
-                        let Request::Invoke { plugin, entry_hash, code_hash, name, args } = request else {
-                            return Err("Expected a machine action invocation".into());
-                        };
-                        let leases = Arc::new(quickjs::Leases::new(&pool, workspace));
-                        quickjs::action(pool, leases, RunnerAction {
-                            plugin, entry_hash, code_hash, name, args,
-                            upstream: RunnerActionUpstream::connected(peer_for_call, id),
-                            retiring,
-                        }).await.map_err(Into::into)
-                    });
+                    dispatch_packet(local, &workspace, &mut incoming, &peer, packet);
                     continue;
                 }
                 Some(Ok(Message::Pong(_))) => {
@@ -375,6 +438,14 @@ async fn connection(
         status(false);
     }
     peer.stop().cancel();
+    if refused.is_some() || stopping.is_cancelled() {
+        local.pool.databases.revoke(&workspace);
+    } else {
+        local
+            .pool
+            .databases
+            .disconnected(&workspace, DIRECT_SESSION_GRACE);
+    }
     drop(socket);
     incoming.shutdown().await;
     if let Some(message) = refused {

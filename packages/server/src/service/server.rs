@@ -1,6 +1,16 @@
 use super::*;
 
 impl Server {
+    /// The embedded Runner gets exactly the same catalog as a connected personal
+    /// machine. Admission to this method requires the trusted native host.
+    pub fn runner_grants(
+        &self,
+        auth: crate::identity::AuthContext,
+        proof: String,
+    ) -> crate::machine_wire::Request {
+        crate::actions::database_link::grants(self.runner.generation().as_deref(), auth, proof)
+    }
+
     /// Attach the Runner that embeds this server before accepting workspace calls.
     pub fn attach_runner(
         &self,
@@ -239,6 +249,16 @@ impl Server {
             true,
         )
         .await
+    }
+
+    /// Local Runner transport. Only the authenticated device link supplies
+    /// identity; do not decode an AuthContext from a window request.
+    pub async fn connect_runner(
+        &self,
+        auth: crate::identity::AuthContext,
+        revoked: tokio_util::sync::CancellationToken,
+    ) -> Result<Session, Error> {
+        self.connect_authenticated(auth, revoked, false).await
     }
 
     pub(crate) async fn connect_authenticated(

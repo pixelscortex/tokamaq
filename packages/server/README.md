@@ -37,18 +37,15 @@ storage. Worker counts/queue/heap/time limits reuse `engine::PoolConfig`: they
 are budgets, **not reserved cores or hard per-subsystem process memory limits**.
 JIT stays off. There is no separate DB service, replication or global sync.
 
-`Database::open` is the coherent storage boundary. It constructs exactly one
-`Arc<surrealdb_core::kvs::Datastore>` with maintenance deferred, then awaits
-`check_version`, `bootstrap`, `start_maintenance_tasks_checked`, and attaches the
-existing transactional SDK through `Surreal::<Db>::unstable_from_datastore`.
-SDK and core are exact-pinned to 4.0.0 because this public doc-hidden bridge has
-no SemVer guarantee. QuickJS `ctx.db` still uses the same tracked adapter; no JS
-inside SurrealQL, raw feature DB handle, second SDK attachment, fork or Wiretap.
-The crate-private diagnostic datastore reference is not a feature capability.
+`server::data` reexports [tokamaq-db](../database/README.md). `Database::open`
+creates one storage owner over SurrealDB's pinned transaction and index
+primitives. QuickJS `ctx.db` uses that tracked adapter. The embedded Runner
+can use the same crate without the server, its credentials or its remote
+storage adapter.
 
 Partial startup errors await cleanup and retain the original error (plus any
-cleanup failure). The only SDK owner lives through all calls. Service close
-stops admission, drains accepted calls, awaits SDK shutdown and drops retained
+cleanup failure). The storage owner lives through all calls. Service close
+stops admission, drains accepted calls, awaits storage shutdown and drops retained
 Datastore references before returning the disk-lock barrier. Close uses a separate
 bounded one-slot control lane, never application-queue capacity. Disconnect
 retires delivery/subscriptions, not already-admitted calls: queued mutations
@@ -56,8 +53,7 @@ still finish after their Session owner drops. This is the same coordinator/Tower
 execution path, not another backend service or execution stack. Native active
 transactions still reject close recoverably; cancelled database close retains
 its owned shutdown future. Keep Tokio alive through awaited close; killing the
-process/runtime is not graceful shutdown. Do not independently attach another
-SDK client to the same datastore: session closure shuts the supplied store down.
+process/runtime is not graceful shutdown.
 
 ### Shared protocol and in-process transport
 
@@ -296,9 +292,9 @@ to the different TKM-3 probe workload. No claim that the service costs zero byte
 
 ## Native data API (TKM-3)
 
-`server::data` is the native storage boundary used by the feature host adapter.
-There is no transport, schema enforcement, migration, index, plugin namespace,
-or application logic. The original data-layer details and measurements follow.
+`server::data` and `tokamaq_db` expose the same native types. See the
+[current store contract](../database/README.md) for indexing, schema and
+subscription behavior. The original data-layer details and measurements follow.
 
 ```rust
 use server::data::{Database, Storage, Table, Object, Order};

@@ -168,6 +168,14 @@ impl From<ActionTarget> for String {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RunnerDbKind {
+    Query,
+    Mutation,
+    Subscribe,
+}
+
 /// IDs fit JavaScript's exact integer range. They share one session-local space;
 /// clients must not reuse them while a call or subscription is outstanding.
 // ts-rs 12 cannot parse serde's enum deny_unknown_fields; describe the wire shape explicitly.
@@ -179,6 +187,18 @@ impl From<ActionTarget> for String {
 )]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Request {
+    RunnerDb {
+        #[cfg_attr(feature = "protocol-codegen", ts(type = "number"))]
+        id: u64,
+        #[cfg_attr(
+            feature = "protocol-codegen",
+            ts(type = "\"query\" | \"mutation\" | \"subscribe\"")
+        )]
+        kind: RunnerDbKind,
+        name: String,
+        args: Json,
+        on: String,
+    },
     Query {
         #[cfg_attr(feature = "protocol-codegen", ts(type = "number"))]
         id: u64,
@@ -312,7 +332,8 @@ pub enum Request {
 impl Request {
     pub fn id(&self) -> u64 {
         match self {
-            Self::Query { id, .. }
+            Self::RunnerDb { id, .. }
+            | Self::Query { id, .. }
             | Self::Mutation { id, .. }
             | Self::Action { id, .. }
             | Self::LocalCall { id, .. }

@@ -114,6 +114,9 @@ impl Coordinator {
 
     pub(super) async fn control(&mut self, command: Command) {
         match command {
+            Command::RunnerEvent(delivery) => self.deliver_runner(*delivery),
+            Command::RunnerScope(request) => self.admit_runner_scope(*request),
+            Command::Publication(request) => Box::pin(self.publication(*request)).await,
             Command::Storage(command) => Box::pin(self.storage_command(*command)).await,
             Command::DatabaseInspect(request) => Box::pin(self.inspect_database(*request)).await,
             Command::UpdateUser(user, reply) => {
@@ -124,7 +127,7 @@ impl Coordinator {
                     }
                     current.user = user.clone();
                     for subscription in client.subscriptions.values_mut() {
-                        subscription.dirty = true;
+                        subscription.live.invalidate(None);
                     }
                 }
                 self.refresh().await;
@@ -233,7 +236,10 @@ impl Coordinator {
 
     fn plugin_runner_asset(&self, id: &str, name: &str) -> Result<Option<Vec<u8>>, Error> {
         const MAX_RUNNER_ASSET_BYTES: u64 = 16 * 1024 * 1024;
-        if !matches!(name, "manifest.json" | "local-entry.js" | "local.js") {
+        if !matches!(
+            name,
+            "manifest.json" | "local-entry.js" | "local.js" | "runner-db.js"
+        ) {
             return Ok(None);
         }
         let loaded = self
@@ -243,7 +249,16 @@ impl Coordinator {
         let Some(plugin) = loaded.catalog.plugins.get(id) else {
             return Ok(None);
         };
-        if plugin.manifest.entries.local.is_none() {
+        if name == "runner-db.js" {
+            return plugin
+                .runner_db_asset()
+                .filter(|asset| asset.len <= MAX_RUNNER_ASSET_BYTES)
+                .map(|asset| asset.read(0, MAX_RUNNER_ASSET_BYTES as usize))
+                .transpose();
+        }
+        if plugin.manifest.entries.local.is_none()
+            && !(name == "manifest.json" && plugin.manifest.entries.runner_db.is_some())
+        {
             return Ok(None);
         }
         let Some(folder) = loaded.catalog.folders.get(id) else {

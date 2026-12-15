@@ -1,5 +1,4 @@
-# Docs site (Fumapress on Waku). It is outside the default :check/:test
-# pipeline: the product does not depend on it, and its build is self-contained.
+# Static Astro docs are independent of the app build.
 language: "typescript"
 layer: "application"
 workspace:
@@ -13,7 +12,6 @@ tasks:
       persistent: true
       runInCI: false
   build:
-    # Static output: everything a host needs is in dist/public.
     command: "proto run bun -- run build"
     outputs: ["dist"]
     options:

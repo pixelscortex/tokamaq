@@ -5,13 +5,14 @@ import { createDatabase } from "./database";
 import type { DatabaseReader, DatabaseWriter } from "./database";
 import type { HostBridge } from "./host";
 import type { DataModel, ModelFromSchema, SchemaDefinition } from "./schema";
+import type { Placement } from "./typed-schema";
 import { createStorage, type ActionStorage, type StorageReader, type StorageWriter } from "./storage";
 import { createCallerStorage, type CallerStorage } from "./caller-storage";
 import type { Fields, ObjectValue, Validator, ValidatorDescription } from "./validators";
 import { v, validate } from "./validators";
 import type { Id, JsonObject, JsonValue } from "./values";
 import { jsonSnapshot } from "./values";
-import { functionName, type FunctionReference } from "./api";
+import { functionName, functionPlacement, type FunctionReference } from "./api";
 import { callHost, type RunnerCapability } from "./host";
 import type { LocalProcess } from "./local";
 import {
@@ -222,6 +223,8 @@ interface RunAction {
 }
 
 export interface CallerActionContext extends Omit<ActionContext, "server" | "storage"> {
+  /** Wait until the workspace acknowledges this plugin's pending Runner writes. */
+  flushPublications(): Promise<void>;
   readonly storage: CallerStorage;
   readonly signal: NonNullable<HostBridge["signal"]>;
   readonly retiring?: HostBridge["signal"];
@@ -257,6 +260,7 @@ export interface FunctionDefinition<
   A = unknown,
   R = unknown,
   V extends Visibility = Visibility,
+  P extends Placement = Placement,
 > {
   readonly [definitionBrand]: true;
   readonly kind: K;
@@ -265,7 +269,8 @@ export interface FunctionDefinition<
   readonly description?: string;
   readonly returns?: ValidatorDescription;
   readonly on?: ActionTarget;
-  readonly _types?: { args: A; result: R };
+  readonly placement?: P;
+  readonly _types?: { args: A; result: R; placement?: P };
   invoke(args: unknown, host: HostBridge): Promise<JsonValue>;
   invokeLocal?(args: unknown, host: HostBridge, auth: AuthContext, call: CallContext): unknown;
 }
@@ -308,11 +313,20 @@ class ServerOnlyError extends Error {
 
 /** Bind the typed action calls to a request-scoped host bridge. */
 export function bindActionCall(bridge: HostBridge, kind: FunctionKind) {
-  return (reference: { [functionName]: string }, input: unknown, options?: ActionOptions) =>
+  return (
+    reference: { [functionName]: string; [functionPlacement]?: Placement },
+    input: unknown,
+    options?: ActionOptions,
+  ) =>
     callHost(bridge, "plugin.call", {
       name: reference[functionName],
       args: jsonSnapshot(input, "nested call args"),
       kind,
+      // Even if the Runner grant expired, never forward a private local
+      // transaction's arguments to the workspace as a fallback.
+      ...(kind !== "action" && reference[functionPlacement] === "runner"
+        ? { placement: "runner" as const }
+        : {}),
       ...(options?.on === undefined ? {} : { on: options.on }),
     });
 }
@@ -357,6 +371,9 @@ function actionContext(
     signal: bridge.signal!,
     retiring: bridge.retiring,
     proc: bridge.proc ?? machine,
+    flushPublications: async () => {
+      await callHost(bridge, "runner.flush", {});
+    },
     withPrograms: <T>(work: (stop: () => Promise<void>, ctx: CallerActionContext) => Promise<T>) =>
       bridge.withPrograms?.((stop, scoped) =>
         work(stop, actionContext(scoped, auth, call, lifetime, on, pointScope)),
@@ -719,6 +736,7 @@ export function functionMetadata(registry: FunctionRegistry): {
   description?: string;
   visibility: Visibility;
   on?: ActionTarget;
+  placement?: Placement;
 }[] {
   return Object.entries(registry).map(([name, definition]) => ({
     name,
@@ -728,6 +746,7 @@ export function functionMetadata(registry: FunctionRegistry): {
     visibility: definition.visibility,
     ...(definition.description === undefined ? {} : { description: definition.description }),
     ...(definition.on === undefined ? {} : { on: definition.on }),
+    ...(definition.placement === undefined ? {} : { placement: definition.placement }),
   }));
 }
 

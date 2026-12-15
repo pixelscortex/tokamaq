@@ -85,6 +85,9 @@ export function declaredActionPlacement(checker, expression, seen = new Set()) {
     return declaredActionPlacement(checker, target?.valueDeclaration?.initializer, seen);
   }
   if (!ts.isCallExpression(expression)) return;
+  const definition = definitionTypeInfo(checker, checker.getTypeAtLocation(expression), expression);
+  if (definition?.kind === "action" && definition.placement)
+    return definition.placement === "runner" ? "caller" : "server";
   const options = expression.arguments[0];
   return actionPlacementLiteral(checker, options) ?? declaredActionPlacement(checker, options, seen);
 }
@@ -111,15 +114,30 @@ export function actionPlacementLiteral(checker, options) {
 export function definitionTypeInfo(checker, type, source) {
   if (type.getProperties().some((property) => property.name.startsWith("__@httpActionBrand@"))) {
     const path = type.getProperty("path");
-    return { kind: "httpAction", path: path && checker.getTypeOfSymbolAtLocation(path, source).value };
+    return {
+      kind: "httpAction",
+      path: path && checker.getTypeOfSymbolAtLocation(path, source).value,
+      visibility: undefined,
+    };
   }
   if (!type.getProperties().some((property) => property.name.startsWith("__@definitionBrand@"))) return;
-  const kind = type.getProperty("kind");
+  const kindField = type.getProperty("kind");
+  const kind = kindField && checker.getTypeOfSymbolAtLocation(kindField, source).value;
+  const placement = type.getProperty("placement");
+  const owner = placement && checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(placement, source));
   const property = type.getProperty("visibility");
   const visibility = property && checker.getTypeOfSymbolAtLocation(property, source).value;
   return {
-    kind: kind && checker.getTypeOfSymbolAtLocation(kind, source).value,
-    on: type.getProperty("on") && checker.getTypeOfSymbolAtLocation(type.getProperty("on"), source).value,
+    kind,
+    ...(owner?.isStringLiteral() ? { placement: owner.value } : {}),
+    // Imported shorthand provider methods can lack an initializer in this
+    // module. The placed definition still carries the literal owner.
+    on:
+      kind === "action" && owner?.isStringLiteral()
+        ? owner.value === "runner"
+          ? "caller"
+          : "server"
+        : type.getProperty("on") && checker.getTypeOfSymbolAtLocation(type.getProperty("on"), source).value,
     visibility: Object.values(Visibility).includes(visibility) ? visibility : undefined,
   };
 }

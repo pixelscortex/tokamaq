@@ -63,6 +63,8 @@ pub struct WorkerEntry {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entries {
+    #[serde(default, rename = "runnerDb", skip_serializing_if = "Option::is_none")]
+    pub runner_db: Option<ServerEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http: Option<HttpEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,6 +91,10 @@ pub struct Manifest {
     pub format_version: u32,
     pub plugin: Definition,
     pub entries: Entries,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub runner_functions: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub public_runner_functions: BTreeSet<String>,
     #[serde(default)]
     pub public_functions: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -133,10 +139,41 @@ impl Manifest {
 }
 
 impl Manifest {
-    pub(super) fn validate(&self) -> Result<BTreeSet<&String>, Error> {
-        if self.format_version != 1 {
+    fn validate_version(&self) -> Result<(), Error> {
+        if !matches!(self.format_version, 1 | 2) {
             return Err(invalid("Unsupported plugin artifact version"));
         }
+        if self.format_version == 2 && self.entries.server.is_none() {
+            return Err(invalid("Plugin API v2 requires a server descriptor"));
+        }
+        if self.entries.runner_db.is_some() == self.runner_functions.is_empty()
+            || !self
+                .public_runner_functions
+                .is_subset(&self.runner_functions)
+        {
+            return Err(invalid(
+                "Runner function list does not match Runner database entry",
+            ));
+        }
+        if let Some(entry) = &self.entries.runner_db
+            && (self.format_version != 2
+                || entry.code != "runner-db.js"
+                || entry.map != "runner-db.js.map"
+                || !self
+                    .entries
+                    .server
+                    .as_ref()
+                    .is_some_and(|server| server.api == entry.api))
+        {
+            return Err(invalid(
+                "Invalid Runner database entry; rebuild with Plugin API v2",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate(&self) -> Result<BTreeSet<&String>, Error> {
+        self.validate_version()?;
         DataSpace::plugin(&self.plugin.id).map_err(|e| invalid(e.to_string()))?;
 
         if self.plugin.id == "tokamaq.host" {
@@ -234,6 +271,13 @@ impl Manifest {
             .chain(ui_paths)
             .chain(worker_paths)
             .chain(http_paths)
+            // Both database bundles use the same generated reference file.
+            .chain(
+                self.entries
+                    .runner_db
+                    .iter()
+                    .flat_map(|entry| [&entry.code, &entry.map]),
+            )
         {
             if !names.insert(name) {
                 return Err(invalid(

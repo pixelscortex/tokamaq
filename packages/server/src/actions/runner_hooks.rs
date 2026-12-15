@@ -60,9 +60,7 @@ impl RunnerHookPlan {
             .collect();
         Some(Self {
             name: name.to_owned(),
-            args: target
-                .as_ref()
-                .map_or(Json::Null, |target| (*target.args).clone()),
+            args: (*loaded.targets[name].args).clone(),
             result: target
                 .as_ref()
                 .and_then(|target| target.result.as_deref().cloned()),
@@ -75,6 +73,14 @@ impl RunnerHookPlan {
 
     pub fn point_names(&self) -> impl Iterator<Item = &str> {
         self.points.keys().map(String::as_str)
+    }
+
+    /// Direct calls have no server-issued note: derive the thread from the
+    /// admitted schema and local arguments, never from a window-supplied ID.
+    pub fn direct_note(&self, parent: &Json, args: &Json) -> Json {
+        CallNote::runner_note(parent)
+            .with_root_args(&self.args, args)
+            .continuation()
     }
 
     pub async fn invoke_point<S>(

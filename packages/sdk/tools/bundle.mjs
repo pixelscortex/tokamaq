@@ -106,7 +106,9 @@ function discoverReferences(root, pluginRoot, sources, virtual) {
           throw new Error(
             `Cannot determine visibility of ${path}:${entry.name}; preserve the function builder's inferred type`,
           );
-        return [{ name: entry.name, visibility: info.visibility }];
+        return [
+          { name: entry.name, visibility: info.visibility, kind: info.kind, placement: info.placement },
+        ];
       })
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   });
@@ -120,14 +122,20 @@ async function generateReferences(root, pluginRoot, files, modules, namespace, p
     { name: "plugin", mapping: "PluginFunctionsFromModule", visibility: Visibility.PluginOnly },
   ];
   const pathFor = (variant) => join(generated, variant.name + ".ts");
-  function render(name, mapping, type, names, kinds, points, aliases = []) {
+  function render(name, mapping, type, names, kinds, points, aliases = [], placements = {}) {
     const list = names?.length ? `[\n${names.map((name) => "  " + quote(name) + ",").join("\n")}\n]` : "[]";
+    const placed = Object.keys(placements).length > 0;
+    const metadata =
+      placed || (points && Object.keys(points).length)
+        ? `, ${quote(kinds)}, ${quote(points)}${placed ? ", " + quote(placements) : ""}`
+        : "";
     return (
       header +
       `import { createApi${mapping ? ", type " + mapping : ""} } from "@tokamaq/sdk";\n` +
+      (placement?.formatVersion === 2 ? "export const formatVersion = 2 as const;\n" : "") +
       aliases.join("") +
       `type References = ${type};\n` +
-      `export const ${name}: References = createApi(${quote(namespace) ?? "undefined"}${names ? ", " + list : ""}${points && Object.keys(points).length ? `, ${quote(kinds)}, ${quote(points)}` : ""});\n`
+      `export const ${name}: References = createApi(${quote(namespace) ?? "undefined"}${names ? ", " + list : ""}${metadata});\n`
     );
   }
   const importType = (index) => `typeof import(${quote("../" + files[index].replace(/\.tsx?$/, ""))})`;
@@ -156,6 +164,7 @@ async function generateReferences(root, pluginRoot, files, modules, namespace, p
     const names = groups.flatMap((group, i) => group.map((entry) => `${modules[i]}:${entry.name}`));
     const points = {};
     const kinds = {};
+    const placements = {};
     const aliases = [];
     const type = apiType(
       included.map((i) => modules[i]),
@@ -164,8 +173,12 @@ async function generateReferences(root, pluginRoot, files, modules, namespace, p
         return (
           "{\n" +
           groups[i]
-            .map(({ name }) => {
+            .map(({ name, kind, placement: owner }) => {
               const key = `${modules[i]}:${name}`;
+              if (owner) {
+                kinds[key] = kind;
+                placements[key] = owner;
+              }
               const definition = placement?.modules.get(join(root, files[i]))?.get(name);
               if (definition?.points?.size) {
                 points[key] = [...definition.points.keys()];
@@ -193,6 +206,7 @@ async function generateReferences(root, pluginRoot, files, modules, namespace, p
       kinds,
       points,
       aliases,
+      placements,
     );
     const destination = Bun.file(pathFor(variant));
     const existed = await destination.exists();
@@ -217,17 +231,19 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
   const providers = placement?.providers ?? [];
   const http = placement ? httpActionEntry(placement, root, organized) : undefined;
   const local = placement ? placedModules(placement, root, organized, runnerFunction) : [];
+  const runnerDb = placement ? placedModules(placement, root, organized, lanes.runnerDb.keep) : [];
   const split =
     !!placement &&
     (http !== undefined ||
       local.length > 0 ||
+      runnerDb.length > 0 ||
       flat ||
       (organized && [...placement.modules.keys()].some((path) => !path.startsWith(root + sep))));
   const server = split ? placedModules(placement, root, organized, lanes.server.keep) : [];
   const files = split
     ? [
         ...new Set(
-          [...server, ...local, ...(http?.modules ?? [])].map(([path]) =>
+          [...server, ...local, ...runnerDb, ...(http?.modules ?? [])].map(([path]) =>
             relative(root, path).split(sep).join("/"),
           ),
         ),
@@ -236,7 +252,9 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
   const modules = split
     ? files.map(
         (file) =>
-          [...server, ...local, ...(http?.modules ?? [])].find(([path]) => path === resolve(root, file))[1],
+          [...server, ...local, ...runnerDb, ...(http?.modules ?? [])].find(
+            ([path]) => path === resolve(root, file),
+          )[1],
       )
     : files.map((file) => (organized ? file.split("/").at(-1).slice(0, -3) : file.slice(0, -3)));
   if (new Set(modules).size !== modules.length)
@@ -285,8 +303,9 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
       // executable entry is needed: the plugin process loads local.js.
       await Bun.write(join(root, "dist/local-entry.js"), "");
     }
-    async function buildServer(naming, contents, plugins) {
+    async function buildServer(naming, contents, plugins, wrapper) {
       const built = await Bun.build({
+        ...wrapper,
         entrypoints: ["tokamaq-feature:entry"],
         target: "browser",
         format: "esm",
@@ -352,6 +371,23 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
         serverBuiltins("http-action-builtins", pluginRoot, "HTTP actions"),
       ]);
     }
+    if (runnerDb.length) {
+      const lane = lanes.runnerDb;
+      const runnerSource = registrySource({
+        root,
+        modules: runnerDb,
+        hasSchema,
+        placement,
+        results: placement.results(root, organized, lane.keep),
+        points: placement.points(root, organized, lane.keep),
+        lane,
+        header,
+      });
+      await buildServer("runner-db.js", runnerSource, [
+        placementTransform(placement, lane),
+        serverBuiltins("runner-db-builtins", pluginRoot, "Runner queries and mutations"),
+      ]);
+    }
     if (splitActions) {
       const descriptor = transactionSources({
         root,
@@ -360,10 +396,10 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
         hasSchema,
         header,
         pluginRoot,
-        placement: split ? placement : undefined,
+        placement: split || placement?.formatVersion === 2 ? placement : undefined,
         namespace,
       });
-      await buildServer("transactions.js", descriptor.source, descriptor.plugins);
+      await buildServer("transactions.js", descriptor.source, descriptor.plugins, descriptor.wrapper);
     }
     // Report unsupported imports before TypeScript reports missing Node declarations.
     await checkFeature(root, pluginRoot, temporary, generated, files, entry, hasLocal, providers);

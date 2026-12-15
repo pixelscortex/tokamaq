@@ -1,0 +1,159 @@
+---
+title: "Schema and ownership"
+description: "Declare the shape of a record and where it lives. Set its values in a mutation."
+---
+
+**Plugin API v2**, in this checkout and [not yet released](/docs/today). Import `t` once. Pass a table directly to `t.ref` or `t.id`. Use a callback for an index because its fields depend on the table you just defined.
+
+```ts title="src/server/schema.ts"
+import { schema, table, t } from "@tokamaq/sdk";
+
+export const threads = table({
+  title: t.string(),
+  archived: t.boolean(),
+}).server();
+
+export const messages = table({
+  threadId: t.ref(threads),
+  body: t.string(),
+  createdAt: t.datetime(),
+})
+  .index((f) => [f.threadId, f.createdAt])
+  .server();
+
+export const checkouts = table({
+  threadId: t.id(threads),
+  root: t.string(),
+  label: t.string().optional(),
+})
+  .unique((f) => [f.threadId])
+  .runner();
+
+export default schema({ threads, messages, checkouts });
+```
+
+The handle `threads` gives the editor a real symbol to check and navigate to. The key in `schema({ threads })` names the stored table. Changing that key is a data change, even if TypeScript can rename every reference.
+
+Every table ends in `.server()` or `.runner()`. There is no default owner: `schema()` rejects a table without one. Declare indexes before placing the table. An unnamed index is called `by_threadId_createdAt`, a unique one `uniq_threadId`; pass a name first to choose your own.
+
+## Choose the owner
+
+The workspace owns threads and messages. The selected Runner owns the path to its checkout. Your Mac and Windows machine can open the same thread while keeping different paths. The selected file belongs in [window state](/docs/state).
+
+Each [query](/docs/queries) or [mutation](/docs/mutations) reads one database. Combine independent results in the window. Keep records that must commit together in the same store.
+
+## Type the database
+
+Bind the builders to the schema once, in a file whose name starts with `_` so the build does not treat it as functions.
+
+```ts title="src/server/_functions.ts"
+import { createTypedFunctions } from "@tokamaq/sdk";
+import schema from "./schema";
+
+export const { server, runner } = createTypedFunctions(schema);
+```
+
+`server.query`, `server.mutation` and their internal forms get a `ctx.db` that holds only `.server()` tables. `runner.query` and `runner.mutation` get only `.runner()` tables. `ctx.db.threads` is a typed handle; `ctx.db.checkouts` does not exist on the server. Use `createServer(schema)` or `createRunner(schema)` when a plugin needs one side.
+
+The `server` and `runner` exported straight from `@tokamaq/sdk` work without a schema. Their `ctx.db` is untyped and has no table handles, only `ctx.db.query("threads")`.
+
+## Publish selected records
+
+A local checkout stays on one machine. An agent’s reply should appear there immediately and reach other windows after the workspace accepts it. Give the public output its own table, separate from private tool logs and paths.
+
+```ts title="src/server/schema.ts"
+export const runs = table({
+  threadId: t.ref(threads),
+  writer: t.string(),
+  version: t.number(),
+  text: t.string(),
+}).server();
+
+export const replies = table({
+  runId: t.id(runs),
+  version: t.number(),
+  text: t.string(),
+})
+  .unique((f) => [f.runId])
+  .runner()
+  .sync();
+```
+
+Here `.sync()` means one-way publication from one Runner. A plain `.runner()` table never opts in. Use `t.id` because the run lives in another database. A plugin with a published table must also export an internal `publication:receive` mutation; the server refuses to load it otherwise. [Follow one reply](/docs/routing#follow-one-reply) shows that mutation and what the two windows display.
+
+| `.sync()` option | Meaning                                                     | When omitted         |
+| ---------------- | ----------------------------------------------------------- | -------------------- |
+| `visibleFields`  | The fields that leave the machine. Others must be optional. | Every declared field |
+| `allowUpdate`    | Whether a published record may change after its insert      | `true`               |
+| `allowAppend`    | Must stay `true`                                            | `true`               |
+| `allowDelete`    | Must stay `false`                                           | `false`              |
+
+A published record cannot be deleted. The delete fails with `operation not enabled for published table`. Only its Runner writes it: a server function that writes the table is refused.
+
+## Set values explicitly
+
+```ts title="Inside a server mutation"
+const threadId = await ctx.db.threads.insert({
+  title: "Investigate slow file opens",
+  archived: false,
+});
+```
+
+A boolean is required even if most threads start with `false`. If a table includes a timestamp, the writer supplies it. `t` has no `.default()` and no `.now()`. The schema never reads a clock or fills in business values.
+
+- **Insert:** supply every required field. An omitted optional field stays absent.
+- **Patch:** omitted fields keep their values. The host validates the complete resulting record before committing.
+- **Optional:** means the key can be absent. It does not allow `null`; write `t.union(t.string(), t.null())` for that.
+
+TypeScript catches mistakes during authoring. The database host also checks every write to a v2 table and names the row and field:
+
+| Mistake                          | The write fails with                                    |
+| -------------------------------- | ------------------------------------------------------- |
+| A required field is left out     | `threads.archived: required field is missing`           |
+| A field the table never declared | `threads.pinned: unexpected field`                      |
+| A value of the wrong type        | `threads.title: value does not match the declared type` |
+| A `t.ref` to a missing row       | `threadId: referenced row does not exist`               |
+
+`t.datetime()` holds an RFC 3339 string such as `2026-12-15T10:00:00Z`. The host owns `_id` and `_creationTime`; a table cannot declare them.
+
+## Choose an ID or a reference
+
+Both fields contain a typed thread ID. Neither loads the target or grants access to it.
+
+|                                                 | `t.id(threads)`                    | `t.ref(threads)`              |
+| ----------------------------------------------- | ---------------------------------- | ----------------------------- |
+| Checks that the ID belongs to the right table   | Yes                                | Yes                           |
+| Checks that the target row exists on assignment | No                                 | Yes                           |
+| Can point into a different database             | Yes                                | No                            |
+| Example                                         | A Runner remembers a server thread | A message belongs to a thread |
+
+A `t.ref` across stores does not compile, and `.server()` or `.runner()` throws if it gets through. A reference must also be a top-level field.
+
+A Runner can remember a thread ID without contacting the server. If the thread disappears, the binding may become stale. Detach it explicitly; never delete a checkout directory just because the thread is gone.
+
+## Delete deliberately
+
+A thread with dependent messages cannot be deleted while a `t.ref` still points at it. The delete fails with `a dependent row still references this record`. The plugin decides whether to archive the thread, reassign messages, or explicitly delete them in the same transaction. No dependent rows disappear automatically.
+
+A failed transaction leaves both the thread and its messages intact. Configurable cascades are deferred. [v1 tables](/docs/today) still cascade.
+
+## Change a schema
+
+Adding an optional label lets old checkouts keep working. Adding a required `archived` field leaves existing threads without a value. When a table’s shape changes, the host validates every stored row before it accepts the new build. One row that does not fit fails the load and names itself. Add the field as optional, fill it with a mutation, then make it required.
+
+The host also refuses, until you migrate explicitly:
+
+- moving a table between server and Runner, or turning publication on or off;
+- removing a table that still holds rows.
+
+Index backfills run on load. A general data migration API is deferred.
+
+## Limits
+
+| Limit                       | Value    |
+| --------------------------- | -------- |
+| Tables per plugin           | 256      |
+| Indexes per table           | 32       |
+| Search indexes per table    | 32       |
+| Fields per index            | 16       |
+| Table and field name length | 64 bytes |

@@ -1,6 +1,7 @@
 // UI references carry names and compile-time argument/result types, never
 // handlers. The generated api imports backend modules ONLY in type positions.
-import type { FunctionDefinition, FunctionKind } from "./functions";
+import type { FunctionDefinition, FunctionKind, MachineId } from "./functions";
+import type { Placement } from "./typed-schema";
 import type { Id } from "./values";
 import type { Visibility } from "./visibility";
 
@@ -12,28 +13,38 @@ export const functionKind: unique symbol = Symbol("tokamaq.function.kind");
 
 export const functionName: unique symbol = Symbol("tokamaq.function.name");
 
+export const functionPlacement: unique symbol = Symbol("tokamaq.function.placement");
+
 export interface FunctionReference<
   K extends FunctionKind,
   A,
   R,
   V extends Visibility = Visibility,
   Owner extends string = string,
+  P extends Placement = Placement,
 > {
   readonly [callableReference]: true;
   readonly [functionName]: string;
   readonly [functionKind]?: K;
-  readonly [referenceTypes]: { kind: K; args: A; result: R; visibility: V; owner: Owner };
+  readonly [functionPlacement]?: P;
+  readonly [referenceTypes]: { kind: K; args: A; result: R; visibility: V; owner: Owner; placement: P };
 }
+
+type PlacementFromDefinition<D> = D extends { readonly placement: infer P extends Placement }
+  ? P
+  : D extends { readonly on: "caller" | MachineId }
+    ? "runner"
+    : "server";
 
 type ReferencesFromModule<M, V extends Visibility, Owner extends string> = {
   readonly [
-    E in keyof M as M[E] extends FunctionDefinition<FunctionKind, unknown, unknown, V> ? E : never
+    E in keyof M as M[E] extends FunctionDefinition<FunctionKind, unknown, unknown, V, Placement> ? E : never
   ]: ReferenceFromDefinition<M[E], Owner>;
 };
 
 export type ReferenceFromDefinition<D, Owner extends string = string> =
-  D extends FunctionDefinition<infer K, infer A, infer R, infer V>
-    ? FunctionReference<K, A, R, V, Owner>
+  D extends FunctionDefinition<infer K, infer A, infer R, infer V, Placement>
+    ? FunctionReference<K, A, R, V, Owner, PlacementFromDefinition<D>>
     : never;
 
 export type HookReference<
@@ -42,7 +53,8 @@ export type HookReference<
   R,
   V extends Visibility = Visibility,
   Owner extends string = string,
-> = Omit<FunctionReference<K, A, R, V, Owner>, typeof callableReference>;
+  P extends Placement = Placement,
+> = Omit<FunctionReference<K, A, R, V, Owner, P>, typeof callableReference>;
 
 export type PointReference<
   K extends FunctionKind,
@@ -51,13 +63,16 @@ export type PointReference<
   Owner extends string,
   Name extends string,
   BeforeOnly extends boolean,
-> = HookReference<K, A, R, Visibility, Owner> & {
+  P extends Placement = Placement,
+> = HookReference<K, A, R, Visibility, Owner, P> & {
   readonly [functionName]: Name;
   readonly pointBeforeOnly: BeforeOnly;
 };
 
 export type HookReferenceFromDefinition<D, Owner extends string> =
-  D extends FunctionDefinition<infer K, infer A, infer R, infer V> ? HookReference<K, A, R, V, Owner> : never;
+  D extends FunctionDefinition<infer K, infer A, infer R, infer V, Placement>
+    ? HookReference<K, A, R, V, Owner, PlacementFromDefinition<D>>
+    : never;
 
 export type ApiFromModule<M, Owner extends string = string> = ReferencesFromModule<
   M,
@@ -88,10 +103,17 @@ type QualifyIds<Owner extends string, T> =
 
 /** Cross-plugin references in a consumer that imports the owner's table handles. */
 export type QualifiedPluginApi<Owner extends string, Api> = {
-  [Key in keyof Api]: Api[Key] extends HookReference<infer Kind, infer Args, infer Result, infer V, infer O>
-    ? (Api[Key] extends FunctionReference<Kind, Args, Result, V, O>
-        ? FunctionReference<Kind, QualifyIds<Owner, Args>, QualifyIds<Owner, Result>, V, O>
-        : HookReference<Kind, QualifyIds<Owner, Args>, QualifyIds<Owner, Result>, V, O>) & {
+  [Key in keyof Api]: Api[Key] extends HookReference<
+    infer Kind,
+    infer Args,
+    infer Result,
+    infer V,
+    infer O,
+    infer P
+  >
+    ? (Api[Key] extends FunctionReference<Kind, Args, Result, V, O, P>
+        ? FunctionReference<Kind, QualifyIds<Owner, Args>, QualifyIds<Owner, Result>, V, O, P>
+        : HookReference<Kind, QualifyIds<Owner, Args>, QualifyIds<Owner, Result>, V, O, P>) & {
         readonly [functionName]: Api[Key][typeof functionName];
       } & (Api[Key] extends { readonly points: infer Points }
           ? { readonly points: QualifiedPluginApi<Owner, Points> }
@@ -106,6 +128,16 @@ export type ArgsOf<R> = R extends HookReference<FunctionKind, infer A, unknown> 
 
 export type ResultOf<R> = R extends HookReference<FunctionKind, unknown, infer V> ? V : never;
 
+export type PlacementOf<R> =
+  R extends HookReference<FunctionKind, unknown, unknown, Visibility, string, infer P> ? P : never;
+
+export interface RunnerTargetOptions {
+  readonly on?: MachineId | "caller";
+}
+
+/** Only Runner references accept a machine target; server references reject one. */
+export type CallOptionsFor<R> = PlacementOf<R> extends "runner" ? RunnerTargetOptions : never;
+
 /**
  * Generated references have an explicit list of wire names. The lazy form is
  * retained for existing hand-written references.
@@ -116,6 +148,7 @@ export function createApi<T>(
   names?: readonly string[],
   kinds?: Readonly<Record<string, FunctionKind>>,
   points?: Readonly<Record<string, readonly string[]>>,
+  placements?: Readonly<Record<string, Placement>>,
 ): T {
   const qualify = (name: string) => (namespace ? `${namespace}/${name}` : name);
   if (names) {
@@ -136,9 +169,11 @@ export function createApi<T>(
         branch = branch[segment] as Branch;
       }
       const named = points?.[name];
+      const placement = placements?.[name];
       branch[method] = Object.freeze({
         [functionName]: qualify(name),
         [functionKind]: kinds?.[name],
+        ...(placement ? { [functionPlacement]: placement } : {}),
         ...(named?.length
           ? {
               points: Object.freeze(
@@ -148,6 +183,7 @@ export function createApi<T>(
                     Object.freeze({
                       [functionName]: qualify(`${name}#${point}`),
                       [functionKind]: kinds?.[name],
+                      ...(placement ? { [functionPlacement]: placement } : {}),
                     }),
                   ]),
                 ),

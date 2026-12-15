@@ -1,0 +1,59 @@
+---
+title: "Servers and Runners"
+description: "Decide which machine owns a record, and how the window reaches it."
+---
+
+In Plugin API v2, **server** and **Runner** describe responsibilities. **Local** describes the route from the current window to a Runner. v2 is in this checkout and [not yet released](/docs/today).
+
+## The server
+
+The workspace server owns shared records, enforces access rules and coordinates live subscriptions. It can run on your laptop or in a [hosted container](/docs/hosting). A server table has the same meaning in either deployment.
+
+Tokamaq uses its own database engine. A plugin sees typed records and transactions. It does not choose a cloud database, open a storage connection or hold workspace credentials.
+
+## The Runner
+
+A Runner is a process that executes approved plugin code on a machine. A device is the machine itself. Your Mac can host both the window and a Runner. A sandbox can host a Runner with no window.
+
+A Runner keeps one private store per plugin. Its tables are separate for each workspace and member. A Runner function reaches only its own plugin’s Runner tables.
+
+## Select a machine
+
+The generated reference says **where a function can run**. Use `on` to choose **which Runner**. You do not need a separate selection hook.
+
+```ts title="Inside a window"
+const local = useQuery(api.checkouts.list);
+const remote = useQuery(api.checkouts.list, { on: macId });
+
+const attach = useAction(api.files.attach, { on: macId });
+const rename = useMutation(api.checkouts.rename, { on: macId });
+```
+
+Both queries run the same code. Each sees the selected Runner’s records for the authorized workspace, member and plugin. The host resolves the target before looking up a cached result.
+
+| Window                 | Selected target   | Route                                 |
+| ---------------------- | ----------------- | ------------------------------------- |
+| Mac                    | Local Mac Runner  | Direct local call                     |
+| Phone                  | Paired Mac Runner | Workspace relay                       |
+| Browser                | Workspace server  | Workspace connection                  |
+| Browser with no Runner | Local Runner      | Fails with `Local Runner unavailable` |
+
+A Runner connects out to the workspace server. For a remote operation, the server verifies the caller, plugin and target, then forwards the request and its replies. The two devices do not need a direct connection.
+
+Start with devices attached to your own account. Knowing a machine ID grants no access. If that machine goes offline, the call fails. Nothing silently chooses another machine.
+
+A server reference takes no target. Passing `on` to one is a type error, and a call that slips through fails with `Only Runner functions accept a machine target`. In v1 only actions take a target.
+
+See [How data travels](/docs/routing) for the reverse direction: a Runner can publish a reply to the workspace while its own window is already showing it.
+
+## Mobile and browser clients
+
+A phone might expose a camera but no process execution. A browser might have no Runner at all. Check the selected target’s capabilities before offering a command. Keep unrelated features, such as reading shared messages, available.
+
+A Runner may support [actions](/docs/actions) without hosting a database. A plugin that declares Runner tables needs a target with database support. A disposable target can lose its own data when destroyed.
+
+## Changing machines
+
+A new selection ends the previous subscription. Drop late replies from the previous target. Keep the server subscription and window state that still apply. Recheck permissions before sending another command.
+
+This matters even on one device: a person switching from a personal Space to a work Space must never see a prior Space’s cached projects.

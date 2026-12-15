@@ -146,11 +146,34 @@ export function partProps(
     return reference && reference + tag.getText().slice(base.getText().length);
   }
 
+  function documentReference(item: ts.Type) {
+    const alias = item.aliasSymbol ?? item.getSymbol();
+    const declaration = alias?.declarations?.[0];
+    if (!alias || !declaration || item.aliasTypeArguments?.length) return;
+    if (ts.isInterfaceDeclaration(declaration) && declaration.typeParameters?.length) return;
+    return exportedType(alias, declaration);
+  }
+
   function typeShape(type: ts.Type) {
-    const flags =
-      ts.TypeFormatFlags.NoTruncation |
-      ts.TypeFormatFlags.InTypeAlias |
-      ts.TypeFormatFlags.UseFullyQualifiedType;
+    // Solid's keyed row callback receives an accessor. Printing the outer
+    // function verbatim preserves Doc<the entire model, ...>, including
+    // compiler-private aliases and unrelated tables, in the public .d.ts.
+    const [getter] = type.getCallSignatures();
+    const item = getter?.parameters.length === 0 ? getter.getReturnType() : type;
+    if (!item.isUnion() && item.getProperty("_id") && item.getProperty("_creationTime")) {
+      const reference = documentReference(item);
+      if (reference) return `${item === type ? "" : "() => "}${reference}`;
+      const fields = item.getProperties().map((field) => {
+        const key = JSON.stringify(field.name) + (field.flags & ts.SymbolFlags.Optional ? "?" : "");
+        return `${key}: ${print(checker.getTypeOfSymbol(field), ts.TypeFormatFlags.None)}`;
+      });
+      return `${item === type ? "" : "() => "}{ ${fields.join("; ")} }`;
+    }
+    return print(type, ts.TypeFormatFlags.InTypeAlias);
+  }
+
+  function print(type: ts.Type, context: ts.TypeFormatFlags) {
+    const flags = ts.TypeFormatFlags.NoTruncation | context | ts.TypeFormatFlags.UseFullyQualifiedType;
     return checker
       .typeToString(type, undefined, flags)
       .replace(/import\("([^"]+)"\)\.([\w$]+)/g, (reference, path: string, name: string) => {

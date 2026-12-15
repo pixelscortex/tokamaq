@@ -143,6 +143,19 @@ export function createShellState(
   const [serverMenuOpen, setServerMenuOpen] = createSignal(false);
   let invite: string | undefined;
   const [signIn, setSignIn] = createSignal<SignInTarget | undefined>(undefined, { ownedWrite: true });
+  let previousServer = untrack(servers.current);
+  createEffect(servers.current, (next) => {
+    if (
+      previousServer.kind === "remote" &&
+      previousServer.platform &&
+      previousServer.id !== next.id &&
+      !untrack(servers.list).some((item) => item.id === previousServer.id)
+    ) {
+      setSignIn(undefined);
+      navigation.reset();
+    }
+    previousServer = next;
+  });
   createEffect(session.connection, (connection) => {
     const server = untrack(servers.current);
     if (connection.state === "failed" && connection.needs === "token" && server.kind !== "local") {
@@ -172,7 +185,10 @@ export function createShellState(
     }
   });
   createEffect(
-    () => (isShellPage(navigation.pathname()) ? navigation.current()?.title : (pageTitle() ?? navigation.current()?.title)),
+    () =>
+      isShellPage(navigation.pathname())
+        ? navigation.current()?.title
+        : (pageTitle() ?? navigation.current()?.title),
     (name) => {
       document.title = name ? `${name} · Tokamaq` : "Tokamaq";
     },
@@ -190,7 +206,8 @@ export function createShellState(
       toggle: () => setSidebarOpen(!sidebarShown()),
     },
     panelFilled,
-    tabTitle: (href, fallback) => (isShellPage(href.split("?")[0]!) ? fallback : (titles()[href] ?? fallback)),
+    tabTitle: (href, fallback) =>
+      isShellPage(href.split("?")[0]!) ? fallback : (titles()[href] ?? fallback),
     paletteOpen,
     setPaletteOpen,
     servers,

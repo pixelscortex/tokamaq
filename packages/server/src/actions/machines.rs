@@ -52,6 +52,7 @@ impl Machines {
             connection: RunnerConnection {
                 dispatch,
                 stage_plans: true,
+                database: None,
             },
             stop: CancellationToken::new(),
             revoked: CancellationToken::new(),
@@ -84,6 +85,40 @@ impl Machines {
             identities.device_changes.send_replace(());
         }
         Ok(())
+    }
+
+    pub(crate) fn generation(&self) -> Option<Arc<super::Loaded>> {
+        self.plugins.lock().expect("machine plugins").clone()
+    }
+
+    /// Runner stores are personal. Named plugin machines are deliberately not
+    /// covered by the more permissive routing rules for plugin-owned actions.
+    pub(crate) fn database_link(
+        &self,
+        caller: &AuthContext,
+        target: &str,
+    ) -> Result<super::database_link::DatabaseLink, &'static str> {
+        if !caller.is_person()
+            || !self
+                .identities
+                .get()
+                .is_some_and(|ids| ids.owns_machine(&caller.user.id, target))
+        {
+            return Err("machineForbidden");
+        }
+        let machines = self.connections.lock().expect("machine registry");
+        let machine = machines
+            .get(target)
+            .filter(|m| !m.stop.is_cancelled() && !m.revoked.is_cancelled())
+            .ok_or("machineOffline")?;
+        if !matches!(&machine.owner, Owner::Person(user) if *user == caller.user.id) {
+            return Err("machineForbidden");
+        }
+        machine
+            .connection
+            .database
+            .clone()
+            .ok_or("runnerDatabaseUnavailable")
     }
 
     pub(crate) fn caller_grant(

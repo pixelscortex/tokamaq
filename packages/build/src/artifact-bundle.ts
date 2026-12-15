@@ -20,7 +20,7 @@ export function artifactBundle(
     if (options.ui !== false) {
       const ui = bundle["ui.js"];
       if (!ui || ui.type !== "chunk") throw new Error("Missing plugin UI module");
-      if (options.stripClientSources || metadata.entries.local) {
+      if (options.stripClientSources || metadata.entries.local || metadata.entries.runnerDb) {
         // Bundlers can refill omitted source text from disk while composing
         // maps. Strip it from the published map before hashing the artifact.
         const asset = bundle["ui.js.map"];

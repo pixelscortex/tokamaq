@@ -238,6 +238,22 @@ test("runtime routes mount, retire query owners, swap revision, contain throws, 
     });
     await router.navigate({ href: "/p/fixture" });
     await waitFor(() => expect(target.textContent).toContain("one: query"));
+    // Installing a new view stamps every existing asset URL with the new
+    // catalog revision. The displayed module and query owner must survive.
+    const mounted = target.querySelector("p");
+    const unchanged = { ...catalog("install").plugins[0]!, plugin: current.plugins[0]!.plugin };
+    const added = {
+      ...unchanged,
+      plugin: { ...unchanged.plugin, id: "postcard" },
+      entries: { ui: { code: "/plugins/postcard/install/assets/ui.js", css: "" } },
+    };
+    current = { revision: "install", plugins: [unchanged, added] };
+    notify({ plugins: ["postcard"], catalog: { paged: true, revision: "install" } });
+    await waitFor(() => expect(router.routesByPath["/p/postcard"]).toBeTruthy());
+    expect(target.querySelector("p")).toBe(mounted);
+    expect(mounted?.textContent).toContain("one: query");
+    expect(stopQuery).not.toHaveBeenCalled();
+    expect(fixtureCleanup).not.toHaveBeenCalled();
     publish("two");
     await waitFor(() => expect(target.textContent).toContain("two: query"));
     expect(target.querySelector('[aria-label="Plugin alerts"]')).toBeNull();

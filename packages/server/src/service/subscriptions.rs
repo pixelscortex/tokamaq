@@ -1,27 +1,23 @@
 use super::*;
+use crate::data::{LiveQuery, Refresh, drain_changes};
+
+fn invalidate_sessions(sessions: &mut BTreeMap<u64, Client>, change: Option<&ChangeEvent>) {
+    for client in sessions.values_mut() {
+        for sub in client.subscriptions.values_mut() {
+            sub.live.invalidate(change);
+        }
+    }
+}
 
 impl Coordinator {
     pub(super) fn invalidate(&mut self, change: Option<&ChangeEvent>) {
-        for client in self.sessions.values_mut() {
-            for sub in client.subscriptions.values_mut() {
-                if sub.uncertain || change.is_none_or(|change| sub.reads.affected(change)) {
-                    sub.dirty = true;
-                }
-            }
-        }
+        invalidate_sessions(&mut self.sessions, change);
     }
 
     pub(super) fn drain_changes(&mut self) {
-        // Bound time as well as space. A saturated/lagging receiver conservatively
-        // invalidates everything; no growing table/event history is retained.
-        for _ in 0..256 {
-            match self.changes.try_recv() {
-                Ok(change) => self.invalidate(Some(&change)),
-                Err(broadcast::error::TryRecvError::Lagged(_)) => self.invalidate(None),
-                Err(_) => return,
-            }
-        }
-        self.invalidate(None);
+        drain_changes(&mut self.changes, |change| {
+            invalidate_sessions(&mut self.sessions, change);
+        });
     }
 
     fn subscription(&mut self, owner: u64, id: u64) -> &mut Subscription {
@@ -46,52 +42,45 @@ impl Coordinator {
                 client
                     .subscriptions
                     .iter()
-                    .find(|(_, sub)| sub.dirty)
+                    .find(|(_, sub)| sub.live.needs_refresh())
                     .map(|(&id, sub)| (owner, id, sub.query.clone()))
             });
 
             let Some((owner, id, query)) = next else {
                 return;
             };
-            self.subscription(owner, id).dirty = false;
-
             let call = self.run_subscription(owner, query).await;
-
-            let sub = self.subscription(owner, id);
-            sub.reads = call.reads;
-            sub.uncertain = call.result.is_err();
+            self.subscription(owner, id)
+                .live
+                .install(call.reads, call.result);
             self.drain_changes();
 
-            let sub = self.subscription(owner, id);
+            match self.subscription(owner, id).live.finish() {
+                Refresh::Unchanged => continue,
+                Refresh::Changed(result) => self.emit(owner, Event::subscription(id, result)),
+                Refresh::Retry => {
+                    let count = reruns.entry((owner, id)).or_default();
+                    *count += 1;
 
-            if sub.dirty {
-                let count = reruns.entry((owner, id)).or_default();
-                *count += 1;
-
-                if *count < 4 {
-                    continue;
+                    if *count < 4 {
+                        continue;
+                    }
+                    // Native transactions retained outside the service can keep
+                    // changing snapshots. End explicitly instead of publishing a
+                    // known-stale value or starving every command indefinitely.
+                    self.sessions
+                        .get_mut(&owner)
+                        .unwrap()
+                        .subscriptions
+                        .remove(&id);
+                    self.emit(
+                        owner,
+                        Event::subscription(
+                            id,
+                            Err("subscription ended: snapshot kept changing".into()),
+                        ),
+                    );
                 }
-                // Native transactions retained outside the service can keep
-                // changing snapshots. End explicitly instead of publishing a
-                // known-stale value or starving every command indefinitely.
-                self.sessions
-                    .get_mut(&owner)
-                    .unwrap()
-                    .subscriptions
-                    .remove(&id);
-                self.emit(
-                    owner,
-                    Event::subscription(
-                        id,
-                        Err("subscription ended: snapshot kept changing".into()),
-                    ),
-                );
-                continue;
-            }
-
-            if sub.last.as_ref() != Some(&call.result) {
-                sub.last = Some(call.result.clone()); // serde_json structural equality; no hash dependency.
-                self.emit(owner, Event::subscription(id, call.result));
             }
         }
     }
@@ -108,9 +97,9 @@ impl Coordinator {
             None => Err("subscriptions require a registered query"),
         };
         let query = match query.and_then(|query| {
-            if client.subscriptions.contains_key(&id) {
+            if client.subscriptions.contains_key(&id) || client.relays.contains_key(&id) {
                 Err("subscription ID already in use")
-            } else if client.subscriptions.len() >= SUBSCRIPTIONS {
+            } else if client.subscriptions.len() + client.relays.len() >= SUBSCRIPTIONS {
                 Err("subscription capacity exceeded")
             } else {
                 Ok(query)
@@ -127,10 +116,7 @@ impl Coordinator {
             id,
             Subscription {
                 query,
-                reads: ReadSet::new(),
-                last: None,
-                dirty: true,
-                uncertain: true,
+                live: LiveQuery::new(),
             },
         );
         self.drain_changes();

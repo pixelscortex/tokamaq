@@ -1,6 +1,6 @@
 import { LocalReloadTimeout } from "./client";
 import type { ActionSignal } from "./host";
-import type { ActionTarget } from "./functions";
+import type { ActionTarget, MachineId } from "./functions";
 // Correlation and subscription lifecycle are shared by both transports. Hosts
 // provide an ordered native message connection or an already-open WebSocket;
 // this module installs no browser/Node globals. Only immutable catalog transfers
@@ -64,12 +64,18 @@ export class InProcessTransport implements ClientTransport {
   private next = 0;
   private closed: Error | undefined;
   private readonly pending = new Map<number, Pending>();
-  private readonly subscriptions = new Map<number, Observer>();
+  private readonly subscriptions = new Map<number, { observer: Observer; request: Request }>();
   private readonly pluginListeners = new Set<(event: Extract<Event, { type: "pluginchanged" }>) => void>();
   private unlisten: () => void = () => {};
 
-  constructor(private readonly connection: MessageConnection) {
-    const stop = connection.listen(
+  protected suspended = false;
+
+  constructor(private connection: MessageConnection) {
+    this.listen();
+  }
+
+  private listen() {
+    const stop = this.connection.listen(
       (event) => this.receive(event),
       (error) => this.fail(error ?? new Error("connection closed; mutation outcomes may be unknown")),
     );
@@ -78,12 +84,39 @@ export class InProcessTransport implements ClientTransport {
     else this.unlisten = stop;
   }
 
+  /** Keep only observation registrations across a temporary desktop outage.
+   * Never retry a call: its result may have been lost after the commit. */
+  protected suspend() {
+    if (this.closed || this.suspended) return;
+    this.suspended = true;
+    this.unlisten();
+    const error = new Error("Workspace disconnected; mutation outcomes may be unknown");
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+  }
+
+  protected resume(connection: MessageConnection) {
+    if (this.closed || !this.suspended) throw new Error("Workspace session retired");
+    this.connection = connection;
+    this.suspended = false;
+    this.listen();
+    for (const { request } of this.subscriptions.values()) this.send(request);
+  }
+
   query(name: string, args: JsonValue): Promise<JsonValue> {
     return this.call("query", name, args);
   }
 
   mutation(name: string, args: JsonValue): Promise<JsonValue> {
     return this.call("mutation", name, args);
+  }
+
+  runnerCall(kind: "query" | "mutation", name: string, args: JsonValue, on: MachineId): Promise<JsonValue> {
+    return this.control((id) => ({ type: "runnerdb", kind, id, name, args, on }));
+  }
+
+  subscribeRunner(name: string, args: JsonValue, observer: Observer, on: MachineId): () => void {
+    return this.observe((id) => ({ type: "runnerdb", kind: "subscribe", id, name, args, on }), observer);
   }
 
   action(name: string, args: JsonValue, on?: ActionTarget, signal?: ActionSignal): Promise<JsonValue> {
@@ -277,6 +310,13 @@ export class InProcessTransport implements ClientTransport {
 
   private send(request: Request): void {
     if (this.closed) throw this.closed;
+    if (this.suspended) {
+      if (request.type === "unsubscribe") return;
+      if (request.type !== "subscribe" && !(request.type === "runnerdb" && request.kind === "subscribe")) {
+        this.pending.delete(request.id);
+        throw new Error("Workspace disconnected");
+      }
+    }
     // Reject only this operation before admission. UTF-8, not JS code units,
     // determines the native/WebSocket message size (QuickJS has no TextEncoder).
     const text = JSON.stringify(request);
@@ -295,6 +335,7 @@ export class InProcessTransport implements ClientTransport {
       this.subscriptions.delete(request.id);
       throw error;
     }
+    if (this.suspended) return;
     try {
       this.connection.send(request);
     } catch (error) {
@@ -314,11 +355,16 @@ export class InProcessTransport implements ClientTransport {
   }
 
   subscribe(name: string, args: JsonValue, observer: Observer): () => void {
+    return this.observe((id) => ({ type: "subscribe", id, name, args }), observer);
+  }
+
+  private observe(request: (id: number) => Request, observer: Observer): () => void {
     if (this.subscriptions.size >= CAPACITY) throw new Error("client subscription capacity exceeded");
     const id = this.id();
-    this.subscriptions.set(id, observer);
+    const registration = request(id);
+    this.subscriptions.set(id, { observer, request: registration });
     try {
-      this.send({ type: "subscribe", id, name, args });
+      this.send(registration);
     } catch (error) {
       this.subscriptions.delete(id);
       throw error;
@@ -369,7 +415,7 @@ export class InProcessTransport implements ClientTransport {
       }
     }
     // Registration errors use response; query rerun errors use subscription.
-    const observer = this.subscriptions.get(event.id);
+    const observer = this.subscriptions.get(event.id)?.observer;
     if (observer) {
       if (event.type === "response") this.subscriptions.delete(event.id);
       this.notify(
@@ -409,7 +455,7 @@ export class InProcessTransport implements ClientTransport {
     try {
       this.connection.close();
     } finally {
-      for (const observer of observers) this.notify(observer, { error, terminal: true });
+      for (const { observer } of observers) this.notify(observer, { error, terminal: true });
     }
   }
 
@@ -424,6 +470,27 @@ export class WebSocketTransport extends InProcessTransport {
   constructor(socket: ClientWebSocket) {
     super(webSocketConnection(socket));
     if (socket.url) this.serverAddress = socket.url;
+  }
+
+  /** Host-only: called before the socket's terminal event reaches listeners. */
+  suspendWorkspace() {
+    this.suspend();
+  }
+
+  /** No plugin request reaches the replacement until the host checks its
+   * identity and plugin generation on that exact socket. */
+  async resumeWorkspace(socket: ClientWebSocket, verify: (probe: InProcessTransport) => Promise<boolean>) {
+    if (!this.suspended || socket.url !== this.serverAddress) throw new Error("Wrong workspace connection");
+    const connection = webSocketConnection(socket);
+    const probe = new InProcessTransport({ ...connection, close: () => {} });
+    try {
+      if (!(await verify(probe))) return false;
+    } finally {
+      probe.close();
+    }
+    if (socket.readyState !== 1) throw new Error("Workspace disconnected during verification");
+    this.resume(connection);
+    return true;
   }
 }
 export type { ClientWebSocket } from "./websocket-transport";

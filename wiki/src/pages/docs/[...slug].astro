@@ -1,0 +1,44 @@
+---
+import { ClientRouter } from "astro:transitions";
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import Docs from "@/components/Docs";
+import { source } from "@/lib/source";
+import "@/styles/global.css";
+
+export const getStaticPaths = (() =>
+  source.getPages().map((page) => ({
+    params: { slug: decodeURI(page.slugs.join("/")) || undefined },
+    props: { page },
+  }))) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+const { page } = Astro.props;
+const { title, description } = page.data;
+const { body: Content, toc } = await page.data.load();
+const tree = await source.serializePageTree(source.getPageTree());
+---
+
+<html lang="en" transition:animate="none">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Tokamaq Docs</title>
+    <meta name="description" content={description} />
+    <ClientRouter />
+  </head>
+  <body class="flex min-h-screen flex-col">
+    <Docs
+      client:load
+      transition:persist="docs"
+      pathname={Astro.url.pathname}
+      params={Astro.params}
+      tree={tree}
+      title={title}
+      description={description}
+      toc={toc}
+    >
+      <Content />
+    </Docs>
+  </body>
+</html>

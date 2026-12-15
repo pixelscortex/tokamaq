@@ -58,15 +58,10 @@ tower = { version = "0.5.3", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt", "io"] }
 serde = { version = "1.0.228", features = ["derive"] }
 ts-rs = { version = "12.0.1", optional = true, default-features = false, features = ["serde-json-impl"] }
-# Direct storage/catalog/index APIs are pinned together: their contracts are internal.
 anyhow = "1"
 arc-swap = "1.9.3"
 uuid = { version = "1", features = ["v4"] }
-surrealdb-types = { version = "=4.0.0", default-features = false }
-surrealdb-datastore = { version = "=4.0.0", default-features = false }
-surrealdb-idx = { version = "=4.0.0", default-features = false, features = ["vector-index"] }
-surrealdb-kvs = { version = "=4.0.0", default-features = false }
-surrealdb-kvs-any = { version = "=4.0.0", default-features = false, features = ["kv-mem", "kv-surrealkv"] }
+tokamaq-db = { path = "../database", features = ["remote"] }
 engine = { path = "../engine" }
 tokamaq-telemetry = { path = "../telemetry" }
 tokamaq-worker = { path = "../worker", default-features = false }
@@ -88,6 +83,8 @@ tokio = { version = "1.54.1", default-features = false, features = [
 libc = "0.2"
 
 [dev-dependencies]
+surrealdb-types = { version = "=4.0.0", default-features = false }
+surrealdb-kvs = { version = "=4.0.0", default-features = false }
 base64 = "0.22"
 ed25519-dalek = "2"
 tokio = { version = "1.54.1", features = ["test-util"] }

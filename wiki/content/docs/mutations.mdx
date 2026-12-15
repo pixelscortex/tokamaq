@@ -1,0 +1,49 @@
+---
+title: "Mutations"
+description: "Commit related writes together and give the window one result to act on."
+---
+
+In [Plugin API v2](/docs/today), a `server.mutation` runs against the workspace database. A `runner.mutation` runs against one selected machine’s store. Both use a single transaction and the same restrictions on effects.
+
+## Archive a thread
+
+```ts title="src/server/threads.ts"
+export const archive = server.mutation({
+  args: { id: t.id(threads) },
+  async handler(ctx, { id }) {
+    const thread = await ctx.db.threads.get(id);
+    if (!thread) throw new Error("Thread unavailable");
+    await requireEditor(ctx, thread);
+    if (thread.archived) return null;
+
+    await ctx.db.threads.patch(id, { archived: true });
+    return null;
+  },
+});
+```
+
+`requireEditor` is a plugin helper that checks the caller’s permission inside the transaction. A disabled button is useful feedback, but another client could still call the function. Validate each write at its owner.
+
+A handler returns a JSON value. Return `null` when there is nothing to say.
+
+## What becomes visible
+
+A mutation reads its own writes. Other clients see only committed values. If a later check throws, earlier writes in that transaction roll back. No live query should publish the intermediate state.
+
+For an inbox filtered by `archived: false`, archiving removes the thread from the next result. An open thread panel might still display it with an archived label. One write can update both views.
+
+The host checks each write against the [schema](/docs/schema#set-values-explicitly). A record that does not fit fails the mutation.
+
+## Retries and side effects
+
+The example sets `archived` to true instead of toggling it. Repeating the operation produces the same outcome. Creating a new thread is different: retrying after a lost reply could create two threads.
+
+For [publication](/docs/routing#follow-one-reply), Tokamaq retries delivery of an already committed change. That does not make two separate calls to create a thread the same command.
+
+For an independent command that needs safe retries, send a stable request ID. In the same transaction, look up the caller’s previous result for that ID or store the new result. A `.unique()` index protects concurrent submissions.
+
+Keep process launches, email and network requests in [actions](/docs/actions). A database rollback cannot undo a process that already started.
+
+## Feedback before commit
+
+A local checkout update can wait for the real commit. For a distant server, [useMutation](/docs/use-mutation) can show the expected change while the request travels. An optimistic row is never proof of a successful commit.

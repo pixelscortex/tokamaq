@@ -172,8 +172,8 @@ impl Engine for Observed {
 
 #[test]
 fn equality_dependencies_skip_other_threads_and_track_moves_deletes_and_empty_reads() {
-    run(async {
-        let db = Database::open(Storage::Memory).await.unwrap();
+    let exercise = |storage| async move {
+        let db = Database::open(storage).await.unwrap();
         let probe = Probe::default();
         let server = Server::load(db, probe.pool(), bundle()).await.unwrap();
         let mut reader = server.connect().await.unwrap();
@@ -237,7 +237,10 @@ fn equality_dependencies_skip_other_threads_and_track_moves_deletes_and_empty_re
         drop(reader);
         drop(writer);
         server.close().await.unwrap();
-    });
+    };
+    run(exercise(Storage::Memory));
+    let disk = Disk::new();
+    run(exercise(disk.storage()));
 }
 
 #[test]

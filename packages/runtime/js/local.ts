@@ -14,12 +14,11 @@ import {
 } from "@tokamaq/sdk";
 import { declaresAccessTo } from "../../sdk/src/plugin";
 import { WORKER_CAPACITY, WORKER_FRAME_BYTES } from "../../sdk/src/worker-limits";
+import { RunnerRoutes, RunnerUnavailable, type OpenRunnerDatabase, type RunnerBinding } from "./local-db";
+export { RunnerUnavailable } from "./local-db";
 
 /** How many not-found plugin ids are remembered before the memory is cleared. */
 const RECHECK_CAPACITY = 64;
-
-/** Connecting to the local Runner failed before any call was admitted. */
-export class RunnerUnavailable extends Error {}
 
 function unavailable(capability: "serverContracts" | "privateFunctions"): never {
   throw new RemoteFunctionError({
@@ -32,11 +31,11 @@ function unavailable(capability: "serverContracts" | "privateFunctions"): never 
   });
 }
 
-export interface LocalArtifact {
+export type LocalArtifact = {
   id: string;
   entryHash: string;
   codeHash: string;
-}
+};
 
 type RunnerContractRoute =
   | { plugin: string; incompatible: true }
@@ -72,6 +71,7 @@ export type LaunchLocalWorker = (
   receive: (message: JsonValue) => void,
   closed: (reason: string) => void,
   workspace?: string,
+  binding?: RunnerBinding,
 ) => Promise<{
   pointPlans?: boolean;
   send(message: JsonValue): Promise<void>;
@@ -117,7 +117,7 @@ type ServerConnection = ClientTransport & {
   readonly serverAddress?: string;
   hookStage?(scope: number, done?: boolean): Promise<JsonValue>;
   plugins(): Promise<JsonValue>;
-  onPluginsChanged(callback: () => void): () => void;
+  onPluginsChanged(callback: (event: { plugins: string[]; catalog: JsonValue }) => void): () => void;
 };
 type Worker = Awaited<ReturnType<LaunchLocalWorker>>;
 type Catalog = {
@@ -126,7 +126,12 @@ type Catalog = {
 };
 
 export class LocalFunctions implements LocalTransport {
+  readonly runner: RunnerRoutes;
+  get hasActiveRunnerAction() {
+    return [...this.direct.values()].some((worker) => worker.active);
+  }
   private readonly workers = new Map<string, LocalWorker>();
+  private readonly direct = new Map<string, LocalWorker>();
   private readonly draining = new Set<LocalWorker>();
   private readonly unlisten: () => void;
   private generation = 0;
@@ -151,9 +156,44 @@ export class LocalFunctions implements LocalTransport {
     private readonly workspace?: string,
     // A desktop attached to a shared server can wait instead of executing its window fallback.
     private readonly waitForConnectedRunner?: () => Promise<boolean>,
+    openDatabase?: OpenRunnerDatabase,
   ) {
-    this.unlisten = server.onPluginsChanged(() => {
+    this.runner = new RunnerRoutes(
+      workspace,
+      openDatabase,
+      async (plugin) => {
+        if (this.waitForConnectedRunner && !(await this.waitForConnectedRunner()))
+          throw new RunnerUnavailable("The local Runner is not attached to this workspace");
+        return server.query("tokamaq:runnerBinding", { plugin });
+      },
+      async (name, args, binding, depth, thread, current, signal) => {
+        await this.ensureCatalog();
+        if (!current()) throw new Error("Runner binding retired");
+        const manifest = this.catalog.plugins.find((item) => item.plugin.id === binding.plugin);
+        const artifact = manifest && localArtifact(manifest);
+        if (!artifact) throw new RunnerUnavailable("No matching local action build");
+        return this.invoke(
+          name,
+          args,
+          signal,
+          {
+            destination: "callerWindowRunner",
+            artifact,
+            note: { depth, thread },
+          },
+          binding,
+        );
+      },
+      (plugin) => {
+        const worker = this.direct.get(plugin);
+        this.direct.delete(plugin);
+        void worker?.close("Runner binding retired");
+      },
+    );
+    this.unlisten = server.onPluginsChanged((event) => {
       const generation = ++this.generation;
+      if (event?.plugins) this.runner.catalogChanged(event.plugins);
+      else this.runner.reset();
       // Catalog notifications may be paged and omit plugin IDs. Reconcile
       // against the complete catalog; a later reload supersedes this read.
       void this.loadCatalog(generation).catch(() => {});
@@ -226,6 +266,7 @@ export class LocalFunctions implements LocalTransport {
     args: JsonValue,
     signal: ActionSignal | undefined,
     action: WindowInvocation,
+    binding?: RunnerBinding,
   ): Promise<JsonValue> {
     if (!action) throw new Error('local() was removed: rebuild the plugin with action({ on: "caller" })');
 
@@ -236,10 +277,11 @@ export class LocalFunctions implements LocalTransport {
     // Read the catalog once per plugin generation, not once per call: a window
     // making many local calls at once (one per message of a long thread) would
     // otherwise flood its connection with catalog pages and be disconnected.
-    await this.ensureCatalog();
+    if (!binding) await this.ensureCatalog();
     const manifest = this.catalog.plugins.find((entry) => entry.plugin.id === id);
-    const artifact = manifest && this.artifact(manifest);
+    const artifact = manifest && localArtifact(manifest);
     if (!artifact || !sameArtifact(artifact, action.artifact)) {
+      if (binding) throw new RunnerUnavailable("Local action build changed");
       // The caller may know about this plugin before this catalog does: an
       // install or reload answers its request before the "plugins changed"
       // notice reaches this connection. Read the catalog once more before
@@ -251,41 +293,41 @@ export class LocalFunctions implements LocalTransport {
       }
       return fail("noMachine", null);
     }
-    let worker = this.workers.get(id);
+    // Never reuse a v1 socket for a v2 direct call. The native side authenticates
+    // an entire connection against one member and one build at startup.
+    const workers = binding ? this.direct : this.workers;
+    let worker = workers.get(id);
     if (worker && !sameArtifact(worker.artifact, artifact)) {
       void worker.close("Local plugin generation retired");
       worker = undefined;
     }
     if (!worker) {
-      if (this.workers.size >= WORKER_CAPACITY) throw new Error("Plugin process limit reached");
+      if (this.workers.size + this.direct.size >= WORKER_CAPACITY)
+        throw new Error("Plugin process limit reached");
       const current = new LocalWorker(
         this.launch,
         artifact,
         this.workspace,
         () => this.catalog,
         (catalog, caller, operation, payload, context) =>
-          this.serverCall(catalog, caller ?? id, operation, payload, context),
-        async (catalog, caller, key, allow) => {
+          this.serverCall(catalog, caller ?? id, operation, payload, context, binding),
+        async (catalog, caller, key, allow, worker) => {
           await this.ensureCatalog();
-          return this.contractProviders(catalog, caller ?? id, id, key, allow);
+          return this.contractProviders(catalog, caller ?? id, worker ?? id, key, allow);
         },
         () => {
-          if (this.workers.get(id) === current) this.workers.delete(id);
+          if (workers.get(id) === current) {
+            workers.delete(id);
+            if (binding) this.runner.release(id);
+          }
           this.draining.delete(current);
         },
+        binding,
       );
-      this.workers.set(id, current);
+      workers.set(id, current);
       worker = current;
     }
     return worker.invoke(name.slice(slash + 1), args, signal, action);
-  }
-
-  private artifact(manifest: Manifest): LocalArtifact | undefined {
-    const entry = manifest.entries.local;
-    if (!entry) return;
-    const entryHash = manifest.hashes[entry.entry];
-    const codeHash = manifest.hashes[entry.code];
-    if (entryHash && codeHash) return { id: manifest.plugin.id, entryHash, codeHash };
   }
 
   private loadCatalog(generation: number) {
@@ -307,7 +349,18 @@ export class LocalFunctions implements LocalTransport {
     if (this.closed || generation !== this.generation) return;
     const previous = this.catalog;
     this.catalog = catalog;
-    const artifacts = new Map(plugins.map((manifest) => [manifest.plugin.id, this.artifact(manifest)]));
+    const artifacts = new Map(plugins.map((manifest) => [manifest.plugin.id, localArtifact(manifest)]));
+    const next = new Map(plugins.map((manifest) => [manifest.plugin.id, manifest]));
+    for (const old of previous.plugins) {
+      const current = next.get(old.plugin.id);
+      // A bounded notice may omit changed IDs. Check the actual manifest
+      // and artifact hashes, never the workspace-wide revision or URLs.
+      if (
+        !current ||
+        JSON.stringify([old.plugin, old.hashes]) !== JSON.stringify([current.plugin, current.hashes])
+      )
+        this.runner.release(old.plugin.id);
+    }
     for (const worker of workers) {
       const id = worker.artifact.id;
       if (this.workers.get(id) !== worker) continue;
@@ -321,7 +374,7 @@ export class LocalFunctions implements LocalTransport {
     // Routed providers may have been used without opening their own socket.
     // Retire releases those leases; the Runner still holds any admitted call.
     for (const manifest of previous.plugins) {
-      const old = this.artifact(manifest);
+      const old = localArtifact(manifest);
       if (!old) continue;
       if (!sameArtifact(old, artifacts.get(old.id)))
         for (const worker of workers) void worker.retireArtifact(old).catch(() => {});
@@ -372,6 +425,7 @@ export class LocalFunctions implements LocalTransport {
     operation: string,
     payload: JsonValue,
     { continuation, signal }: WorkerCallContext,
+    binding?: RunnerBinding,
   ) {
     if (operation === "hook.stage") {
       if (!this.server.hookStage || typeof payload !== "number")
@@ -379,6 +433,7 @@ export class LocalFunctions implements LocalTransport {
       return this.server.hookStage(payload);
     }
     if (operation === "auth.current") {
+      if (binding) return binding.auth as unknown as JsonValue;
       // A burst of routed calls need the same caller. Share only the read in
       // flight so the workspace queue is not filled with duplicate replies.
       return (this.authRead ??= this.server.query(authCaller[functionName], {}).finally(() => {
@@ -455,6 +510,18 @@ export class LocalFunctions implements LocalTransport {
     // Use client dispatch even for the same plugin: the server checks the
     // requested kind and keeps internal functions out of this session's API.
     const kind = requested ?? this.catalog.functions?.find((fn) => fn.name === name)?.kind;
+    if (binding) {
+      // The local binding is not a workspace continuation. Calls that
+      // intentionally cross owners have only the public window's authority.
+      if (on !== undefined) throw new Error("Direct actions cannot retarget nested calls");
+      if (kind === "query" || kind === "mutation") return this.server[kind](name, args);
+      if (kind === "action" && continuation) {
+        // The target plugin needs its own grant and worker. Never reuse this
+        // plugin's proof as authority for another plugin's action.
+        return this.runner.action(name, args, signal, continuation);
+      }
+      throw new Error(`Missing call continuation for ${name}`);
+    }
     if ((kind === "query" || kind === "mutation" || kind === "action") && continuation) {
       if (!this.server.continueLocalCall) throw new Error("Server transport cannot continue a Runner call");
       const window = kind === "action" && this.server.dispatchWindowAction !== undefined;
@@ -502,11 +569,20 @@ export class LocalFunctions implements LocalTransport {
     this.closed = true;
     this.unlisten();
     this.generation++;
-    const workers = [...this.workers.values(), ...this.draining];
+    const workers = [...this.workers.values(), ...this.direct.values(), ...this.draining];
+    this.runner.close();
     this.workers.clear();
     this.draining.clear();
     await Promise.allSettled(workers.map((worker) => worker.close("Local plugin generation retired")));
   }
+}
+
+function localArtifact(manifest: Manifest): LocalArtifact | undefined {
+  const entry = manifest.entries.local;
+  if (!entry) return;
+  const entryHash = manifest.hashes[entry.entry];
+  const codeHash = manifest.hashes[entry.code];
+  if (entryHash && codeHash) return { id: manifest.plugin.id, entryHash, codeHash };
 }
 
 function sameArtifact(a: LocalArtifact, b: LocalArtifact | undefined) {
@@ -535,6 +611,9 @@ class LocalWorker {
   private draining = false;
   private reloadTimer?: ReturnType<typeof setTimeout>;
   private invoking = 0;
+  get active() {
+    return this.invoking !== 0;
+  }
 
   constructor(
     launch: LaunchLocalWorker,
@@ -553,8 +632,10 @@ class LocalWorker {
       caller: string | undefined,
       key: JsonValue,
       allow: (owner: string, name: string, registration: string, artifact: LocalArtifact) => void,
+      worker?: string,
     ) => Promise<JsonValue>,
     private readonly retire: () => void,
+    private readonly binding?: RunnerBinding,
   ) {
     this.endpoint = launch(
       artifact,
@@ -565,6 +646,7 @@ class LocalWorker {
         void this.close(reason);
       },
       workspace,
+      binding,
     );
   }
 
@@ -668,6 +750,7 @@ class LocalWorker {
       call: number;
       name: string;
       plugin?: string;
+      nativeCaller?: LocalArtifact;
       payload: JsonValue;
       continuation?: Continuation;
       error?: string;
@@ -682,7 +765,19 @@ class LocalWorker {
       if (!call || call.cancelled) return;
       let response: JsonValue;
       try {
-        if (frame.plugin !== undefined && !call.providers.has(frame.plugin))
+        // A nested direct action runs on the outer socket, but owns its
+        // contracts. Only a bound Runner can assert its verified build.
+        if (frame.nativeCaller !== undefined) {
+          const plugin = call.catalog.plugins.find((item) => item.plugin.id === frame.plugin);
+          if (
+            !this.binding ||
+            !plugin ||
+            frame.nativeCaller.id !== frame.plugin ||
+            !sameArtifact(frame.nativeCaller, localArtifact(plugin))
+          ) {
+            throw new Error("Unrecognized native Runner build");
+          }
+        } else if (frame.plugin !== undefined && !call.providers.has(frame.plugin))
           throw new Error("Local provider is not active in this invocation");
         const worker = await this.endpoint;
         if (frame.name === "local.contract.call" || frame.name === "local.contract.describe") {
@@ -715,6 +810,7 @@ class LocalWorker {
                 (owner, name, registration, artifact) => {
                   call.routes.set(routeKey(artifact.id, owner, name, registration), artifact);
                 },
+                frame.nativeCaller?.id,
               )
             : await this.serverCall(call.catalog, frame.plugin, frame.name, frame.payload, {
                 continuation: frame.continuation,

@@ -1,3 +1,6 @@
+// The standalone Runner host shares the server's nested SurrealDB startup futures.
+#![recursion_limit = "256"]
+
 mod artifact;
 mod desktop;
 mod local;

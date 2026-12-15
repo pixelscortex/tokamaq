@@ -261,7 +261,7 @@ struct Configuration {
     web: Option<PathBuf>,
 }
 
-const USAGE: &str = "tokamaq-server (--plugins <directory> | --bundle <legacy feature.mjs>) [--local-dir <private directory>] [--local-path | --dev-local-path] [--build-id] [--data <path>] [--listen <127.0.0.1:3000>] [--web <directory>] [--workers <n>] [--queue <n>] [--heap-bytes <n>] [--call-ms <n>] [--load-ms <n>]\nMembers: tokamaq-server members | revoke <id> --server <https://address> [--token <owner key>] (or TOKAMAQ_TOKEN)\nControl: tokamaq-server plugin create <folder> | tokamaq-server plugin list | tokamaq-server plugin reload <id> | tokamaq-server plugin install <owner/repo> [--tag <tag>] [id...] | tokamaq-server plugin remove <id> [id...] (TOKAMAQ_SERVER_DIR selects local server)\nStorage: tokamaq-server [--data <path>] storage uploads [--remove]";
+const USAGE: &str = "tokamaq-server (--plugins <directory> | --bundle <legacy feature.mjs>) [--local-dir <private directory>] [--local-path | --dev-local-path] [--build-id] [--data <path>] [--listen <127.0.0.1:3000>] [--web <directory>] [--workers <n>] [--queue <n>] [--heap-bytes <n>] [--call-ms <n>] [--load-ms <n>]\nMembers: tokamaq-server members | revoke <id> --server <https://address> [--token <owner key>] (or TOKAMAQ_TOKEN)\nControl: tokamaq-server plugin create <folder> | tokamaq-server plugin list | tokamaq-server plugin reload <id> | tokamaq-server plugin install <owner/repo> [--tag <tag>] [id...] | tokamaq-server plugin remove <id> [id...] (TOKAMAQ_SERVER_DIR selects local server)\nStorage: tokamaq-server [--data <path>] storage uploads [--remove]\nMigration: tokamaq-server stage-frozen-earth <workspace-id>";
 
 async fn configuration() -> Result<Option<Configuration>, Box<dyn std::error::Error>> {
     let mut data = None;
@@ -443,6 +443,17 @@ fn log_listening(address: SocketAddr, authenticated: bool, hosted: bool) {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _telemetry = tokamaq_telemetry::init("tokamaq-server");
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("stage-frozen-earth") {
+        let workspace = args
+            .next()
+            .ok_or("stage-frozen-earth requires a workspace ID")?;
+        if args.next().is_some() {
+            return Err("Usage: tokamaq-server stage-frozen-earth <workspace-id>".into());
+        }
+        server::volume::stage_earth(workspace).await?;
+        return Ok(());
+    }
     run().await
 }
 
@@ -475,11 +486,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         hosted_token
     };
-    tokamaq_telemetry::set_dir(data.join("telemetry"));
-    let storage = match server::data::RemoteConfig::from_env()? {
-        Some(remote) => Storage::Remote(remote),
-        None => Storage::Disk(data.clone()),
-    };
     // Keep ownership until AFTER ready-file removal. The database lock alone
     // releases during close(): a replacement could otherwise publish readiness
     // in that gap and have this process remove the replacement's descriptor.
@@ -489,11 +495,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Install fallible signal setup before owning any live datastore.
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let volume = server::volume::Volume::prepare(&data, plugins.as_deref(), hosted).await?;
+    let storage = match server::data::RemoteConfig::from_env()? {
+        Some(remote) => Storage::Remote(remote),
+        None if volume.is_some() => Storage::Journaled(data.clone()),
+        None => Storage::Disk(data.clone()),
+    };
+    tokamaq_telemetry::set_dir(data.join("telemetry"));
     let plugin_root = plugins.as_ref().map(std::fs::canonicalize).transpose()?;
     let build_id = build_id()?;
     let (backend, bundle_hash) =
         start_backend(storage, javascript, plugins, source, hosted).await?;
     let identities = resolve_identities(backend.server(), &data, token.as_deref(), hosted).await?;
+    let backup = start_backup(volume, &backend).await?;
     let identity = serde_json::json!({
         "url": format!("ws://{}/ws", listener.local_addr()?),
         "pid": std::process::id(),
@@ -522,7 +536,48 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         identities,
     )
     .await;
-    finish_shutdown(serving, backend.close().await, local)
+    close_backend(backend, backup, serving, local).await
+}
+
+async fn start_backup(
+    volume: Option<server::volume::Volume>,
+    backend: &Backend,
+) -> Result<Option<server::volume::Worker>, Box<dyn std::error::Error>> {
+    if let Some(volume) = volume {
+        let reader = backend
+            .server()
+            .backup_reader
+            .clone()
+            .ok_or("missing backup journal")?;
+        match volume.start(reader).await {
+            Ok(worker) => Ok(Some(worker)),
+            Err(error) => {
+                backend.close().await?;
+                Err(error.into())
+            }
+        }
+    } else {
+        Ok(None)
+    }
+}
+
+async fn close_backend(
+    backend: Backend,
+    backup: Option<server::volume::Worker>,
+    serving: std::io::Result<()>,
+    local: Option<PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let volume = match backup {
+        Some(worker) => Some(worker.stop().await),
+        None => None,
+    };
+    let closed = backend.close().await;
+    if closed.is_ok()
+        && let Some(volume) = volume
+    {
+        volume?.finish().await?;
+    }
+    finish_shutdown(serving, closed, local)
 }
 
 fn finish_shutdown(

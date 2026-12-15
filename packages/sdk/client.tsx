@@ -39,7 +39,17 @@ import {
   type PartRegistry,
 } from "./component-parts";
 export { sendFile, UploadHttpError, __bindUploadOrigin, type SendFileOptions } from "./send-file";
-export { auth, useClient, useQuery } from "./solid";
+export {
+  auth,
+  useAction,
+  useClient,
+  useMutation,
+  useQuery,
+  type Action,
+  type Mutation,
+  type OptimisticCache,
+  type QueryResult,
+} from "./solid";
 export { onQuit, quitBlockers, type QuitBlocker, type QuitCheck } from "./quit";
 export { state, derived, type StateOptions, type WindowDerived, type WindowState } from "./window-state";
 export { view, viewRoute, type ViewOptions } from "./view";

@@ -1,10 +1,5 @@
-// MDX components available to every content page. TypeTable renders the
-// tables that `<auto-type-table>` compiles from the SDK source at build time.
-import defaultMdxComponents from "fumadocs-ui/mdx";
-import { TypeTable } from "fumadocs-ui/components/type-table";
+import defaultMDXComponents from "fumadocs-ui/mdx";
+import { DocsBody } from "fumadocs-ui/layouts/spacious/page";
 import type { MDXComponents } from "mdx/types";
 
-export default {
-  ...defaultMdxComponents,
-  TypeTable,
-} satisfies MDXComponents;
+export default { ...defaultMDXComponents, wrapper: DocsBody } satisfies MDXComponents;

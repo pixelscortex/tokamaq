@@ -4,6 +4,23 @@ pub(super) const TRANSACTIONS: &str = "transactions.js";
 pub(super) const TRANSACTIONS_MAP: &str = "transactions.js.map";
 
 impl Artifact {
+    /// Only the verified Runner database bundle is deliverable over the relay.
+    pub(crate) fn runner_db_asset(&self) -> Option<Arc<Asset>> {
+        let entry = self.manifest.entries.runner_db.as_ref()?;
+        self.assets.get(&entry.code).cloned()
+    }
+
+    pub(super) fn runner_transactions(&self) -> Result<Option<Arc<Bundle>>, Error> {
+        let Some(entry) = &self.manifest.entries.runner_db else {
+            return Ok(None);
+        };
+        let source = self.assets[&entry.code].backend_text(&entry.code)?;
+        let map = self.assets[&entry.map].backend_text(&entry.map)?;
+        Bundle::new(source, Some(&map))
+            .map(|bundle| Some(Arc::new(bundle)))
+            .map_err(|error| invalid(error.to_string()))
+    }
+
     pub fn read(directory: &Path) -> Result<Self, Error> {
         Self::read_reusing(directory, Manifest::read(directory)?, None)
     }
@@ -66,8 +83,9 @@ impl Artifact {
             let whole_backend = manifest
                 .entries
                 .server
-                .as_ref()
-                .is_some_and(|entry| name == &entry.code || name == &entry.map)
+                .iter()
+                .chain(manifest.entries.runner_db.iter())
+                .any(|entry| name == &entry.code || name == &entry.map)
                 || manifest
                     .entries
                     .http

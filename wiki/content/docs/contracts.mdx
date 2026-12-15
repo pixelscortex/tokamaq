@@ -1,0 +1,89 @@
+---
+title: "Plugin contracts"
+description: "Let other plugins implement an operation without adding it to the runtime."
+---
+
+Start with an ordinary function inside the plugin. Extract a contract when a second plugin needs to supply an implementation, or users need a choice of providers.
+
+## Define the agreement
+
+`contract` and `provide` are the same in v1 and v2. A contract still names its side as `on: "caller"`, the v1 word for the Runner.
+
+```ts title="src/contracts.ts"
+import { contract } from "@tokamaq/sdk";
+
+export const formatter = contract<{
+  id: string;
+  name: string;
+  format(input: { text: string }): Promise<string>;
+}>("formatter", { on: "caller" });
+```
+
+The owning plugin defines the input and result. The host can route the call without knowing anything about formatting.
+
+## Register an implementation
+
+A provider declares the owner as a plugin dependency. In this example the owner’s plugin ID is `editor`.
+
+```ts title="src/server/formatter.ts"
+import { provide } from "@tokamaq/sdk";
+import { formatter } from "plugin:editor/contracts";
+
+export default provide(formatter, {
+  id: "trim",
+  name: "Trim trailing whitespace",
+  async format({ text }) {
+    return text.replace(/[ \t]+$/gm, "");
+  },
+});
+```
+
+## Resolve a provider
+
+```ts title="Inside the owning plugin’s Runner action"
+const provider = await formatter.get("trim", ctx);
+if (!provider) throw new Error("Choose an installed formatter");
+
+const formatted = await provider.format({ text });
+```
+
+An unavailable provider is different from one that failed to format the input. Offer a replacement for the first case. Keep the original text and show the error for the second.
+
+## Keep permissions separate
+
+A provider that needs files or processes still needs the relevant host permissions. Pass a text selection instead of an entire checkout when that is all the operation needs.
+
+## When a hook stops the call
+
+Another plugin can hook a function it depends on. Its `before` stage returns the arguments to use, or stops the call.
+
+```ts title="src/server/moderation.ts"
+import { fail, hook } from "@tokamaq/sdk";
+import * as team from "plugin:team/server";
+
+export const membersCannotList = hook(team.api.list, {
+  before(ctx, args) {
+    if (ctx.auth.user.role === "member") return fail("forbidden", { need: "owner" });
+    return args;
+  },
+});
+```
+
+The caller gets an error, not a result. In a window it is a `RemoteFunctionError`, exported from `@tokamaq/sdk`.
+
+| Field            | Holds                                                                |
+| ---------------- | -------------------------------------------------------------------- |
+| `kind`           | The first argument to `fail`, here `"forbidden"`, or a built-in kind |
+| `data`           | The second argument to `fail`, or `null`                             |
+| `plugin`, `hook` | Which plugin’s hook stopped the call                                 |
+| `stage`          | `before` or `after`                                                  |
+| `table`, `point` | Set when a table trigger or a named point raised it                  |
+
+| Built-in kind       | Cause                                       |
+| ------------------- | ------------------------------------------- |
+| `hookException`     | The hook threw                              |
+| `invalidHookResult` | A stage returned a value the target rejects |
+| `hookDepthLimit`    | Nested hooks and calls ran out of budget    |
+| `hookTimeout`       | A stage ran too long                        |
+
+Branch on `kind`, never on the message. A mutation hook writes inside the target’s transaction, so a failure in either rolls back both. A hook on a Runner action runs on that machine and is advisory there; enforce rules with a hook on a server query or mutation.

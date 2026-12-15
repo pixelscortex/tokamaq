@@ -23,11 +23,11 @@ new `abc/` folder should appear. Run the load in the foreground and wait for
 it to exit: it succeeded only when the exit code is `0` and the final line is
 `loaded abc <revision>`.
 
-A public server function is addressed as
+A public function is addressed as
 `<plugin id>/<path under src/server without extension>:<named export>`. A
-public query exported as `ping` from `abc/src/server/hello.ts` is
-`abc/hello:ping`. The starter window calls `abc/hello:read`, so keep the
-`read` export when adding another query.
+public query exported as `list` from `abc/src/server/threads.ts` is
+`abc/threads:list`. The starter window reads `abc/threads:list`,
+`abc/checkouts:forThread`, and `published(api.replies.local, api.replies.shared)`.
 
 The source can live anywhere. A freshly scaffolded plugin builds using the
 builder's own dependencies; it does not need its own `node_modules`. From a
@@ -103,19 +103,54 @@ A plugin that uses another plugin builds when both sit side by side in
   `TOKAMAQ_SERVER_DIR` set to the app's data folder) lists each reason under
   `skipped`, such as "not built" or "needs chat, which is not installed".
 
+## State boundary (v2)
+
+Every table and function declares where its state lives:
+
+- **Server (`.server()`)**: shared workspace state owned by the workspace server
+  database. Read/write with `createServer(schema)` (`server.query`,
+  `server.mutation`) and `server.action` for server-side effects.
+- **Runner (`.runner()`)**: machine-local state owned by a Runner's local
+  database (for example, local checkouts or working-tree metadata). Read/write
+  with `createRunner(schema)` (`runner.query`, `runner.mutation`) and
+  `runner.action` for files and local processes (`ctx.proc`).
+- **Window (`state`, `derived`)**: ephemeral UI state such as selection, filter
+  text, or open panels. Use `keep: "device"` or `keep: "me"` only when a window
+  preference should survive restart.
+- **Cross-store references**: use `t.ref(handle)` only within the same store
+  (`server -> server` or `runner -> runner`). Use `t.id(handle)` across stores
+  (for example, a `.runner()` table referencing a `.server()` thread).
+- **Opt-in one-way publication (`.runner().sync()`)**:
+  - Plain `.runner()` tables stay local and never sync automatically.
+  - Opt in with `.runner().sync()` for single-runner, one-way publication to the
+    workspace server (`allowDelete: false`).
+  - Any plugin with a `.runner().sync()` table **must** explicitly register a
+    private `publication:receive` mutation (`src/server/publication.ts`,
+    `export const receive = server.internalMutation(...)`) that authorizes the
+    incoming `{ table, record, previous, version }` against `ctx.auth.user` and
+    returns `fail(...)` to reject unauthorized writes.
+  - In the window, bind the local Runner query and shared server query with
+    `published(api.replies.local, api.replies.shared)` and pass that reference to
+    `useQuery`. The runtime and transport own publication retry and version
+    reconciliation—never write manual retry or merge logic, and never read local
+    files or run processes inside queries or mutations.
+
 ## Write the plugin
 
-- **Server** (`src/server`): use `query` to read, `mutation` to write in one
-  transaction, and `action` for effects. Define table schemas with
-  `defineSchema` and `defineTable`; validate arguments with `v`. Read the caller
+- **Schema & functions** (`src/server`): define tables with `schema`, `table`,
+  and `t`, placing each table with `.server()`, `.runner()`, or
+  `.runner().sync()`. Bind typed builders with `createServer(schema)` and
+  `createRunner(schema)` (or `createTypedFunctions(schema)`). Read the caller
   from `ctx.auth.user` and `ctx.auth.device`, and check authorization before a
-  write. Use `internalQuery`, `internalMutation`, or `internalAction` for
-  operations private to this plugin. Use the generated `internal` references
-  with `ctx.runQuery`, `ctx.runMutation`, or `ctx.runAction`. Return
-  `fail(kind, data)` for expected failures and check them with `isFailure`.
-  A mutation that returns `fail` rolls back its writes. A caller can handle a
-  nested mutation's failure and keep its own writes, or return the failure to
-  roll them back too. An action returning `fail` keeps mutations it already ran.
+  write or inside `publication:receive`. Use `internalQuery`,
+  `internalMutation`, or `internalAction` for operations private to this plugin.
+  Use the generated `internal` references with `ctx.runQuery`,
+  `ctx.runMutation`, or `ctx.runAction`. Queries and mutations cannot request
+  `network`, `process`, or `file` capabilities. Return `fail(kind, data)` for
+  expected failures and check them with `isFailure`. A mutation that returns
+  `fail` rolls back its writes. A caller can handle a nested mutation's failure
+  and keep its own writes, or return the failure to roll them back too. An
+  action returning `fail` keeps mutations it already ran.
 - **HTTP routes**: export `httpAction({ path, handler })` from the server part.
   A route such as `/:profile/*` answers under `/plugins/<id>/`. Check the caller
   in the handler; these routes do not require member sign-in. Use the web
@@ -131,13 +166,18 @@ A plugin that uses another plugin builds when both sit side by side in
   outbound fetches so they can end on disconnect. Declare the usual network
   permission; each fetch from a fresh host performs its own DNS lookup and,
   for HTTPS, TLS handshake.
-- **Caller actions**: use `action({ on: "caller", args, handler })` for files and programs on the
-  person's computer. Use `ctx.proc([program, ...args], { cwd })` for programs
-  and `ctx.signal` for cancellation. Call public server functions with their
-  generated references; those calls use the same session as the window.
-- **Window** (`src/client/api.tsx`): read server data using `useQuery` and
-  public generated references. Use `useClient().action(ref, args)` and handle the `noMachine`
-  failure when the action needs a Runner. Use `auth.me()` to read the signed-in member.
+- **Runner actions**: use `runner.action({ args, handler })` (lowers to
+  `on: "caller"`) for files and programs on the person's computer. Use
+  `ctx.proc([program, ...args], { cwd })` for programs and `ctx.signal` for
+  cancellation. Call public server functions with their generated references;
+  those calls use the same session as the window.
+- **Window** (`src/client/api.tsx`): read server data with `useQuery(ref, args)`
+  (omit `args` for no-arg queries), Runner data with
+  `useQuery(ref, args, { on: "caller" })` (or `{ on: machineId }`), and
+  published data with `useQuery(published(localRef, sharedRef), args)`. Write
+  with `useMutation(ref)` or `useMutation(ref, { on: "caller" })`, and run
+  actions with `useAction(ref)` (handling `noMachine` when no Runner is
+  available). Use `auth.me()` to read the signed-in member.
   Export a page with `view({ route: "/", title: "Editor" }, () => <Editor />)`.
   Write plain JSX. A build generates a typed `find` function on the client entry.
   A dependent plugin imports `plugin:<id>/client` and exports an action such as

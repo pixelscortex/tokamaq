@@ -1,6 +1,8 @@
 //! The window answers host operations using its own workspace connection.
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+pub(super) mod database;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(super) mod quickjs;
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -38,7 +40,7 @@ pub(super) struct Local {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Artifact {
     pub(super) id: String,
@@ -54,6 +56,15 @@ enum Request {
         artifact: Artifact,
         #[serde(default)]
         workspace: String,
+        member: Option<String>,
+        proof: Option<String>,
+    },
+    Bind {
+        workspace: String,
+        member: String,
+        plugin: String,
+        build: String,
+        proof: String,
     },
     Write {
         message: Value,
@@ -107,6 +118,7 @@ impl Local {
         {
             let pool = self.pool.clone();
             let leases = Arc::new(quickjs::Leases::new(&pool, workspace.into()));
+            pool.databases.embedded(workspace.into(), server);
             self.pool
                 .observe(server, server.connect().await?, leases.clone());
             server.attach_runner(move |action| {
@@ -147,21 +159,39 @@ async fn upgrade(State(local): State<Local>, ws: WebSocketUpgrade) -> Response {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 async fn connection(socket: &mut WebSocket, local: &Local) -> Result<(), String> {
-    let started = async {
-        let Some(Request::Start {
+    let request = tokio::select! {
+        _ = local.stopping.cancelled() => return Ok(()),
+        result = tokio::time::timeout(TIMEOUT, receive(socket)) => result.map_err(|_| "Plugin process did not start in time")??,
+    };
+    let databases = &local.pool.databases;
+    match request {
+        Some(Request::Bind {
+            workspace,
+            member,
+            plugin,
+            build,
+            proof,
+        }) => {
+            let grant = databases.authorize(&workspace, &member, &proof)?;
+            grant.window(socket, &plugin, &build).await
+        }
+        Some(Request::Start {
             artifact,
             workspace,
-        }) = receive(socket).await?
-        else {
-            return Err("Expected a plugin process artifact".into());
-        };
-        Ok::<_, String>((artifact, workspace))
-    };
-    let (requested, workspace) = tokio::select! {
-        _ = local.stopping.cancelled() => return Ok(()),
-        result = tokio::time::timeout(TIMEOUT, started) => result.map_err(|_| "Plugin process did not start in time")??,
-    };
-    quickjs::connection(socket, &local.pool, requested, workspace).await
+            member,
+            proof,
+        }) => {
+            let grant = match (member, proof) {
+                (Some(member), Some(proof)) => {
+                    Some(databases.authorize(&workspace, &member, &proof)?)
+                }
+                (None, None) => None,
+                _ => return Err("Incomplete Runner binding".into()),
+            };
+            quickjs::connection(socket, &local.pool, artifact, workspace, grant).await
+        }
+        _ => Err("Expected a plugin process artifact".into()),
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]

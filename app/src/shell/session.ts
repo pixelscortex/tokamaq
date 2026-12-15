@@ -1,8 +1,9 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { LocalFunctions } from "../../../packages/runtime/js/local";
-import { launchLocalWorker } from "../host/local";
+import { launchLocalWorker, openRunnerDatabase } from "../host/local";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
-import { TokamaqClient, WebSocketTransport } from "@tokamaq/sdk";
+import { authCaller, functionName, TokamaqClient, WebSocketTransport, type AuthContext } from "@tokamaq/sdk";
+import { runnerReconnect } from "../host/runner-reconnect";
 import { socketProtocols } from "../host/auth";
 import { CachedTransport } from "../host/cached-transport";
 import { endpoint, setRemoteRunner, waitRemoteRunner } from "../host/endpoint";
@@ -114,15 +115,13 @@ export function createSession(options: SessionOptions): Session {
       // Browsers dispatch close after an error, even if the handshake never opened.
       // Keep that event so the failure includes the close code and clean flag.
       let didOpen = false;
+      let lostSocket!: (event: CloseEvent) => void;
       const lost = new Promise<never>((_resolve, reject) => {
-        socket.addEventListener(
-          "close",
-          (event) => {
-            closed = event;
-            reject(new Error(didOpen ? "The server closed the connection." : `No answer from ${url.host}.`));
-          },
-          { once: true },
-        );
+        lostSocket = (event) => {
+          closed = event;
+          reject(new Error(didOpen ? "The server closed the connection." : `No answer from ${url.host}.`));
+        };
+        socket.addEventListener("close", lostSocket, { once: true });
       });
       const opened = new Promise<void>((resolve) => {
         socket.addEventListener(
@@ -138,22 +137,44 @@ export function createSession(options: SessionOptions): Session {
       await Promise.race([opened, lost]);
       if (current !== attempt) return;
 
-      const transport = new WebSocketTransport(socket);
-      const cachedTransport = new CachedTransport(transport);
       // Accept both 64-hex device keys and 3-segment Cloud JWTs for remote Runner attachment.
       const isRunnerCredential = (value: string | null): value is string =>
         Boolean(value && (/^[a-f0-9]{64}$/i.test(value) || value.split(".").length === 3));
       const key = desktop && remote && isRunnerCredential(supplied.token) ? supplied.token : null;
-      const local = desktop
+      if (key) socket.removeEventListener("close", lostSocket);
+      const reconnect: ReturnType<typeof runnerReconnect> | undefined = key
+        ? runnerReconnect(
+            socket,
+            key,
+            (): boolean =>
+              Boolean(
+                local?.hasActiveRunnerAction && cachedTransport.cacheIdentity && cachedTransport.cacheBuild(),
+              ),
+            async (probe): Promise<boolean> => {
+              const auth = await probe.query(authCaller[functionName], {});
+              if (!cachedTransport.matches(auth as unknown as AuthContext)) return false;
+              const catalog = (await probe.plugins()) as { revision?: string };
+              return catalog.revision === cachedTransport.cacheBuild();
+            },
+            lostSocket,
+          )
+        : undefined;
+      const transport: WebSocketTransport = reconnect?.transport ?? new WebSocketTransport(socket);
+      const local: LocalFunctions | undefined = desktop
         ? new LocalFunctions(
             transport,
             launchLocalWorker,
             url.origin + url.pathname,
             key ? prepareRemoteRunner(supplied.http, key) : undefined,
+            openRunnerDatabase,
           )
         : undefined;
+      const cachedTransport: CachedTransport = new CachedTransport(transport, url.origin + url.pathname, () =>
+        local?.runner.reset(),
+      );
       const client = new TokamaqClient(cachedTransport, local);
       const closeTransport = () => {
+        reconnect?.stop();
         cachedTransport.dispose();
         void local?.close();
         transport.close();
@@ -175,6 +196,7 @@ export function createSession(options: SessionOptions): Session {
       };
       await Promise.race([plugins.connect(), lost]);
       if (current !== attempt) return;
+      if (plugins.loader) cachedTransport.setBuild(plugins.loader.metadata().revision);
 
       resetBackoff();
       unsavedWindowState = undefined;
@@ -248,10 +270,11 @@ export function createSession(options: SessionOptions): Session {
   else reconcile();
   onCleanup(() => {
     disposed = true;
+    clearRemote();
     disconnect();
     resetBackoff();
   });
-  return { connection, retry };
+  return { connection, retry: reconcile };
 }
 
 function prepareRemoteRunner(origin: string, key: string) {

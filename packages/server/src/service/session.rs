@@ -1,6 +1,25 @@
 use super::*;
 
 impl SessionSender {
+    /// Dedicated native path, never decoded from the window or machine wire.
+    /// Use a fresh session per operation. The response has request id 1.
+    pub fn runner_transaction(
+        &self,
+        plugin: &str,
+        name: &str,
+        args: Json,
+        mutation: bool,
+        scope: String,
+    ) -> Result<(), Error> {
+        self.send(Action::RunnerTransaction(RunnerTransaction {
+            scope,
+            plugin: plugin.to_owned(),
+            name: name.to_owned(),
+            args,
+            mutation,
+        }))
+    }
+
     /// Opt this Tower handle into awaitable capacity. Native owners that have
     /// already accepted messages into a bounded local mailbox use this mode
     /// while independently draining output. Headless peers retain fail-fast
@@ -76,6 +95,19 @@ fn check_request_id(id: u64) -> Result<(), Error> {
 fn request_action(request: Request) -> Result<Action, Error> {
     check_request_id(request.id())?;
     Ok(match request {
+        Request::RunnerDb {
+            id,
+            kind,
+            name,
+            args,
+            on,
+        } => Action::RunnerDb {
+            id,
+            kind,
+            name,
+            args,
+            on,
+        },
         Request::Query { id, name, args } => Action::Call {
             id,
             name,

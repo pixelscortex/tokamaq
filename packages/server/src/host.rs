@@ -156,6 +156,35 @@ pub(crate) struct Invocation<'a> {
 }
 
 pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocation<'_>) -> Call {
+    if invocation.name.ends_with("/publication:receive") {
+        return Call {
+            conflict: false,
+            result: Err("publication receivers can only be invoked by the host".into()),
+            reads: ReadSet::new(),
+        };
+    }
+    let tx = if invocation.mutation {
+        Box::pin(db.begin()).await
+    } else {
+        Box::pin(db.read_only()).await
+    };
+    match tx {
+        Ok(tx) => invoke_transaction(tx, pool, invocation).await.0,
+        Err(e) => Call {
+            conflict: e.is_retryable_conflict(),
+            result: Err(e.to_string().into()),
+            reads: ReadSet::new(),
+        },
+    }
+}
+
+/// Publication stages a projection and a writer receipt before running its
+/// private authorization/summary hook. Both commit only if the hook succeeds.
+pub(crate) async fn invoke_transaction(
+    tx: Transaction,
+    pool: &Pool,
+    invocation: Invocation<'_>,
+) -> (Call, bool) {
     let Invocation {
         bundle,
         name,
@@ -175,23 +204,6 @@ pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocat
     };
     let target_name = name;
     let (bundle, name, space, graph) = resolve_invocation(bundle, name, space, plugins);
-    let tx = if mutation {
-        Box::pin(db.begin()).await
-    } else {
-        Box::pin(db.read_only()).await
-    };
-
-    let tx = match tx {
-        Ok(tx) => tx,
-        Err(e) => {
-            return Call {
-                conflict: e.is_retryable_conflict(),
-                result: Err(e.to_string().into()),
-                reads: ReadSet::new(),
-            };
-        }
-    };
-
     let context = TransactionContext::new(tx, machines, storage);
 
     let ops = operations(
@@ -209,8 +221,18 @@ pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocat
     let result = match pool.submit(bundle, "invoke", json!({"name":name,"args":args}), ops) {
         Ok(call) => call.await,
         Err(error) => Err(error),
-    }
-    .map_err(|error| context.call_error(error));
+    };
+    // Keep operational failures distinct until we know whether the receiver
+    // actually refused the write. Mapping to CallError erases overloads,
+    // termination and timeout information.
+    // invoke_export wraps thrown JS receiver errors in Error::Call too.
+    let refused = matches!(
+        &result,
+        Err(engine::Error::JavaScript { .. }
+            | engine::Error::InvalidInput(_)
+            | engine::Error::Call(_))
+    );
+    let result = result.map_err(|error| context.call_error(error));
 
     let tx = context
         .shared
@@ -222,6 +244,12 @@ pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocat
     let mut observed = context.observations.lock().await;
 
     let result = context.result(result, mutation, &observed);
+    // A commit error can have unknown outcome. Only business rejection is
+    // terminal; all failures after entering commit need a receipt lookup.
+    let rejected = (refused && observed.error.is_none())
+        || result
+            .as_ref()
+            .is_ok_and(|value| failure_kind(value).is_some());
     let result = finish_transaction(tx, result, mutation, &mut observed).await;
     if mutation
         && result
@@ -232,11 +260,14 @@ pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocat
         // The metadata is committed; unlink logs any failure without changing the call result.
         let _ = Removed::files(removed).unlink(storage_folder).await;
     }
-    Call {
-        result,
-        reads: std::mem::take(&mut *context.reads.lock().await),
-        conflict: observed.conflict,
-    }
+    (
+        Call {
+            result,
+            reads: std::mem::take(&mut *context.reads.lock().await),
+            conflict: observed.conflict,
+        },
+        rejected,
+    )
 }
 
 type Graph = Option<(Arc<crate::plugins::Loaded>, String)>;
@@ -430,6 +461,9 @@ impl TransactionCalls {
             target
         };
 
+        if target.local_name == "publication:receive" {
+            return Err("publication receivers can only be invoked by the host".into());
+        }
         let child_note = note.enter(name, Some(&target.args), &args)?;
 
         let child_scope = CallScope::default();

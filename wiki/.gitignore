@@ -1,9 +1,6 @@
 .DS_Store
 /node_modules/
-
 .env
 .env.local
-dist
-.source
-src/pages.gen.ts
-.generated
+/dist/
+/.astro/

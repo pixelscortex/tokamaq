@@ -4,41 +4,81 @@ The portable authoring/client layer between TypeScript features and the native
 host. `src/` uses ES2022 only. `tools/` runs on the pinned Bun 1.4.4 build machine,
 not in QuickJS. There is no SDK CLI and no runtime dependency.
 
-## Author a feature
+## Author a feature (v2)
 
 A feature folder contains `schema.ts` (default schema export, optional) and
-TypeScript modules exporting query, mutation or action definitions. Bind builders to the
-schema for table, document and filter types:
+TypeScript modules exporting server or Runner queries, mutations, and actions.
+Every table declares its placement (`.server()`, `.runner()`, or
+`.runner().sync()`), and `createServer(schema)` / `createRunner(schema)` bind
+`ctx.db` to only the tables in that store:
 
 ```ts
 // schema.ts
-import { defineSchema, defineTable, v } from "@tokamaq/sdk";
-export default defineSchema({
-  notes: defineTable({ text: v.string(), done: v.boolean() }),
-});
+import { schema, table, t } from "@tokamaq/sdk";
+
+export const threads = table({
+  title: t.string(),
+  ownerId: t.string(),
+}).server();
+
+export const checkouts = table({
+  threadId: t.id(threads),
+  root: t.string(),
+})
+  .index((f) => [f.threadId])
+  .runner();
+
+export const replies = table({
+  threadId: t.id(threads),
+  text: t.string(),
+  version: t.number(),
+})
+  .index((f) => [f.threadId])
+  .runner()
+  .sync();
+
+export default schema({ threads, checkouts, replies });
 ```
 
 ```ts
-// notes.ts
-import { createFunctions, v } from "@tokamaq/sdk";
-import schema from "./schema";
-const { query, mutation } = createFunctions(schema);
+// threads.ts
+import { createServer, fail, t } from "@tokamaq/sdk";
+import appSchema from "./schema";
 
-export const list = query({
-  args: { done: v.boolean() },
-  handler: (ctx, { done }) => ctx.db.query("notes").where("done", "=", done).order("desc").collect(),
+const server = createServer(appSchema);
+
+export const list = server.query(async (ctx) => {
+  const rows = await ctx.db.threads.order("desc").collect();
+  return rows.filter((row) => row.ownerId === ctx.auth.user.id);
 });
-export const add = mutation({
-  args: { text: v.string() },
-  handler: (ctx, { text }) => ctx.db.insert("notes", { text, done: false }),
+
+export const create = server.mutation({
+  args: { title: t.string() },
+  async handler(ctx, { title }) {
+    const trimmed = title.trim();
+    if (!trimmed) return fail("invalid_title", { message: "Title is required" });
+    return ctx.db.threads.insert({ title: trimmed, ownerId: ctx.auth.user.id });
+  },
 });
 ```
 
-Direct `query` and `mutation` exports also work without schema-bound table
-checking. Validators infer handler/client argument types; arguments default to
-an empty, strict object. `v` supports string, finite number, boolean, null,
-literal, id, file, array, object, optional object fields, union, and any JSON value.
-Validation runs before the handler and names the failing argument path.
+Any plugin with a `.runner().sync()` table must explicitly register a private
+`publication:receive` mutation (`src/server/publication.ts`,
+`export const receive = server.internalMutation(...)`) to authorize incoming
+publications against `ctx.auth.user`. In the window, pair the local Runner
+query and shared server query with `published(local, shared)` and pass it to
+`useQuery`—the runtime and transport own retry and version reconciliation.
+See `PLACEMENT.md` and `ROUTING.md` for the full placement and client-routing
+contracts.
+
+Existing v1 definitions (`defineSchema`, `defineTable`, `v`, `query`,
+`mutation`, `action`, `createFunctions`) remain supported without breaking
+changes. Direct `server.*` / `runner.*` exports also work without schema-bound
+table checking. Validators infer handler/client argument types; arguments
+default to an empty, strict object. `t` (and `v`) supports string, datetime,
+finite number, boolean, null, literal, id, ref (same-store), file, array,
+object, optional object fields, union, and any JSON value. Validation runs
+before the handler and names the failing argument path.
 
 Queries have a read-only `ctx.db` at both the type and runtime levels. Mutations
 also have `insert`, `patch`, `replace`, `delete`. Writes return IDs (insert) or

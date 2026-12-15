@@ -5,7 +5,8 @@ import { assertId, assertJson, assertTable, isPlainObject } from "./values";
 import type { Id, JsonValue } from "./values";
 
 export type ValidatorDescription =
-  | { kind: "string" | "number" | "boolean" | "null" | "any" }
+  | { kind: "string"; format?: "datetime" }
+  | { kind: "number" | "boolean" | "null" | "any" }
   | { kind: "file"; accept: readonly string[]; maxSize: number }
   | { kind: "literal"; value: string | number | boolean | null }
   | { kind: "id" | "ref"; table: string }
@@ -25,7 +26,7 @@ export type TableDocument<T extends TableReference<string>> = T[typeof tableRefe
 
 export interface Validator<T, Optional extends boolean = false> {
   readonly description: ValidatorDescription;
-  readonly optional: Optional;
+  readonly optional: Optional extends true ? true : false | (() => Validator<T, true>);
   readonly _type?: T;
 }
 
@@ -42,7 +43,7 @@ export type Fields = Record<string, Validator<unknown, boolean>>;
 export type Infer<V> = V extends Validator<infer T, boolean> ? T : never;
 
 type OptionalKeys<F extends Fields> = {
-  [K in keyof F]: F[K] extends Validator<unknown, true> ? K : never;
+  [K in keyof F]: F[K] extends { readonly optional: true } ? K : never;
 }[keyof F];
 
 export type ObjectValue<F extends Fields> = keyof F extends never
@@ -207,7 +208,10 @@ function validateScalar(description: ValidatorDescription, value: unknown, path:
       if (typeof value !== "string") fail("file id string");
       return;
     case "string":
-      if (typeof value !== "string") fail("string");
+      if (typeof value !== "string") return fail("string");
+      if (description.format === "datetime" && !isIsoDateTime(value)) {
+        return fail("ISO-8601 datetime string");
+      }
       return;
     case "number":
       if (typeof value !== "number" || !Number.isFinite(value)) fail("finite number");
@@ -234,8 +238,23 @@ function validateScalar(description: ValidatorDescription, value: unknown, path:
   }
 }
 
+function isIsoDateTime(value: string): boolean {
+  return (
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
+
 function validateRef(qualified: string, value: unknown, path: string): void {
   const dot = qualified.lastIndexOf(".");
+  if (dot === -1) {
+    try {
+      assertId(value, qualified);
+      return;
+    } catch {
+      throw new Error(`${path}: expected id of table ${qualified}`);
+    }
+  }
   const owner = qualified.slice(0, dot);
   const table = qualified.slice(dot + 1);
   try {

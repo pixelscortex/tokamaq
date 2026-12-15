@@ -1,4 +1,11 @@
-import type { ClientTransport, JsonValue, SubscriptionEvent, WebSocketTransport } from "@tokamaq/sdk";
+import type {
+  ClientTransport,
+  JsonValue,
+  MachineId,
+  SubscriptionEvent,
+  WebSocketTransport,
+} from "@tokamaq/sdk";
+import { authCaller, functionName, type AuthContext } from "@tokamaq/sdk";
 
 type Observer = (event: SubscriptionEvent<JsonValue>) => void;
 
@@ -34,6 +41,13 @@ function cacheKey(name: string, args: JsonValue): string {
  * or recent threads renders in 0ms without firing redundant Cloud round-trips.
  */
 export class CachedTransport implements ClientTransport {
+  #epoch = 0;
+  #build = "";
+  #identity: ClientTransport["cacheIdentity"];
+  #role?: string;
+  #stopIdentity?: () => void;
+  readonly #onReset = new Set<(plugins?: readonly string[]) => void>();
+  readonly #pluginBuilds = new Map<string, string>();
   readonly #inner: WebSocketTransport;
   readonly #active = new Map<string, ActiveEntry>();
   readonly #idleOrder: string[] = [];
@@ -41,15 +55,117 @@ export class CachedTransport implements ClientTransport {
   readonly #stopPluginListener: () => void;
   #disposed = false;
 
-  constructor(inner: WebSocketTransport) {
+  constructor(inner: WebSocketTransport, workspace?: string, onIdentityChange?: () => void) {
     this.#inner = inner;
-    this.#stopPluginListener = inner.onPluginsChanged(() => {
-      this.#staleValues.clear();
-      // Drop idle warm subscriptions so reloaded plugins re-query cleanly.
-      for (const key of [...this.#idleOrder]) {
-        this.#evictIdle(key);
-      }
+    this.#stopPluginListener = inner.onPluginsChanged(({ plugins, catalog }) => {
+      const { revision } = catalog as { revision?: string };
+      if (!plugins.length && revision && revision === this.#build) return;
+      // A paged notice may not contain the new revision. Never resume against
+      // the previous generation in that case.
+      this.#build = typeof revision === "string" ? revision : "";
+      this.#invalidate(plugins.length ? plugins : undefined);
     });
+    if (workspace) {
+      this.#identity = null;
+      this.#stopIdentity = inner.subscribe(authCaller[functionName], {}, (event) => {
+        const auth = "value" in event ? (event.value as unknown as AuthContext) : null;
+        const before = this.#identity;
+        const after =
+          auth?.user?.id && auth?.device?.id
+            ? { workspace, member: auth.user.id, device: auth.device.id }
+            : null;
+        if (
+          before?.member === after?.member &&
+          before?.device === after?.device &&
+          this.#role === auth?.user?.role
+        )
+          return;
+        this.#identity = after;
+        this.#role = auth?.user?.role;
+        if (before) onIdentityChange?.();
+        this.#invalidate();
+      });
+    }
+  }
+
+  #invalidate(plugins?: readonly string[]) {
+    const changed = plugins && new Set(plugins);
+    const affected = (key: string) => !changed || changed.has(key.split("/", 1)[0]!);
+    if (changed) {
+      for (const id of changed) this.#pluginBuilds.delete(id);
+    } else this.#pluginBuilds.clear();
+    for (const key of this.#staleValues.keys()) if (affected(key)) this.#staleValues.delete(key);
+    for (const entry of this.#active.values()) {
+      if (!affected(entry.key)) continue;
+      entry.hasValue = false;
+      entry.lastValue = undefined;
+      entry.lastError = undefined;
+    }
+    for (const key of [...this.#idleOrder]) if (affected(key)) this.#evictIdle(key);
+    this.#reset(plugins);
+  }
+
+  get cacheIdentity() {
+    return this.#identity;
+  }
+
+  matches(auth: AuthContext) {
+    return Boolean(
+      this.#identity &&
+      auth?.user?.id === this.#identity.member &&
+      auth?.device?.id === this.#identity.device &&
+      auth?.user?.role === this.#role,
+    );
+  }
+
+  /** The catalog revision covers all plugin builds, including dependencies. */
+  cacheBuild(name?: string) {
+    if (!name) return this.#build;
+    const owner = name.split("/", 1)[0]!;
+    if (!this.#pluginBuilds.has(owner)) this.#pluginBuilds.set(owner, this.#build);
+    return this.#pluginBuilds.get(owner)!;
+  }
+
+  setBuild(revision: string) {
+    if (revision === this.#build) return;
+    this.#build = revision;
+    this.#invalidate();
+  }
+
+  get cacheEpoch() {
+    return this.#epoch;
+  }
+
+  onCacheReset(listener: (plugins?: readonly string[]) => void) {
+    this.#onReset.add(listener);
+    return () => {
+      this.#onReset.delete(listener);
+    };
+  }
+
+  #reset(plugins?: readonly string[]) {
+    if (!plugins) this.#epoch++;
+    for (const listener of this.#onReset) {
+      try {
+        listener(plugins);
+      } catch {
+        /* One plugin cannot prevent another from dropping protected values. */
+      }
+    }
+  }
+
+  // Keep the workspace cache out of targeted reads and producer authorization.
+  // These must never reuse another device's result or an old grant.
+  runnerCall(kind: "query" | "mutation", name: string, args: JsonValue, on: MachineId) {
+    return this.#inner.runnerCall(kind, name, args, on);
+  }
+
+  subscribeRunner(name: string, args: JsonValue, observer: Observer, on: MachineId) {
+    return this.#inner.subscribeRunner(name, args, observer, on);
+  }
+
+  subscribeFresh(name: string, args: JsonValue, observer: Observer) {
+    return this.#inner.subscribe(name, args, observer);
   }
 
   query(name: string, args: JsonValue): Promise<JsonValue> {
@@ -83,7 +199,13 @@ export class CachedTransport implements ClientTransport {
           : null;
       if (snapshot) {
         queueMicrotask(() => {
-          if (entry && !entry.terminated && entry.observers.has(onEvent)) {
+          if (
+            !entry.terminated &&
+            entry.observers.has(onEvent) &&
+            ("value" in snapshot
+              ? entry.hasValue && entry.lastValue === snapshot.value
+              : entry.lastError === snapshot.error)
+          ) {
             onEvent(snapshot);
           }
         });
@@ -119,6 +241,9 @@ export class CachedTransport implements ClientTransport {
           created.lastError = undefined;
           this.#rememberStale(key, event.value);
         } else {
+          this.#staleValues.delete(key);
+          created.hasValue = false;
+          created.lastValue = undefined;
           created.lastError = event.error;
           if (event.terminal) {
             created.terminated = true;
@@ -140,7 +265,12 @@ export class CachedTransport implements ClientTransport {
     if (!deliveredSynchronously && created.hasValue && created.observers.has(onEvent)) {
       const staleSnapshot = created.lastValue as JsonValue;
       queueMicrotask(() => {
-        if (!deliveredSynchronously && !created.terminated && created.observers.has(onEvent)) {
+        if (
+          !deliveredSynchronously &&
+          created.hasValue &&
+          !created.terminated &&
+          created.observers.has(onEvent)
+        ) {
           onEvent({ value: staleSnapshot });
         }
       });
@@ -153,7 +283,12 @@ export class CachedTransport implements ClientTransport {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#stopPluginListener();
+    this.#stopIdentity?.();
+    this.#identity = null;
+    this.#reset();
+    this.#onReset.clear();
     for (const entry of this.#active.values()) {
+      entry.terminated = true;
       if (entry.idleTimer !== undefined) clearTimeout(entry.idleTimer);
       try {
         entry.stopUpstream();

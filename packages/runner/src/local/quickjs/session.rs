@@ -114,6 +114,9 @@ struct Pending {
 }
 
 struct Bridge {
+    parents: Vec<(String, String)>,
+    budget: engine::HookBudget,
+    grant: Option<Arc<crate::local::database::Grant>>,
     leases: Arc<Leases>,
     retiring: CancellationToken,
     source_retiring: Option<CancellationToken>,
@@ -133,6 +136,52 @@ struct WindowUpstream {
 }
 
 impl Bridge {
+    fn window_scope(&self) -> Self {
+        let Upstream::Window(window) = &self.upstream else {
+            unreachable!("window connection")
+        };
+        Self {
+            parents: self.parents.clone(),
+            budget: self.budget.clone(),
+            grant: self.grant.clone(),
+            leases: self.leases.clone(),
+            retiring: self.retiring.clone(),
+            source_retiring: None,
+            upstream: Upstream::Window(window.clone()),
+        }
+    }
+
+    fn child(&self, parent: String, hash: String, lease: &Lease) -> Self {
+        let mut next = self.window_scope();
+        next.parents.push((parent, hash));
+        next.retiring = lease.retiring.clone();
+        next
+    }
+
+    async fn revoked(&self, plugin: &str) {
+        if let Some(grant) = &self.grant {
+            if let Ok(scope) = grant.scope(plugin) {
+                scope.cancelled().await;
+            }
+        } else {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    fn authorize(&self, build: &Artifact, message: &mut Value) -> Result<(), String> {
+        if let Some(grant) = &self.grant {
+            let name = message["fn"].as_str().ok_or("Missing action name")?;
+            grant.allow_action(build, name)?;
+            if !message["hooks"].is_null() {
+                return Err("Direct action cannot supply a hook plan".into());
+            }
+            // The continuation for a direct root originates
+            // in the native host, never in the window.
+            message.as_object_mut().expect("invoke").remove("note");
+        }
+        Ok(())
+    }
+
     async fn retired(&self) {
         if let Some(source) = &self.source_retiring {
             tokio::select! {
@@ -262,15 +311,18 @@ pub(crate) async fn connection(
     pool: &Pool,
     build: Artifact,
     workspace: String,
+    grant: Option<Arc<crate::local::database::Grant>>,
 ) -> Result<(), String> {
     let (output, mut outgoing) = mpsc::channel(WORKER_CAPACITY);
     if workspace.len() > 2048 {
         return Err("Invalid plugin process workspace".into());
     }
-    let workspace: Arc<str> = workspace.into();
     let window = Arc::new(WindowUpstream::new(output));
     let bridge = Arc::new(Bridge {
-        leases: Arc::new(Leases::new(pool, workspace)),
+        parents: Vec::new(),
+        budget: engine::HookBudget::default(),
+        grant,
+        leases: Arc::new(Leases::new(pool, workspace.into())),
         retiring: CancellationToken::new(),
         source_retiring: None,
         upstream: Upstream::Window(window.clone()),
@@ -285,16 +337,18 @@ pub(crate) async fn connection(
     .await?;
     loop {
         tokio::select! {
+            () = bridge.revoked(&build.id) => return Err("Runner binding expired".into()),
             () = pool.stopping.cancelled() => return Ok(()),
             // The window is the authority on the remote workspace catalog.
             request = receive(socket) => match request? {
-                Some(Request::Write { message }) => {
+                Some(Request::Write { mut message }) => {
                     if serde_json::to_vec(&message).map_err(|e| e.to_string())?.len() >= WORKER_FRAME_BYTES {
                         return Err("Plugin process message exceeds 1 MiB".into());
                     }
                     let id = frame_id(&message["id"])?;
                     match message["type"].as_str() {
                         Some("invoke") if message.get("contract").is_none() => {
+                            bridge.authorize(&build,&mut message)?;
                             if message["action"] != true {
                                 send(socket, result(id, Some("local() was removed: rebuild the plugin with action({ on: \"caller\" })"), Value::Null)).await?;
                                 continue;
@@ -310,7 +364,7 @@ pub(crate) async fn connection(
                                 Ok(lease) => {
                                     let cancel = CancellationToken::new();
                                     active.insert(id, cancel.clone());
-                                calls.spawn(root_call(pool.clone(), bridge.clone(), id, lease, message, cancel));
+                                    calls.spawn(root_call(pool.clone(), bridge.clone(), id, lease, message, cancel));
                                 }
                                 Err(error) => send(socket, result(id, Some(&error), Value::Null)).await?,
                             }
@@ -328,7 +382,7 @@ pub(crate) async fn connection(
                 Some(Request::Retire { artifact }) => bridge.retire(&build, artifact),
                 Some(Request::Load { .. }) => return Err("Plugin processes do not load other plugins".into()),
                 Some(Request::Close) | None => return Ok(()),
-                Some(Request::Start { .. }) => return Err("Plugin process already started".into()),
+                Some(Request::Start { .. } | Request::Bind { .. }) => return Err("Plugin process already started".into()),
             },
             Some(frame) = outgoing.recv() => send(socket, frame).await?,
             Some(completed) = calls.join_next() => {
@@ -365,6 +419,9 @@ pub(crate) async fn action(
     let lease = leases.get(&artifact).map_err(unavailable)?;
     let connected = action.upstream.is_connected();
     let bridge = Bridge {
+        parents: Vec::new(),
+        budget: engine::HookBudget::default(),
+        grant: pool.databases.current(&leases.workspace),
         leases,
         retiring: lease.retiring.clone(),
         source_retiring: Some(action.retiring),
@@ -403,6 +460,8 @@ async fn root_call(
     frame: Value,
     cancel: CancellationToken,
 ) -> (u64, Result<Value, String>) {
+    let mut bridge = bridge.window_scope();
+    bridge.budget = engine::HookBudget::default();
     let label = format!("Plugin {} caller action cancelled", lease.build.id);
     let response = tokio::select! {
         biased;
@@ -433,7 +492,12 @@ async fn invoke_root(
     lease: &Arc<Lease>,
     mut frame: Value,
 ) -> Result<Value, String> {
-    let (plan, continuation) = root_action_frame(&mut frame);
+    let name = format!(
+        "{}/{}",
+        lease.build.id,
+        frame["fn"].as_str().ok_or("Missing action name")?
+    );
+    let (plan, mut continuation) = root_action_frame(bridge, &name, &mut frame);
     let _slot = pool
         .actions
         .try_acquire()
@@ -456,11 +520,11 @@ async fn invoke_root(
 
     let plan: server::RunnerHookPlan =
         serde_json::from_value(plan).map_err(|error| error.to_string())?;
-    let name = format!(
-        "{id}/{}",
-        frame["fn"].as_str().ok_or("Missing action name")?
-    );
     let args = frame["args"].take();
+    if bridge.grant.is_some() {
+        continuation = plan.direct_note(&continuation, &args);
+        frame["threadId"] = continuation["thread"].clone();
+    }
     let value = plan
         .invoke(
             &name,
@@ -506,8 +570,8 @@ async fn invoke_root(
     })
 }
 
-fn root_action_frame(frame: &mut Value) -> (Value, Value) {
-    let plan = frame["hooks"].take();
+fn root_action_frame(bridge: &Bridge, name: &str, frame: &mut Value) -> (Value, Value) {
+    let mut plan = frame["hooks"].take();
     let continuation = frame["note"].clone();
     if let Some(fields) = frame.as_object_mut() {
         fields.remove("hooks");
@@ -525,6 +589,13 @@ fn root_action_frame(frame: &mut Value) -> (Value, Value) {
             fields.insert("threadId".into(), note["thread"].clone());
         } else {
             fields.remove("actionDepth");
+        }
+    }
+    if let Some(grant) = &bridge.grant {
+        // The native grant, never a JS message, determines which hooks run.
+        plan = grant.hook_plans.get(name).cloned().unwrap_or(Value::Null);
+        if !bridge.parents.is_empty() {
+            frame["admittedAction"] = json!(true);
         }
     }
     (plan, continuation)
@@ -576,6 +647,24 @@ async fn window_hook(
     let artifact: Artifact = serde_json::from_value(artifact)
         .map_err(|_| server::runner_action_artifact_unavailable())?;
     let lease = bridge.leases.get(&artifact)?;
+    let child;
+    let bridge = if let Some(grant) = &bridge.grant {
+        if !bridge.budget.take() {
+            return Err(engine::CallError {
+                message: "delegated module count budget exceeded".into(),
+                details: None,
+                limit: Some(engine::CallLimit::Modules),
+                kind: None,
+            });
+        }
+        let target = input["target"].as_str().ok_or("Missing hook target")?;
+        let action = target.split('#').next().ok_or("Missing hook owner")?;
+        let parent = grant.artifact(owner)?;
+        child = bridge.child(action.to_owned(), parent.code_hash, &lease);
+        &child
+    } else {
+        bridge
+    };
     if let Some(scope) = note["hookScope"].as_u64()
         && let Upstream::Window(window) = &bridge.upstream
     {
@@ -940,6 +1029,8 @@ enum CallUpstream<'a> {
 }
 
 struct CallRoute<'a> {
+    scope: String,
+    action: Option<&'a str>,
     pool: &'a Pool,
     bridge: &'a Bridge,
     root: u64,
@@ -990,6 +1081,8 @@ impl<'a> CallRoute<'a> {
             }
         };
         Ok(Self {
+            scope: uuid::Uuid::new_v4().to_string(),
+            action: frame["fn"].as_str(),
             pool,
             bridge,
             root,
@@ -1056,6 +1149,9 @@ impl<'a> CallRoute<'a> {
                 if let Some(plugin) = frame["plugin"].as_str() {
                     request["plugin"] = json!(plugin);
                 }
+                if let Some(caller) = frame.get("nativeCaller") {
+                    request["nativeCaller"] = caller.clone();
+                }
                 self.attach_continuation(&mut request, false);
                 match connection.request(request, self.root, here).await? {
                     Reply::Result(value) if value["error"].is_null() => Ok(value["value"].clone()),
@@ -1097,6 +1193,178 @@ impl<'a> CallRoute<'a> {
         }
     }
 
+    /// Native-only continuation. No arguments, including paths, MCP secrets
+    /// or local action results, pass through the workspace or the window.
+    async fn nested_action(
+        &self,
+        grant: &Arc<crate::local::database::Grant>,
+        root: &Artifact,
+        name: &str,
+        args: &Value,
+    ) -> Result<Value, String> {
+        let (plugin, method) = name.split_once('/').ok_or("Invalid action name")?;
+        let depth = next_call_depth(self.action_depth + self.ancestors.len() - 1, name)?;
+        let build = grant.artifact(plugin)?;
+        let lease = self.bridge.leases.get(&build)?;
+        let action = self.action.ok_or("Missing root action")?;
+        let bridge = self.bridge.child(
+            format!("{}/{action}", root.id),
+            root.code_hash.clone(),
+            &lease,
+        );
+        let frame = json!({
+            "type":"invoke", "fn":method, "args":args,
+            "note":{"thread":self.thread.get(), "depth":depth},
+        });
+        let result = Box::pin(invoke_root(self.pool, &bridge, self.root, &lease, frame)).await?;
+        Ok(match action_value(result) {
+            Ok(value) => json!({"value":value}),
+            Err(error) => json!({"error":error.details.unwrap_or_else(||json!(error.message))}),
+        })
+    }
+
+    async fn direct_operation(
+        &self,
+        grant: &Arc<crate::local::database::Grant>,
+        host: &Host,
+        name: String,
+        frame: &mut Value,
+    ) -> Result<Option<Value>, String> {
+        if name == "plugin.call" && frame["payload"]["kind"] == "action" && !grant.embedded() {
+            let target = frame["payload"]["name"]
+                .as_str()
+                .ok_or("Missing action name")?;
+            let route = grant
+                .nested
+                .get(&host.build.id)
+                .and_then(|actions| actions.get(target));
+            match route {
+                Some(server::protocol::ActionTarget::Caller) => {
+                    return self
+                        .nested_action(grant, &host.build, target, &frame["payload"]["args"])
+                        .await
+                        .map(Some);
+                }
+                Some(server::protocol::ActionTarget::Server) => {}
+                _ => return Ok(None),
+            }
+        }
+        let call = server::machine_wire::RunnerOperation {
+            parents: self.bridge.parents.clone(),
+            plugin: host.build.id.clone(),
+            build: host.build.code_hash.clone(),
+            root: self.action.ok_or("Missing root action")?.to_owned(),
+            thread: self.thread.get().cloned(),
+            depth: self.action_depth + self.ancestors.len() - 1,
+            name,
+            payload: frame["payload"].take(),
+        };
+        grant.workspace_operation(&host.build, call).await.map(Some)
+    }
+
+    async fn granted_operation(
+        &self,
+        host: &Host,
+        frame: &mut Value,
+        invocation: &Invocation<'_>,
+    ) -> Result<Option<Value>, String> {
+        if let Some(grant) = &self.bridge.grant {
+            if grant.owns_operation(frame) {
+                return grant
+                    .operation(&host.build, frame, &self.scope)
+                    .await
+                    .map(Some);
+            }
+            if frame["name"] == "plugin.call"
+                && frame["payload"]["kind"] == "action"
+                && frame["payload"]["on"] == "server"
+                && let Some(target) = frame["payload"]["name"].as_str()
+                && grant
+                    .nested
+                    .get(&host.build.id)
+                    .and_then(|actions| actions.get(target))
+                    == Some(&server::protocol::ActionTarget::Server)
+            {
+                // Explicit server placement may only confirm a server action
+                // already admitted for this caller. Never retarget a local one.
+                frame["payload"]
+                    .as_object_mut()
+                    .expect("action payload")
+                    .remove("on");
+            }
+            if grant.auth.user.role == server::identity::Role::Owner
+                && matches!(self.upstream, CallUpstream::Window { .. })
+                && matches!(
+                    invocation,
+                    Invocation::Root | Invocation::WindowAction { .. }
+                )
+                && frame["payload"].get("on").is_none()
+                && let Some(
+                    name @ ("plugin.call" | "functions.list" | "functions.call"
+                    | "callerGrant.mint" | "callerGrant.revoke"),
+                ) = frame["name"].as_str()
+            {
+                return self
+                    .direct_operation(grant, host, name.to_owned(), frame)
+                    .await;
+            }
+            if frame["name"] == "auth.current"
+                && matches!(self.upstream, CallUpstream::Window { .. })
+            {
+                let mut auth = json!(grant.auth);
+                if frame["payload"]["call"] != true {
+                    return Ok(Some(json!({"value": auth})));
+                }
+                self.attach_continuation(frame, true);
+                if let Invocation::WindowAction { plan, .. } = invocation {
+                    auth["hookPoints"] = json!(plan.point_names().collect::<Vec<_>>());
+                }
+                auth["depth"] = json!(self.action_depth + self.ancestors.len() - 1);
+                if let Some(thread) = self.thread.get() {
+                    auth["threadId"] = json!(thread);
+                }
+                return Ok(Some(json!({"value":auth})));
+            }
+        } else if frame["name"] == "runner.flush"
+            || (frame["name"] == "plugin.call" && frame["payload"]["placement"] == "runner")
+            || (frame["name"] == "plugin.call"
+                && self
+                    .pool
+                    .databases
+                    .current(&self.bridge.leases.workspace)
+                    .is_some_and(|g| g.owns_operation(frame)))
+        {
+            return Err("Runner database requires an authenticated binding".into());
+        }
+        Ok(None)
+    }
+
+    fn identify_caller(
+        &self,
+        host: &Host,
+        frame: &mut Value,
+        invocation: &Invocation<'_>,
+    ) -> Result<(), String> {
+        // Only a native nested dispatch can establish a new root identity
+        // on the outer action's socket. Never forward a plugin's own claim.
+        frame
+            .as_object_mut()
+            .ok_or("Malformed operation")?
+            .remove("nativeCaller");
+        if !self.bridge.parents.is_empty()
+            && matches!(
+                invocation,
+                Invocation::Root | Invocation::WindowAction { .. }
+            )
+        {
+            frame["plugin"] = json!(host.build.id);
+            frame["nativeCaller"] = json!(host.build);
+        } else if frame["plugin"].is_null() && self.ancestors.len() > 1 {
+            frame["plugin"] = json!(host.build.id);
+        }
+        Ok(())
+    }
+
     async fn operation(
         &self,
         here: &Peer,
@@ -1106,9 +1374,10 @@ impl<'a> CallRoute<'a> {
     ) -> Result<Value, String> {
         let host = &here.host;
         host.authorize(&frame["plugin"])?;
-        if frame["plugin"].is_null() && self.ancestors.len() > 1 {
-            frame["plugin"] = json!(host.build.id);
+        if let Some(value) = self.granted_operation(host, &mut frame, invocation).await? {
+            return Ok(value);
         }
+        self.identify_caller(host, &mut frame, invocation)?;
         if let Some(name @ ("storage.uploadFile" | "storage.downloadTo")) = frame["name"].as_str() {
             return Ok(self.transfer(&host.build, &frame, name).await);
         }
@@ -1406,12 +1675,17 @@ mod tests {
         let (output, _) = mpsc::channel(1);
         let window = Arc::new(WindowUpstream::new(output));
         let bridge = Bridge {
+            parents: Vec::new(),
+            budget: engine::HookBudget::default(),
+            grant: None,
             leases: Arc::new(Leases::new(&pool, "".into())),
             retiring: CancellationToken::new(),
             source_retiring: None,
             upstream: Upstream::Window(window.clone()),
         };
         let route = CallRoute {
+            scope: uuid::Uuid::new_v4().to_string(),
+            action: None,
             pool: &pool,
             bridge: &bridge,
             root: 1,
@@ -1461,6 +1735,9 @@ mod tests {
         let (output, _) = mpsc::channel(1);
         let window = Arc::new(WindowUpstream::new(output));
         let bridge = Bridge {
+            parents: Vec::new(),
+            budget: engine::HookBudget::default(),
+            grant: None,
             leases: Arc::new(Leases::new(&pool, "".into())),
             retiring: CancellationToken::new(),
             source_retiring: None,

@@ -55,6 +55,13 @@ module globals are not persistent state. There is no deploy/swap protocol or
 compiled-module cache to coordinate across workers. Share the source and parsed
 source map, not JS handles.
 
+Within one transaction QuickJS retains every ESM it loads. The SDK's
+`transactions.js` exposes a versioned factory so repeated delegated calls
+reuse compiled code but instantiate fresh plugin variables and child random
+streams. Hook and trigger stages keep their own shared namespace, separate
+from delegates. Older bundles still load once per delegation; rebuild them
+to benefit from the lower memory use. Call, depth and heap limits are unchanged.
+
 The host object is injected only into the export, never exposed globally during
 module loading. Its Rust closure captures a unique invocation lease, with a fixed
 deadline and one-way retirement. It does not look up the worker's current lease.

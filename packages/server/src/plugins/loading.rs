@@ -206,7 +206,12 @@ impl Loaded {
                 Some(value) => value.clone(),
                 None => crate::service::inspect(pool, bundle.clone()).await?,
             };
-            validate_exports(id, &artifact.manifest, &inspected)?;
+            let runner = match artifact.runner_transactions()? {
+                Some(bundle) => Some(crate::service::inspect(pool, bundle).await?),
+                None => None,
+            };
+            validate_placement(id, &artifact.manifest, &inspected, runner.as_ref())?;
+            validate_exports(id, &artifact.manifest, &inspected, runner.as_ref())?;
             validate_maintenance(artifact, Some(&inspected.kinds))?;
             let space = DataSpace::plugin(id).map_err(|e| invalid(e.to_string()))?;
             let (source, inspect_source) = if inspected
@@ -672,7 +677,7 @@ impl Loaded {
             .ok_or_else(|| "Unknown public function".into())
     }
 
-    fn window_callable(&self, target: &Target) -> bool {
+    pub(crate) fn window_callable(&self, target: &Target) -> bool {
         target.visibility == Visibility::Public && !self.scheduler_only(target)
     }
 
@@ -780,13 +785,98 @@ fn client_descriptors(
         .collect()
 }
 
+/// Verify both databases before activating either. Only the server bundle is
+/// registered in Loaded.targets; the Runner artifact is dispatched by its hash.
+fn validate_placement(
+    id: &str,
+    manifest: &Manifest,
+    server: &InspectedBundle,
+    runner: Option<&InspectedBundle>,
+) -> Result<(), Error> {
+    let v2 = manifest.format_version == 2;
+    let schema = &server.descriptor["schema"];
+    if v2 != (schema["version"] == 2)
+        || (v2 && server.descriptor["placement"] != "server")
+        || (!v2 && server.descriptor.get("placement").is_some())
+    {
+        return Err(invalid(format!(
+            "Incompatible artifact and schema versions for {id}"
+        )));
+    }
+    for function in server.descriptor["functions"]
+        .as_array()
+        .expect("inspected")
+    {
+        let Some(placement) = function.get("placement") else {
+            continue;
+        };
+        let valid = match (function["kind"].as_str(), placement.as_str()) {
+            (Some("action"), Some("runner")) => function["on"] == "caller",
+            (Some("action"), Some("server")) => function["on"] == "server",
+            (Some("query" | "mutation"), Some("server")) => true,
+            _ => false,
+        };
+        if !v2 || !valid {
+            return Err(invalid(format!(
+                "Invalid server function placement in {id}: {} (placement={placement}, on={})",
+                function["name"], function["on"]
+            )));
+        }
+    }
+    if let Some(runner) = runner {
+        if runner.descriptor["placement"] != "runner"
+            || runner.descriptor["schema"] != *schema
+            || !manifest.runner_functions.iter().eq(runner.kinds.keys())
+        {
+            return Err(invalid(format!(
+                "Runner database descriptor mismatch for {id}"
+            )));
+        }
+        for function in runner.descriptor["functions"]
+            .as_array()
+            .expect("inspected")
+        {
+            let name = function["name"].as_str().expect("inspected");
+            if function["placement"] != "runner"
+                || runner.kinds[name] == FunctionKind::Action
+                || server.kinds.contains_key(name)
+                || manifest.public_runner_functions.contains(name)
+                    != (runner.visibility[name] == Visibility::Public)
+            {
+                return Err(invalid(format!(
+                    "Invalid Runner function placement or visibility: {id}/{name}"
+                )));
+            }
+        }
+    }
+    if v2
+        && schema["tables"]
+            .as_object()
+            .is_some_and(|tables| tables.values().any(|t| t.get("sync").is_some()))
+        && (server.kinds.get("publication:receive") != Some(&FunctionKind::Mutation)
+            || server.visibility.get("publication:receive") != Some(&Visibility::Internal))
+    {
+        return Err(invalid(format!(
+            "Published tables in {id} require an internal publication:receive mutation"
+        )));
+    }
+    Ok(())
+}
+
 fn validate_exports(
     id: &str,
     manifest: &Manifest,
     inspected: &crate::service::InspectedBundle,
+    runner: Option<&InspectedBundle>,
 ) -> Result<(), Error> {
+    let visibility = |name: &str| {
+        inspected
+            .visibility
+            .get(name)
+            .or_else(|| runner.and_then(|db| db.visibility.get(name)))
+    };
     for name in &manifest.public_functions {
-        let explanation = match inspected.visibility.get(name) {
+        let explanation = match visibility(name) {
             Some(Visibility::Public) => continue,
             Some(Visibility::Internal) => "is internal and cannot be exported",
             Some(Visibility::PluginOnly) => "is plugin-only and cannot be exported to windows",
@@ -795,7 +885,7 @@ fn validate_exports(
         return Err(invalid(format!("Function {id}/{name} {explanation}")));
     }
     for name in &manifest.plugin_functions {
-        if inspected.visibility.get(name) != Some(&Visibility::PluginOnly) {
+        if visibility(name) != Some(&Visibility::PluginOnly) {
             return Err(invalid(format!("Missing plugin-only function {id}/{name}")));
         }
     }
@@ -815,4 +905,68 @@ fn validate_maintenance(
         return Err(invalid("Maintenance entry must name a private mutation"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    fn descriptor(placement: &str, function: Value, visibility: Visibility) -> InspectedBundle {
+        let name = function["name"].as_str().unwrap().to_owned();
+        let kind = FunctionKind::from_wire(&function["kind"]).unwrap();
+        InspectedBundle {
+            descriptor: json!({"placement":placement,"schema":{"version":2,"tables":{}}, "functions":[function]}),
+            kinds: BTreeMap::from([(name.clone(), kind)]),
+            visibility: BTreeMap::from([(name, visibility)]),
+        }
+    }
+
+    #[test]
+    fn runner_manifest_must_match_the_inspected_partitions() {
+        let mut manifest: Manifest = serde_json::from_value(json!({
+            "formatVersion":2, "plugin":{"id":"fixture","version":"1.0.0"}, "hashes":{},
+            "entries":{
+                "server":{"code":"bundle.js","map":"bundle.js.map","api":"api.ts"},
+                "runnerDb":{"code":"runner-db.js","map":"runner-db.js.map","api":"api.ts"}
+            },
+            "runnerFunctions":["local:read"],"publicRunnerFunctions":["local:read"]
+        }))
+        .unwrap();
+        assert!(manifest.validate().is_ok());
+        let mut server = descriptor(
+            "server",
+            json!({"name":"thread:list","kind":"query","placement":"server"}),
+            Visibility::Public,
+        );
+        let mut runner = descriptor(
+            "runner",
+            json!({"name":"local:read","kind":"query","placement":"runner"}),
+            Visibility::Public,
+        );
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_ok());
+        manifest.format_version = 1;
+        assert!(manifest.validate().is_err());
+        manifest.format_version = 2;
+        runner
+            .visibility
+            .insert("local:read".into(), Visibility::Internal);
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_err());
+        runner
+            .visibility
+            .insert("local:read".into(), Visibility::Public);
+        server.descriptor["functions"][0]["placement"] = json!("runner");
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_err());
+        server.descriptor["functions"][0]["placement"] = json!("server");
+        server.descriptor["schema"]["tables"]["replies"] = json!({"placement":"runner","sync":{}});
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_err());
+        runner.descriptor["schema"] = server.descriptor["schema"].clone();
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_err());
+        server
+            .kinds
+            .insert("publication:receive".into(), FunctionKind::Mutation);
+        server
+            .visibility
+            .insert("publication:receive".into(), Visibility::Internal);
+        assert!(validate_placement("fixture", &manifest, &server, Some(&runner)).is_ok());
+    }
 }

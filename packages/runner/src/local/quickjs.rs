@@ -50,6 +50,7 @@ type Slots = HashMap<Artifact, Entry>;
 
 #[derive(Clone)]
 pub(crate) struct Pool {
+    pub(crate) databases: super::database::Databases,
     plugins: Arc<PathBuf>,
     cache_root: Arc<PathBuf>,
     remote_source: Arc<Mutex<Option<RemotePluginSource>>>,
@@ -274,6 +275,7 @@ impl Pool {
         }
         let cache_root = Arc::new(app_data.join("plugin-cache"));
         let pool = Self {
+            databases: super::database::Databases::new(plugins.clone(), app_data, stopping.clone()),
             plugins,
             cache_root,
             remote_source: Arc::new(Mutex::new(None)),
@@ -293,13 +295,14 @@ impl Pool {
         *lock(&self.remote_source) = source;
     }
 
-    fn remote_source(&self) -> Option<RemotePluginSource> {
+    pub(crate) fn remote_source(&self) -> Option<RemotePluginSource> {
         lock(&self.remote_source).clone()
     }
 
     pub(super) async fn wait(&self) {
         self.tasks.close();
         self.tasks.wait().await;
+        self.databases.close().await;
     }
 
     pub(super) fn observe(
@@ -321,6 +324,7 @@ impl Pool {
                     break;
                 };
                 if matches!(event, server::Event::PluginChanged { .. }) {
+                    pool.databases.embedded(leases.workspace.clone(), &server);
                     pool.reconcile(&server, &mut previous, &leases).await;
                 }
             }

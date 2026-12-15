@@ -1,0 +1,48 @@
+---
+title: "useMutation"
+description: "Give immediate feedback without confusing a predicted change with a confirmed write."
+---
+
+The hook receives a generated mutation reference. Its placement tells the host which database owns the write. A Runner mutation also accepts `{ on: machineId }`. This is [Plugin API v2](/docs/today); v1 calls `client.mutation(ref, args)`.
+
+```ts title="src/client/ThreadPanel.tsx"
+import { useMutation } from "@tokamaq/sdk/solid";
+
+const archive = useMutation(api.threads.archive);
+await archive({ id: threadId() });
+```
+
+The promise resolves after commit. A failure rejects and stays in `archive.error`; `archive.pending` is true while a call is in flight. Surface the reason beside the control that triggered it.
+
+## An optimistic archive
+
+Hide the row immediately while the server checks the request. This example assumes `threads.open` returns a list of unarchived threads and takes no arguments.
+
+```ts title="src/client/Inbox.tsx"
+const threads = useQuery(api.threads.open);
+
+const archive = useMutation(api.threads.archive).optimistic((cache, { id }) => {
+  cache.update(api.threads.open, (rows) => rows.filter((row) => row._id !== id));
+});
+```
+
+The callback is a temporary projection over cached data. It does not write to the database. Keep it pure: the host may need to apply it again as confirmed values arrive.
+
+## Two pending writes
+
+Suppose you archive A, then B, before either reply arrives. The server accepts B but rejects A because your access changed.
+
+1. Begin with the latest authorized list.
+2. Apply each pending change separately. Both rows disappear.
+3. When B is confirmed, keep it archived in the confirmed result.
+4. Remove A’s rejected change. If A is still readable, it returns to the list.
+
+Restoring a snapshot of the whole list would incorrectly resurrect B. No optimistic callback should grant access or reveal previously unreadable records.
+
+## When to skip prediction
+
+[Text produced by a local agent](/docs/routing#show-each-word-once) is already real. Render the published reply once. Tokamaq tracks whether the workspace has accepted it.
+
+For a same-machine Runner, prefer the actual local commit. A Runner on another computer may benefit from the same optimistic treatment as a remote server. The word “Runner” alone tells you nothing about network latency.
+
+Skip prediction when the server assigns an unpredictable result or a command has irreversible effects. Show pending feedback instead. Nothing retries a mutation for you: if a reply is lost, refresh the authoritative result before retrying a non-idempotent command.

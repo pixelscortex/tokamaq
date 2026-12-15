@@ -1,0 +1,463 @@
+{
+  "scope": "Offline, synthetic, same-device local workspace. No deployment, no production data, no hosted migration.",
+  "inputs": {
+    "binaries": {
+      "tokamaq-runner": "d271ae0548e085fe0fb6e26a455c9c282e03206d815e2815cde27ad96283f4bd",
+      "tokamaq-plugin-host": "71f5eb0017194891cdc62d8d8d8d631ee474c49477f98e0131d88426a52b40f4",
+      "tokamaq-server": "835271f2173361b15a1d7adbf5673162637997f73ffa50f1b1d0f2c4428707d9",
+      "tokamaq-plugin-cutover": "b7805d7e89c73f158822aa9fdf3297a3123b70f0e6d45f816dd1adb29b9e0c57",
+      "tokamaq-publications": "a388e6e44d5cdfd873b73d2f8b276cf759d73c6ca0040990d6bcfdf467645a33"
+    },
+    "tokamaq": {
+      "baseRevision": "a6f833cbf9a8957753fbaa01de2fbed8a0fd30df",
+      "containsWorkingTreeChanges": true,
+      "files": 1115,
+      "snapshotSHA256": "4c57bc93e8e37d5dc6a53e75ec6beacc7f18b2557fd3a80f94187db50cb84efc"
+    },
+    "plugins-src": {
+      "baseRevision": "a32f0a1feb225cbb788960d5f74cc4864052c37d",
+      "containsWorkingTreeChanges": true,
+      "files": 694,
+      "snapshotSHA256": "c9847117c20454a81621ad1bfe317daa43def20cdf16d43e8cb6e5c47b1cee60"
+    }
+  },
+  "independentBuild": {
+    "toolchain": "Bun 1.4.4, frozen offline runtime lockfile",
+    "pluginBuilds": 10,
+    "launchTsconfigs": 24,
+    "generatedReferenceDiffs": 0,
+    "receiptSha256": "e97330e53766166015cb6a960048df7b8f3e7055a9307426464ba827e323d918",
+    "rehearsal": "Passed: clean launch, refused unapproved path, v1\u2192v2 history, stale client, rollback, reinstall, stale rollback, stale runtime and contract mismatch.",
+    "standaloneRunnerLaunch": "Fresh launch via ./launch-disposable.sh: 10/10 matching plugins on loopback; no skipped plugins or problems.\nRunner stopped cleanly; test directory removed.",
+    "launchScriptSHA256": "7d0f67db1d078cbcb8c255a01e840c7f9b4f222983568878a0816ec4e0b00de1"
+  },
+  "matrix": {
+    "sdk": {
+      "version": "0.1.0-dev.1",
+      "source": "656ce9020bdf85ae1e60660639184c23c3fea5a58017354c8b499e0d2bf478f3",
+      "tools": "1e19f722ec9cf92ca95b5900fab74569c0d49852b480f203da9300384615f00f"
+    },
+    "builds": {
+      "tokamaq-server": "835271f2173361b15a1d7adbf5673162637997f73ffa50f1b1d0f2c4428707d9",
+      "tokamaq-runner": "d271ae0548e085fe0fb6e26a455c9c282e03206d815e2815cde27ad96283f4bd",
+      "tokamaq-plugin-host": "71f5eb0017194891cdc62d8d8d8d631ee474c49477f98e0131d88426a52b40f4"
+    },
+    "plugins": {
+      "agent-proxy": {
+        "version": "0.2.1",
+        "format": 2,
+        "permissions": [
+          "env:TOKAMAQ_AGENT_PROXY_ADDRESSES",
+          "net:claude.ai",
+          "net:platform.claude.com",
+          "net:api.anthropic.com",
+          "net:auth.openai.com",
+          "net:chatgpt.com"
+        ],
+        "contracts": [],
+        "providers": [],
+        "hashes": {
+          "api.ts": "6084e55f07ff991023eabdf7038b5c3262464d066a984be7757e832046d02a94",
+          "bundle.js": "e38ac7961cbb8681fda48e15e6a17022c97cf61132ff3272269f347d819ffc7a",
+          "bundle.js.map": "ef28d99e83beb8bec7c1d22d0c5ebbd5af565e2444f56b11260ea27b91550883",
+          "http-actions.js": "2ea31d962465db64e96f578bdb624830e2a4d986cb0098c48811d3cd87162262",
+          "http-actions.js.map": "3c5d66e209326290725dfd6ec60a6a40fb7e9f4630e0b2cdbbdb37323a25d663",
+          "transactions.js": "4cfb93c71779c557318f3a703626fa19d25734e9ad28127ae650470132254a2d",
+          "transactions.js.map": "1ea6f450389f6ec3a9c8587bfd4bdc75e9915e2c3ecf3db1ab498367c5f9d6d7"
+        }
+      },
+      "basic-auth": {
+        "version": "0.1.0",
+        "format": 2,
+        "permissions": [],
+        "contracts": [],
+        "providers": [
+          {
+            "owner": "auth",
+            "name": "memberRemoved",
+            "on": "server",
+            "declarationHash": "66d41c72c931d4f8b21fdd7931867d1890328b30647d57e99593a996b56e912d"
+          },
+          {
+            "owner": "auth",
+            "name": "method",
+            "on": "server",
+            "declarationHash": "66d41c72c931d4f8b21fdd7931867d1890328b30647d57e99593a996b56e912d"
+          }
+        ],
+        "hashes": {
+          "api.ts": "3a75ea13c321a6b332030b14732052c5ed318dade48bb45aacd3b577ce7f8c95",
+          "bundle.js": "3e1acdf5375e67106ff2bd90000e84065c1078f68a386951a43b4d851aeec2cd",
+          "bundle.js.map": "510e2d358d6c7f7ddc622385872e68e140251c4de300c91ca1119f54ea671974",
+          "transactions.js": "269aa6c070450d696706f8c58c5fc5d5b276ba4cca4b7b9f4649b4e56a2bd637",
+          "transactions.js.map": "b237c9ed80e5f3b1bb4a534ff52dd4f8bb57e36b39cc2e9cc00e685d74fd9ba0"
+        }
+      },
+      "chat": {
+        "version": "0.3.1",
+        "format": 2,
+        "permissions": [],
+        "contracts": [
+          {
+            "name": "threadDeletedServer",
+            "on": "server",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          },
+          {
+            "name": "threadDeletedLocal",
+            "on": "caller",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          },
+          {
+            "name": "localCheckout",
+            "on": "caller",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          },
+          {
+            "name": "memberFolders",
+            "on": "server",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          }
+        ],
+        "providers": [],
+        "hashes": {
+          "ui.js": "7972c67e9ad2e612e7ff0f78534ea01cf6bd5d8f0beabff59e539dd3145a0a4b",
+          "ui.js.map": "41549351728f6f670b9efac6168ad0b8246bee26e8ce123386f0d5648b071687",
+          "api.ts": "ddc742e270268ca4a672b8191e10c23fda6f22b58c727438ab0acbd8afea85e2",
+          "bundle.js": "a3e33cd929b81ba9b5b8f548ca9e24f2e9aa6f2e9e27c3183402ddcc7fa116fc",
+          "bundle.js.map": "d145852709243084988f51c56794153ff0ba9d4639ae6187149ae4ad269b1e36",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "478a90a91a9ad75af009582274fd00b3574810da202da3d840c5b1b791cdb1e0",
+          "local.js.map": "9564cfe62c27dfa274208233069f581936756ead4c179df695e8c033a715dc38",
+          "runner-db.js": "68a55f93b271742dc8f8565742241a2b34be9cfe6fcfb72cf529da734678258f",
+          "runner-db.js.map": "f833d94a83fbc3eb48d1891192661db023688f5ccf677fc9b655336988997709",
+          "transactions.js": "01a9f4aa37feb901250a0602a3a97e2a9ad46b64466fb754170ef363eaca2933",
+          "transactions.js.map": "3f051beff2b2e402660153f22601377eff92568a70a0fc14816339b1aaee055b",
+          "styles.css": "01c8245ffd07821a7128de01e0a50b8711371bb535c0753ddbc083465aae855c"
+        }
+      },
+      "ai": {
+        "version": "0.1.1",
+        "format": 2,
+        "permissions": [],
+        "contracts": [
+          {
+            "name": "agent",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          },
+          {
+            "name": "turnHooks",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          }
+        ],
+        "providers": [
+          {
+            "owner": "chat",
+            "name": "threadDeletedLocal",
+            "on": "caller",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          },
+          {
+            "owner": "chat",
+            "name": "threadDeletedServer",
+            "on": "server",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          }
+        ],
+        "hashes": {
+          "ui.js": "b5fd52d47874f286b82c6c9b8ea5f581b8fd2dd1605c5a9266c8702747d003e0",
+          "ui.js.map": "e1d437b05bd39fd753fc5e40b57020f2015c22226e3325fe7c3d3524fb3992bb",
+          "api.ts": "a6cd7c273ee8e21575815fdfadc6a3dac0e9d5e9e0a3ad52e9c8d90adc68559e",
+          "bundle.js": "4e6db6fc934312469ccc9e006cea8f882dc137ad71220890b22c32c4b5f39840",
+          "bundle.js.map": "a8c183be42c668b37deb92b9e5f99f33000f19e01a2dbe195083fff463fa4210",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "23fa3b7619e6551b8df5d2f3d20c28b4d49ebb2ef03b66b85cef38c50ac72676",
+          "local.js.map": "4ef24b706537e121de36b4974598c72b8f9f67e970fb6d63aeb34d8b778f644f",
+          "runner-db.js": "6be087f856a07003ffc4c9af481fb82c27198b4d822e74239cdda5dfc112db0e",
+          "runner-db.js.map": "f4cba16ca5e6b7a472bf5c14f2dd31baee7ac920ea2dc1eed2702249d90958e2",
+          "transactions.js": "6e07b57af6ffdc915aff9288b85443cea0c37587e9fe5877e71e7be5c966ce74",
+          "transactions.js.map": "5d1690a38357cc0f51a18f1167e4fe7e556e3e8be4a4442887a50feb60b05fb8",
+          "styles.css": "3458eb07c9e34e7f77dd507242e18b8ba573d31c7a1a9e77f769d383043d6064"
+        }
+      },
+      "ai-profiles": {
+        "version": "0.1.0",
+        "format": 2,
+        "permissions": [],
+        "contracts": [],
+        "providers": [
+          {
+            "owner": "chat",
+            "name": "threadDeletedServer",
+            "on": "server",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          }
+        ],
+        "hashes": {
+          "ui.js": "1ba5ac0aa1ee01f5bcaf0d549673afd0d4423e20a093c9f2bddedc487fb0aaf0",
+          "ui.js.map": "03e2be456725f63264171ea3c116564aa5cd6396b961cf7b551a2a40bcfddce9",
+          "api.ts": "0cec3d35d671a4d4cb910a18eab47afba796ded654836cbf964d6a5d4a59bb3d",
+          "bundle.js": "c493f60ef0ec1d37afd0608a448dcab2ba0f3be93b45a3a92fed071c031d797d",
+          "bundle.js.map": "2e4340583287828567c811d1a3a29e9640b6700744a4c92ee7e576a9e5c0d69b",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "fa7bdb82ac41ded3aacde8c00a3a151bc293f979425ca75b45a7b77bdbeb26de",
+          "local.js.map": "1e8026962d18e7a64ef58c2cf8cf8900bd122bff07ee10b05c425bbfb7f80ca4",
+          "transactions.js": "035293e772ae96482c60304f8fd3cb91cb538dd20ca7e4985247e3f02810a94b",
+          "transactions.js.map": "e008d8cbf21ee5d9b76b0af514d749936f0c08d5e8c05fa47f321da5b1550394",
+          "styles.css": "11aa2f1fedba89bd151204681ceaee0c00b52a8c2ef8e4a51963117c5deb6114"
+        }
+      },
+      "code": {
+        "version": "0.1.1",
+        "format": 2,
+        "permissions": ["env:TOKAMAQ_SYNC_MAX_FILE_BYTES"],
+        "contracts": [
+          {
+            "name": "folderHooks",
+            "on": "caller",
+            "declarationHash": "baeadc89edf9d687a46e804468d5fe32effa1b142f840e161e015fa0d10eebf9"
+          }
+        ],
+        "providers": [
+          {
+            "owner": "ai",
+            "name": "turnHooks",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          },
+          {
+            "owner": "chat",
+            "name": "localCheckout",
+            "on": "caller",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          },
+          {
+            "owner": "chat",
+            "name": "threadDeletedLocal",
+            "on": "caller",
+            "declarationHash": "c46dd9cdc3e63643081d9255fac2d3812be144e3cb7ebab9067fba1e6e5422da"
+          }
+        ],
+        "hashes": {
+          "ui.js": "165e731454c8ff91dae0c3dcef7f91a0c42abebb07c613817c1963140146b98f",
+          "ui.js.map": "4e79f47d3397b3df769d06a32fb605091803615ea5c689f30e6f49cd99132d08",
+          "api.ts": "de8340a07f7d677b6e6a60b5e6f3018414170b120037b17208d18672cc4dc7ab",
+          "bundle.js": "13c4f893de647bc5379284c681578ae2029a2bbfc674d2df2e3cfba205960773",
+          "bundle.js.map": "2c4bc64225109f71b5c49d23cf33e1173499ea18a8c43189ba27253119517dfe",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "10d0db0c0831cc339658e1368a8770bd6611821a2f100dd942c6461010122641",
+          "local.js.map": "a662cb8859afd2170d81016299020367540883e88e0558c8df272a0ec86a4d09",
+          "runner-db.js": "293153a4997bd857c13986cd376831a4bb6420a641f5ff9597e41e81f19eaafd",
+          "runner-db.js.map": "eb567f491379b9563db1f5a466d58065440fc52642054d976b1d0452cf87bf84",
+          "transactions.js": "1979277bf7389bf6ece63071885f31731863d04ba4d48841c398da692813f07c",
+          "transactions.js.map": "e164aa0820d4417e46fc27831af81fb218f407b84bbd4981d0ddd4575ee1e94c",
+          "styles.css": "2c8eb2891447f25fa544fc20cdba3538270708695de4f3d9fc509bcfae965beb"
+        }
+      },
+      "claude": {
+        "version": "0.1.0",
+        "format": 2,
+        "permissions": [],
+        "contracts": [],
+        "providers": [
+          {
+            "owner": "ai",
+            "name": "agent",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          }
+        ],
+        "hashes": {
+          "api.ts": "a04fc82d978d3beffa303f7675cae0b6d4c23ad92bf62f1b4da8d76ab83db2a4",
+          "bundle.js": "a0666236e54dacba6268c4ffb93294f5563e482bc2b9075e52192330b2e15ff9",
+          "bundle.js.map": "fb7000b71e091be546c2e02310333b7d052bfd93430f19d83a9de8fae45c5808",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "2893b932ab3dd5d4ff03e7b7fe047d96a1bdcaa12c812029f208bdf2e4e8194e",
+          "local.js.map": "5b7ea35fe4b13c0a51e1282be7ccdf4a4dd8bce3c8c5a3e49bf04c94756e0620",
+          "transactions.js": "997db099d41aab7934ea2436aac9be65058720bc1373fe2fdb5c5d08cb86bd4a",
+          "transactions.js.map": "e5123119a186a13ea4c83dab462bfdc22e53479b3cb1080b96e5c0766a605492"
+        }
+      },
+      "codex": {
+        "version": "0.1.0",
+        "format": 2,
+        "permissions": [],
+        "contracts": [],
+        "providers": [
+          {
+            "owner": "ai",
+            "name": "agent",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          }
+        ],
+        "hashes": {
+          "api.ts": "2add23c00d88f8e79cb93cad99c98fcfe3e10a0e6b60b1ba9543153392aa8915",
+          "bundle.js": "4af51731e4f077bc8521cf83a48e59951549e2cca1e06cdc21051dd8171f31f4",
+          "bundle.js.map": "6fe19a4870e8afefdbcc476e7458c5c68664e31e538c97a7e9199053b81df96f",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "f8760f71593bbbbfb1437375acdb51119e05d5a817bfeacd372d42c8592c8c7b",
+          "local.js.map": "ce4fa0b02330f4c7c908d9cdfea432fbf9529b0b685213cf30c1cf49e57a240d",
+          "transactions.js": "86b260ef9eee6e5df55c104061bf883f6f8e3fb81232bfdea7c405dabfba9091",
+          "transactions.js.map": "c5d4181f7733f7d36abec5ed967599b5fc6dc434fa6ae406efe3d14d6bc55a99"
+        }
+      },
+      "antigravity": {
+        "version": "0.1.0",
+        "format": 2,
+        "permissions": [],
+        "contracts": [],
+        "providers": [
+          {
+            "owner": "ai",
+            "name": "agent",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          }
+        ],
+        "hashes": {
+          "api.ts": "4f7833dc4920241a01de8e530685b0f3bbd771455f1970c8b05ca9ab9676081e",
+          "bundle.js": "8027290c6bea75907eabaed79d349bda9107659591915c7f1ed38ad8b33ad804",
+          "bundle.js.map": "25e0030283d248deb3cad7cc4205e4308e5fe2bdf6efc1aec914aeaece81ce67",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "5994da70917226669bffb26074d2913aee801760386cbe723c759c764388669a",
+          "local.js.map": "524a4cc44af666293d80a7fba3327b6f67ba32940eb65bb79c69b06c9a5c4c2b",
+          "transactions.js": "8bf3b0a880a9120a0dcb47494bbdfb383929ee86687e8a536a55540241315dcf",
+          "transactions.js.map": "0282db33918e530b4631f956eb84b71c52225bd6444f640f64a274d15c1ecd3c"
+        }
+      },
+      "mcp": {
+        "version": "0.1.1",
+        "format": 2,
+        "permissions": ["functions:list", "functions:call", "caller-grants:manage"],
+        "contracts": [
+          {
+            "name": "mcp-source",
+            "on": "caller",
+            "declarationHash": "6c6470a57d9fcf2602d24f31eb9e70f13a068c0518e08adeaa84fc3b43596312"
+          }
+        ],
+        "providers": [
+          {
+            "owner": "ai",
+            "name": "turnHooks",
+            "on": "caller",
+            "declarationHash": "45a4e063a37324dc40b3fbc08b71e921d5da59e367f95318f2c100a7f05f9a2b"
+          }
+        ],
+        "hashes": {
+          "ui.js": "b12b00b2cc5af122b69b5863affd9fdcbdf27a7fb109921a8b38cca81e9d3f7f",
+          "ui.js.map": "cb2ffa7ea3d81e2c2b6fcdbef54dfa67ef5c1e00c3dc5a1c0972a736de375db6",
+          "api.ts": "cf1aa110f467fa100901f2899cf57dd9f02fbce52e650701b6c15c9fd37160f4",
+          "bundle.js": "b713dd1145db01bffa0cff6abddfd4743a3b37bfc5aef1c4979e40aa5142e59b",
+          "bundle.js.map": "eeb75cb590c7d12e401c100d8588a076d7d2005deaefb59b55095090ada7d18f",
+          "http-actions.js": "490f34e7ddf75acfce202e1404c18fb51c46d7a34b50a6fd9bf289b1ef2943c2",
+          "http-actions.js.map": "e4e8042b5d27358bf6181dfb1fd6df6548a521634b641dbf980bbe6cd8e765d4",
+          "local-entry.js": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "local.js": "9f0e7859cd594b4eaa2c970974f3b74e1ac59b6e216a24bdcdddf9cfe381b23e",
+          "local.js.map": "26a9baa665ef5f22c9b8d852122b7260aaa8981e5120cdd8bcc4d2388c7d39c8",
+          "transactions.js": "7caa9d9f06c1f693af8251fd27bc87b9b56175005c85f6bb48fb6e9afce36af8",
+          "transactions.js.map": "b04cad7034b9f433064fc0618955ee35e32bc5c75e5cd143291ce35b38436197",
+          "styles.css": "169c7e7fcb3047145fd5af6985a9ab020c0b9680e014d5cc442e93dd504dd660"
+        }
+      }
+    }
+  },
+  "before": {
+    "data": "5c0d262004d59ba1ab8721c48a57d1428738fb19df996af3f1ce4e5e71baf99d",
+    "plugins": "80b2d1f7f85fe841b3e450e4695abc83e4a69de7cbf02b0b8279c2b9184cca55",
+    "bin": "533519fce58a88da2be4e470d5acd255e24949fd4e55e582a4f86a6c15889274"
+  },
+  "after": {
+    "data": "4a37475679ee5a69521c224d01170df98a667266dd6ef347c005cdeb27c64db1",
+    "plugins": "ccedc454db7c300fa6f84cbe4e069b9dcec38ff03a891220168a23a2952fbba3",
+    "bin": "73d87709f47d369a12603f9cd28779d2e34894c77e4eca3c174d31f812947705"
+  },
+  "counts": {
+    "agent-proxy.accounts": 0,
+    "agent-proxy.logins": 0,
+    "agent-proxy.sets": 0,
+    "agent-proxy.subscriptions": 0,
+    "ai-profiles.lastProfiles": 0,
+    "ai-profiles.profiles": 0,
+    "ai-profiles.threadProfiles": 0,
+    "ai.choices": 0,
+    "ai.deviceModels": 0,
+    "ai.output": 0,
+    "ai.progress": 0,
+    "ai.steps": 0,
+    "ai.tasks": 0,
+    "ai.turns": 0,
+    "basic-auth.accounts": 0,
+    "chat.messages": 1,
+    "chat.threads": 1,
+    "local.chat.checkouts": 1,
+    "local.code.projects": 0,
+    "local.code.threadRepos": 0,
+    "local.code.worktrees": 0,
+    "mcp.calls": 0,
+    "mcp.rules": 0,
+    "mcp.threadOverrides": 0,
+    "moved.code.projects": 0,
+    "moved.code.threadRepos": 0,
+    "moved.code.worktrees": 0,
+    "retired.agent-proxy.signIns": 0,
+    "retired.agent-proxy.turnKeys": 0,
+    "retired.mcp.oauthReturns": 0,
+    "retired.mcp.sessions": 0,
+    "tokamaq.host.grants": 10,
+    "tokamaq.host.storage_files": 0
+  },
+  "verified": {
+    "agent-proxy.accounts": 0,
+    "agent-proxy.logins": 0,
+    "agent-proxy.sets": 0,
+    "agent-proxy.subscriptions": 0,
+    "ai-profiles.lastProfiles": 0,
+    "ai-profiles.profiles": 0,
+    "ai-profiles.threadProfiles": 0,
+    "ai.choices": 0,
+    "ai.deviceModels": 0,
+    "ai.output": 0,
+    "ai.progress": 0,
+    "ai.steps": 0,
+    "ai.tasks": 0,
+    "ai.turns": 0,
+    "basic-auth.accounts": 0,
+    "chat.messages": 1,
+    "chat.threads": 1,
+    "local.chat.checkouts": 1,
+    "local.code.projects": 0,
+    "local.code.threadRepos": 0,
+    "local.code.worktrees": 0,
+    "mcp.calls": 0,
+    "mcp.rules": 0,
+    "mcp.threadOverrides": 0,
+    "moved.code.projects": 0,
+    "moved.code.threadRepos": 0,
+    "moved.code.worktrees": 0,
+    "retired.agent-proxy.signIns": 0,
+    "retired.agent-proxy.turnKeys": 0,
+    "retired.mcp.oauthReturns": 0,
+    "retired.mcp.sessions": 0,
+    "tokamaq.host.grants": 10,
+    "tokamaq.host.storage_files": 0
+  },
+  "historicalRejections": 0,
+  "comparison": {
+    "previousToolsSHA256": "66532a223c2ab7215fc55848094e6b760444c5713d662216b5b0370fb91e7f78",
+    "previousPluginsSHA256": "06085740cd106065279392f06995b3a99577096dc72b51c1ddf8454beb396d92",
+    "changedArtifactFiles": {
+      "agent-proxy": ["bundle.js.map", "http-actions.js.map", "transactions.js.map"],
+      "basic-auth": ["bundle.js.map", "transactions.js.map"],
+      "mcp": ["http-actions.js.map"]
+    },
+    "matchingPluginMatrix": false,
+    "comparedFiles": 109,
+    "allExecutableArtifactsIdentical": true,
+    "changedManifests": ["agent-proxy/manifest.json", "basic-auth/manifest.json", "mcp/manifest.json"],
+    "note": "Only absolute build directory names in source maps and the corresponding manifest hash entries differ."
+  }
+}

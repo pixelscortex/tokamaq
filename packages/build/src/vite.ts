@@ -100,7 +100,7 @@ export function tokamaq(
         hasLocal =
           !!placement &&
           ([...placement.modules.values()].some((exports) =>
-            [...exports.values()].some((definition) => runnerFunction(definition.kind)),
+            [...exports.values()].some((definition) => runnerFunction(definition.kind, definition.placement)),
           ) ||
             placement.providers.some(runnerProvider));
         const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
@@ -125,6 +125,18 @@ export function tokamaq(
           });
         }
         const entries: Record<string, unknown> = {};
+        const runnerFunctions: string[] = [];
+        const publicRunnerFunctions: string[] = [];
+        for (const [path, definitions] of placement?.modules ?? []) {
+          const module = moduleName(server, path, server === resolve(root, "src/server"));
+          for (const [name, definition] of definitions) {
+            if (!lanes.runnerDb.keep(definition.kind, definition.placement)) continue;
+            const key = `${module}:${name}`;
+            runnerFunctions.push(key);
+            if (definition.visibility === "public") publicRunnerFunctions.push(key);
+          }
+        }
+        const splitSources = hasLocal || runnerFunctions.length > 0;
         let contracts: object = {};
         for (const provider of placement?.providers ?? []) {
           const owner = provider.owner;
@@ -134,8 +146,8 @@ export function tokamaq(
             );
           }
         }
-        if (options.backend === false && hasLocal)
-          throw new Error("Caller actions require the function build");
+        if (options.backend === false && splitSources)
+          throw new Error("Caller actions and Runner functions require the function build");
         if (options.backend === false && plugin.exports !== undefined)
           throw new Error("Plugin exports require a backend");
         if (options.backend !== false) {
@@ -165,7 +177,7 @@ export function tokamaq(
           const bundle = resolve(server, "dist/bundle.js");
           const source = await readFile(bundle, "utf8");
           const map = JSON.parse(await readFile(`${bundle}.map`, "utf8"));
-          if (hasLocal) stripSourcesContent(map);
+          if (splitSources) stripSourcesContent(map);
           // SDK maps are relative to the server half’s dist/. Rebase source names when the
           // unchanged bundle is packaged into app/dist; retain original contents.
           map.sources = map.sources.map((source: string) =>
@@ -186,13 +198,26 @@ export function tokamaq(
           if (existsSync(transactions)) {
             for (const name of ["transactions.js", "transactions.js.map"]) {
               let source = await readFile(resolve(server, "dist", name), "utf8");
-              if (hasLocal && name.endsWith(".map")) {
+              if (splitSources && name.endsWith(".map")) {
                 const map = JSON.parse(source);
                 stripSourcesContent(map);
                 source = JSON.stringify(map);
               }
               this.emitFile({ type: "asset", fileName: name, source });
             }
+          }
+          if (runnerFunctions.length) {
+            const code = "runner-db.js";
+            const map = code + ".map";
+            this.emitFile({
+              type: "asset",
+              fileName: code,
+              source: await readFile(resolve(server, "dist", code), "utf8"),
+            });
+            const sourceMap = JSON.parse(await readFile(resolve(server, "dist", map), "utf8"));
+            stripSourcesContent(sourceMap);
+            this.emitFile({ type: "asset", fileName: map, source: JSON.stringify(sourceMap) });
+            entries.runnerDb = { code, map, api: "api.ts" };
           }
           const http = placement && httpActionEntry(placement, server, server !== resolve(root, "src"));
           if (http) {
@@ -243,9 +268,15 @@ export function tokamaq(
           source:
             JSON.stringify(
               {
-                formatVersion: 1,
+                formatVersion: options.backend !== false ? (placement?.formatVersion ?? 1) : 1,
                 plugin,
                 entries,
+                ...(runnerFunctions.length
+                  ? {
+                      runnerFunctions: runnerFunctions.sort(),
+                      publicRunnerFunctions: publicRunnerFunctions.sort(),
+                    }
+                  : {}),
                 publicFunctions: functions.publicFunctions,
                 ...(functions.pluginFunctions.length ? { pluginFunctions: functions.pluginFunctions } : {}),
                 ...(hookTargets.size ? { hookTargets: [...hookTargets].sort() } : {}),

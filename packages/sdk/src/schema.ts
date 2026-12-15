@@ -28,7 +28,10 @@ export interface SearchIndexDefinition<
   readonly filterFields: FF;
 }
 
-export type SearchIndexes = Record<string, { readonly searchField: string; readonly filterFields: readonly string[] }>;
+export type SearchIndexes = Record<
+  string,
+  { readonly searchField: string; readonly filterFields: readonly string[] }
+>;
 
 export interface TableDefinition<
   F extends Fields = Fields,
@@ -39,6 +42,16 @@ export interface TableDefinition<
   readonly description: ValidatorDescription;
   readonly indexes: readonly IndexDefinition[];
   readonly searchIndexes: readonly SearchIndexDefinition[];
+  readonly placement?: "server" | "runner";
+  readonly syncConfig?: {
+    readonly mode: "one-way";
+    readonly writer: "single-runner";
+    readonly destination: "server";
+    readonly visibleFields: readonly string[];
+    readonly allowAppend: boolean;
+    readonly allowUpdate: boolean;
+    readonly allowDelete: boolean;
+  };
   index<N extends string, const K extends readonly [Extract<keyof F, string>, ...Extract<keyof F, string>[]]>(
     name: N,
     fields: K,
@@ -65,6 +78,7 @@ export interface TableDefinition<
 export interface SchemaDefinition<
   T extends Record<string, TableDefinition> = Record<string, TableDefinition>,
 > {
+  readonly version?: 2;
   readonly tables: T;
 }
 export type DataModel = Record<string, object>;
@@ -212,10 +226,14 @@ export function defineSchema<T extends Record<string, TableDefinition>>(tables: 
 /** Inspect the same schema as handlers, without serializing builder methods. */
 export function schemaMetadata(schema: SchemaDefinition | null) {
   return {
+    ...(schema?.version === 2 ? { version: 2 as const } : {}),
     tables: Object.fromEntries(
       Object.entries(schema?.tables ?? {}).map(([name, table]) => [
         name,
         {
+          ...(table.placement !== undefined ? { placement: table.placement } : {}),
+          ...("legacy" in table && table.legacy === true ? { legacy: true } : {}),
+          ...(table.syncConfig !== undefined ? { sync: table.syncConfig } : {}),
           description: table.description,
           indexes: table.indexes,
           ...(table.searchIndexes.length > 0 ? { searchIndexes: table.searchIndexes } : {}),

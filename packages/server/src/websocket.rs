@@ -1149,6 +1149,10 @@ async fn connection_session(
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {},
                     Some(Ok(Message::Close(_))) | None => break None,
                     Some(Ok(_)) => break Some("unsupported message type".into()),
+                    // ShutdownIo returns EOF on cancellation. It can win the
+                    // select race against stopping.cancelled() before a close
+                    // handshake, which is an expected server shutdown.
+                    Some(Err(_)) if stopping.is_cancelled() => break None,
                     Some(Err(error)) => break Some(format!("socket error: {error}")),
                 }
             }

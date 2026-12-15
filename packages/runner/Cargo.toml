@@ -18,6 +18,7 @@ tokamaq-telemetry = { path = "../telemetry" }
 sha2 = "0.10.9"
 tempfile = "3.27.0"
 tokamaq-worker = { path = "../worker" }
+uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1.54.1", features = [
   "fs",
   "macros",

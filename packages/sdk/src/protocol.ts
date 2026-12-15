@@ -17,6 +17,14 @@ export type CallErrorDetails = {
 };
 
 export type Request =
+  | {
+      type: "runnerdb";
+      id: number;
+      kind: "query" | "mutation" | "subscribe";
+      name: string;
+      args: JsonValue;
+      on: string;
+    }
   | { type: "query"; id: number; name: string; args: JsonValue }
   | { type: "mutation"; id: number; name: string; args: JsonValue }
   | {

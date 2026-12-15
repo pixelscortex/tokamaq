@@ -108,6 +108,32 @@ function serverProviderSource(read) {
   `;
 }
 
+test("imported shorthand methods preserve their v2 action target in the transaction descriptor", async () => {
+  await fixture(async (_owner, provider, implementation) => {
+    await writeFile(
+      join(provider, "src/actions.ts"),
+      `
+      import { server, v } from "@tokamaq/sdk";
+      export const read = server.internalAction({ args: { text: v.string() }, handler: (_ctx, { text }) => text });
+    `,
+    );
+    await writeFile(
+      implementation,
+      `
+      import { provide } from "@tokamaq/sdk";
+      import * as owner from "plugin:line-owner/contracts";
+      import { read } from "./actions";
+      export default provide(owner.service, { read });
+    `,
+    );
+    built(provider);
+    const descriptor = (await import(join(provider, "dist/transactions.js"))).describe();
+    const method = descriptor.functions.find((f) => f.name.startsWith("$contract:"));
+    assert.equal(method.placement, "server");
+    assert.equal(method.on, "server");
+  });
+}, 30_000);
+
 test("a server provider must match the contract result type", async () => {
   await fixture(async (_owner, provider, implementation) => {
     await writeFile(

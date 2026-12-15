@@ -1,6 +1,7 @@
 # Rust host crates share package metadata and one size-oriented release profile.
 [workspace]
 members = [
+  "packages/database",
   "packages/server",
   "packages/runner",
   "packages/engine",

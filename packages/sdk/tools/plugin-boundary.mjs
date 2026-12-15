@@ -155,6 +155,7 @@ function publicReferences(folder, entry) {
           definition.visibility,
           definition.kind,
           source.fileName,
+          definition.placement,
         ]);
     }
   }
@@ -165,7 +166,7 @@ function publicReferences(folder, entry) {
       .filter(([, [, , , kind]]) => ["query", "mutation", "action"].includes(kind))
       .map(([symbol]) => symbol),
   );
-  for (const [symbol, target] of targets) target.push(points.get(symbol));
+  for (const [symbol, target] of targets) target.splice(5, 0, points.get(symbol));
   const runtime = module ? runtimeExportNames(checker, module) : new Set();
   const refs = (module ? checker.getExportsOfModule(module) : []).flatMap((exported) => {
     if (!runtime.has(exported.name)) return [];
@@ -202,6 +203,12 @@ export function pluginReferenceSource(root, id, { publicOnly = false } = {}) {
   const { refs: all, internal } = publicReferences(target.folder, target.entry);
   const refs = publicOnly ? all.filter(([, [, , visibility]]) => visibility === Visibility.Public) : all;
   const internalRefs = publicOnly ? [] : internal;
+  const placements = Object.fromEntries(
+    [...refs.map(([, ref]) => ref), ...internalRefs].flatMap(([module, method, , , , , placement]) =>
+      placement ? [[`${module}:${method}`, placement]] : [],
+    ),
+  );
+  const placed = Object.keys(placements).length ? ", " + JSON.stringify(placements) : "";
   const kinds = Object.fromEntries(
     [...refs.map(([, target]) => target), ...internalRefs].map(([module, method, , kind]) => [
       `${module}:${method}`,
@@ -215,8 +222,8 @@ export function pluginReferenceSource(root, id, { publicOnly = false } = {}) {
   );
   return (
     'import { createApi } from "@tokamaq/sdk";\n' +
-    `const references = createApi(${JSON.stringify(target.id)}, ${JSON.stringify(Object.keys(kinds))}, ${JSON.stringify(kinds)}, ${JSON.stringify(points)});\n` +
-    `export const internal = createApi(${JSON.stringify(target.id)}, ${JSON.stringify(internalRefs.map(([module, method]) => `${module}:${method}`))}, ${JSON.stringify(kinds)}, ${JSON.stringify(points)});\n` +
+    `const references = createApi(${JSON.stringify(target.id)}, ${JSON.stringify(Object.keys(kinds))}, ${JSON.stringify(kinds)}, ${JSON.stringify(points)}${placed});\n` +
+    `export const internal = createApi(${JSON.stringify(target.id)}, ${JSON.stringify(internalRefs.map(([module, method]) => `${module}:${method}`))}, ${JSON.stringify(kinds)}, ${JSON.stringify(points)}${placed});\n` +
     refs
       .map(
         ([name, [module, method]]) =>

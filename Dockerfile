@@ -35,3 +35,14 @@ USER tokamaq
 EXPOSE ${PORT}
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD curl --fail --silent "http://127.0.0.1:${PORT}/health" || exit 1
 ENTRYPOINT ["tokamaq-server", "--plugins", "/opt/tokamaq/plugins", "--data", "/data/store"]
+
+# Build explicitly with --target volume for a fresh root-owned Fly Volume.
+# The standard self-hosted image still starts as UID 10001.
+FROM runtime AS volume
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends util-linux \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 packages/server/volume-entrypoint.sh /usr/local/bin/workspace-volume
+ENTRYPOINT ["/usr/local/bin/workspace-volume"]
+
+FROM runtime AS default

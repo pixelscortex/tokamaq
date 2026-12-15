@@ -58,31 +58,7 @@ impl Coordinator {
                 }
                 command = commands.recv() => match command {
                     Some(Command::Connect(auth, reply)) => {
-                        if self.sessions.len() >= SESSIONS || self.next_session == u64::MAX {
-                            let _ = reply.send(Err(Error::Overloaded));
-                            continue;
-                        }
-                        self.next_session += 1;
-
-                        let id = self.next_session;
-
-                        let (output, receiver) = mpsc::channel(OUTPUTS);
-
-                        let slow = Arc::new(AtomicBool::new(false));
-
-                        let alive = output.downgrade();
-                        self.sessions.insert(id, Client {
-                            auth,
-                            output,
-                            slow: slow.clone(),
-                            subscriptions: BTreeMap::new(),
-                            hook_scopes: BTreeMap::new(),
-                            window_notes: Default::default(),
-                        });
-
-                        if reply.send(Ok((id, receiver, slow, alive))).is_err() {
-                            self.sessions.remove(&id);
-                        }
+                        self.connect_session(auth, reply);
                     }
                     Some(Command::Action(session, auth, action)) => self.action(session, auth, action).await,
                     Some(command) => self.control(command).await,
@@ -98,6 +74,42 @@ impl Coordinator {
             .await
             .map_err(|e| Error::Invalid(e.to_string()));
         self.closed.send_replace(Some(result));
+    }
+
+    fn connect_session(
+        &mut self,
+        auth: SessionAuth,
+        reply: oneshot::Sender<Result<Connection, Error>>,
+    ) {
+        if self.sessions.len() >= SESSIONS || self.next_session == u64::MAX {
+            let _ = reply.send(Err(Error::Overloaded));
+            return;
+        }
+        self.next_session += 1;
+
+        let id = self.next_session;
+
+        let (output, receiver) = mpsc::channel(OUTPUTS);
+
+        let slow = Arc::new(AtomicBool::new(false));
+
+        let alive = output.downgrade();
+        self.sessions.insert(
+            id,
+            Client {
+                relays: BTreeMap::new(),
+                auth,
+                output,
+                slow: slow.clone(),
+                subscriptions: BTreeMap::new(),
+                hook_scopes: BTreeMap::new(),
+                window_notes: Default::default(),
+            },
+        );
+
+        if reply.send(Ok((id, receiver, slow, alive))).is_err() {
+            self.sessions.remove(&id);
+        }
     }
 
     async fn stop_background(&mut self) {

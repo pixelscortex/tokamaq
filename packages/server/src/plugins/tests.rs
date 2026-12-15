@@ -306,7 +306,7 @@ async fn installed_schemas_cannot_reference_undeclared_targets() {
     ] {
         let mut loaded = reference_generation(reference_catalog(&root.0, depends), target);
         let error = loaded
-            .record_startup_grants(&database)
+            .record_startup_grants(&database, StartupPolicy::Strict)
             .await
             .unwrap_err()
             .to_string();
@@ -338,7 +338,7 @@ async fn seed_ref_rows(database: &crate::data::Database) -> (crate::data::Id, cr
 }
 
 #[tokio::test]
-async fn resetting_schema_cascades_through_the_normal_delete_path() {
+async fn failed_schema_upgrade_never_erases_unversioned_data_or_dependents() {
     use crate::data::{Database, Storage};
 
     let root = scratch();
@@ -354,15 +354,30 @@ async fn resetting_schema_cascades_through_the_normal_delete_path() {
         "owner.items",
     );
     assert_eq!(loaded.catalog.order, ["owner", "dependent"]);
-    loaded.record_startup_grants(&database).await.unwrap();
     loaded
-        .reset_startup_schema(&database, "owner", "incompatible owner schema")
+        .record_startup_grants(&database, StartupPolicy::Strict)
         .await
         .unwrap();
+    loaded.inspected.get_mut("owner").unwrap().descriptor["schema"] = json!({
+        "version":2,
+        "tables":{"items":{"placement":"server","description":{"kind":"object","fields":{"name":{"kind":"string"}}}}}
+    });
+    let error = loaded
+        .record_startup_grants(&database, StartupPolicy::Strict)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("items.name"), "{error}");
+    loaded
+        .record_startup_grants(&database, StartupPolicy::Recover)
+        .await
+        .unwrap();
+    assert!(loaded.skipped["owner"].contains("items.name"));
+    assert!(loaded.skipped.contains_key("dependent"));
+    assert!(loaded.catalog.plugins.is_empty());
 
     let mut read = database.read_only().await.unwrap();
-    assert!(read.get(&item).await.unwrap().is_none());
-    assert!(read.get(&link).await.unwrap().is_none());
+    assert!(read.get(&item).await.unwrap().is_some());
+    assert!(read.get(&link).await.unwrap().is_some());
     read.commit().await.unwrap();
     database.close().await.unwrap();
 }
@@ -377,7 +392,10 @@ async fn reload_clears_references_of_a_removed_plugin() {
         reference_catalog(&root.0, json!({"owner":"*"})),
         "owner.items",
     );
-    previous.record_startup_grants(&database).await.unwrap();
+    previous
+        .record_startup_grants(&database, StartupPolicy::Strict)
+        .await
+        .unwrap();
     let (item, link) = seed_ref_rows(&database).await;
 
     std::fs::rename(root.0.join("dependent"), root.0.join(".disabled")).unwrap();
@@ -390,6 +408,99 @@ async fn reload_clears_references_of_a_removed_plugin() {
 
     let mut tx = database.begin().await.unwrap();
     tx.delete(&item).await.unwrap();
+    assert!(tx.get(&link).await.unwrap().is_some());
+    tx.commit().await.unwrap();
+    database.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_schema_reload_keeps_the_old_validator_and_rows() {
+    use crate::data::{Database, Storage, Table, json_object};
+    let root = scratch();
+    let mut database = Database::open(Storage::Memory).await.unwrap();
+    let mut previous = reference_generation(
+        reference_catalog(&root.0, json!({"owner":"*"})),
+        "owner.items",
+    );
+    previous.inspected.get_mut("owner").unwrap().descriptor["schema"] = json!({
+        "version":2,
+        "tables":{"items":{"placement":"server","description":{"kind":"object","fields":{"name":{"kind":"string"}}}}}
+    });
+    previous
+        .record_startup_grants(&database, StartupPolicy::Strict)
+        .await
+        .unwrap();
+    let table = DataSpace::plugin("owner")
+        .unwrap()
+        .table(&Table::new("items").unwrap())
+        .unwrap();
+    let mut tx = database.begin().await.unwrap();
+    let row = tx
+        .insert(&table, json_object(&json!({"name":"private"})).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut candidate = reference_generation(previous.catalog.clone(), "owner.items");
+    candidate.inspected.get_mut("owner").unwrap().descriptor["schema"] = json!({
+        "version":2,
+        "tables":{"items":{"placement":"server","description":{"kind":"object","fields":{"name":{"kind":"number"}}}}}
+    });
+    let error = candidate
+        .record_grants(&database, Some(&previous))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("items.name"));
+    assert!(!error.to_string().contains("private"));
+    let mut tx = database.begin().await.unwrap();
+    assert_eq!(
+        tx.get(&row).await.unwrap().unwrap().into_json()["name"],
+        "private"
+    );
+    tx.patch(&row, json_object(&json!({"name":"still usable"})).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    database.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn unchanged_schema_rechecks_cross_plugin_refs_after_detach() {
+    use crate::data::{Database, Storage};
+
+    let root = scratch();
+    let mut database = Database::open(Storage::Memory).await.unwrap();
+    let mut previous = reference_generation(
+        reference_catalog(&root.0, json!({"owner":"*"})),
+        "owner.items",
+    );
+    let schema = &mut previous.inspected.get_mut("dependent").unwrap().descriptor["schema"];
+    schema["version"] = json!(2);
+    schema["tables"]["links"]["placement"] = json!("server");
+    previous
+        .record_startup_grants(&database, StartupPolicy::Strict)
+        .await
+        .unwrap();
+    let (item, link) = seed_ref_rows(&database).await;
+
+    std::fs::rename(root.0.join("dependent"), root.0.join(".disabled")).unwrap();
+    let mut current = reference_generation(Catalog::read(&root.0).unwrap(), "owner.items");
+    current
+        .record_grants(&database, Some(&previous))
+        .await
+        .unwrap();
+    let mut tx = database.begin().await.unwrap();
+    tx.delete(&item).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let error = previous
+        .record_grants(&database, Some(&current))
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("referenced row does not exist"),
+        "{error}"
+    );
+    let mut tx = database.read_only().await.unwrap();
     assert!(tx.get(&link).await.unwrap().is_some());
     tx.commit().await.unwrap();
     database.close().await.unwrap();

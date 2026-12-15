@@ -26,6 +26,33 @@ test("ref types are inferred and refreshed from the owner's schema on every buil
   assert.match(await readFile(copy, "utf8"), /TableReference<"owner.items".*"rank"\?: number/);
 }, 45_000);
 
+test("v2 table handles become qualified IDs without exporting their private target brands", async () => {
+  const { owner, dependent } = await fixture();
+  await writeFile(
+    join(owner, "src/schema.ts"),
+    `
+    import { schema, table, t, v } from "@tokamaq/sdk";
+    const folders = table({ name: t.string() }).server();
+    const local = table({ name: t.string() }).runner();
+    const items = table({
+      label: t.string(),
+      parent: t.ref(folders).optional(),
+      others: t.array(t.id(folders)),
+      backend: t.object({ device: t.id(local), settings: v.optional(v.any()) }),
+    }).server();
+    export default schema({ folders, items, local });
+  `,
+  );
+  await writeFile(join(dependent, "src/rows.ts"), "export {};");
+  built(dependent);
+  const declarations = await readFile(join(dependent, ".tokamaq/types/owner/tables.d.ts"), "utf8");
+  assert.match(declarations, /"parent"\?: Id<"owner.folders">/);
+  assert.match(declarations, /"others": Array<Id<"owner.folders">>/);
+  assert.match(declarations, /"device": Id<"owner.local">/);
+  assert.match(declarations, /"settings"\?: .*JsonValue/);
+  assert.doesNotMatch(declarations, /idTargetBrand|__@/);
+}, 30_000);
+
 test("refs require a declared dependency and a real table", async () => {
   for (const [options, error] of [
     [{ depends: 'optional: ["owner"],' }, /Declare owner in depends to reference owner.items/],

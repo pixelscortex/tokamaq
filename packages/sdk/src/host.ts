@@ -177,11 +177,13 @@ export interface HostOperations {
   };
   "local.contract.close": { args: { channel: number }; result: null };
   "local.contract.stopPrograms": { args: { channel: number }; result: null };
+  "runner.flush": { args: Record<never, never>; result: null };
   "plugin.call": {
     args: {
       name: string;
       args: JsonValue;
       kind?: import("./functions").FunctionKind;
+      placement?: "runner";
       contract?: string;
       on?: import("./functions").ActionTarget;
     };
