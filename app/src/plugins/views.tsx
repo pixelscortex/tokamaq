@@ -8,6 +8,7 @@ import {
   For,
   Show,
   onCleanup,
+  untrack,
   type Accessor,
   type Component,
 } from "solid-js";
@@ -55,6 +56,30 @@ export interface PluginShell {
   connect(): Promise<void>;
   dispose(): void;
 }
+
+function installRoutes({ router, root, base }: PluginRouting, routes: AnyRoute[]) {
+  root.addChildren([...base, ...routes]);
+  // The pinned Router RC only rebuilds on root identity changes.
+  const tree = router.buildRouteTree();
+  // Solid still renders the committed matches until the next load completes.
+  // Retire paths immediately, but keep their IDs available to that last render.
+  const retiring: string[] = [];
+  for (const { routeId } of untrack(() => router.state.matches)) {
+    const previous = router.routesById[routeId];
+    if (previous && !tree.routesById[routeId]) {
+      tree.routesById[routeId] = previous;
+      retiring.push(routeId);
+    }
+  }
+  router.setRoutes(tree);
+  void router.invalidate().then(() => {
+    if (router.routesById !== tree.routesById) return;
+    for (const id of retiring) {
+      if (!router.state.matches.some((match) => match.routeId === id)) delete tree.routesById[id];
+    }
+  });
+}
+
 export function createPluginShell(
   client: TokamaqClient,
   endpoint: ServerEndpoint,
@@ -116,18 +141,12 @@ export function createPluginShell(
       });
       const identities = new Set(current.map((view) => `${view.plugin}:${view.id}:${view.route}`));
       for (const id of routeCache.keys()) if (!identities.has(id)) routeCache.delete(id);
-      routing.root.addChildren([...routing.base, ...routes]);
-      // The pinned Router RC only rebuilds on root identity changes.
-      routing.router.setRoutes(routing.router.buildRouteTree());
-      void routing.router.invalidate();
+      installRoutes(routing, routes);
     });
     onCleanup(() => {
       loader.dispose();
       host.disposeWindowState();
-      routing.root.addChildren([...routing.base]);
-      // The pinned Router RC only rebuilds on root identity changes.
-      routing.router.setRoutes(routing.router.buildRouteTree());
-      void routing.router.invalidate();
+      installRoutes(routing, []);
     });
     return shell;
   });
