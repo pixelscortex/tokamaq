@@ -1,0 +1,25 @@
+app/tests/remote-start.test.tsx
+  s_2de0eaf69ce681::t_dd9a4e1c8e7c66 12,36-51,54-56,73-76,78-85,88
+  s_2de0eaf69ce681::t_780e1764e695dc 1-2,8-9,19-34,52-53,57-65,77,86,96-99,101-102
+  s_2de0eaf69ce681::t_3caaa1444617ea 7,14,87,90-92
+  s_2de0eaf69ce681::t_97ebd4fe92eca4 3-6,11,13,15,35,89,93-95,100
+  s_2de0eaf69ce681::t_fc7cb2b6523fd9 10,16-18,66-72
+app/src/plugins/views.tsx
+  s_2de0eaf69ce681::t_a1e0842a49cf2e 11,59-82,144,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "60e6c53689b791608b15f37fd18fb8f080a0e353",
+  "prompts": {},
+  "sessions": {
+    "s_2de0eaf69ce681": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693b-c760-77c0-9d41-4458db54e4da",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
