@@ -38,11 +38,14 @@ export function pluginModules(): Plugin {
   const specifiers = hostSpecifiers();
   const chunks = new Map<string, string>();
   let production = false;
+  let base: string;
   return {
     name: "tokamaq-plugin-modules",
     enforce: "post",
     configResolved(config) {
       production = config.command === "build";
+      // Desktop reloads nested routes from /; hosted builds inherit the workspace's <base>.
+      base = config.base;
     },
     resolveId(id) {
       if (id === "virtual:plugin-lexer")
@@ -87,7 +90,7 @@ export function pluginModules(): Plugin {
     },
     generateBundle(_options, bundle) {
       const imports = Object.fromEntries(
-        [...chunks].map(([name, ref]) => [name, `./${this.getFileName(ref)}`]),
+        [...chunks].map(([name, ref]) => [name, `${base}${this.getFileName(ref)}`]),
       );
       const { json, hash } = importMap(imports);
       for (const asset of Object.values(bundle))

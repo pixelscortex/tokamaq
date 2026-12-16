@@ -5,7 +5,7 @@
   "identifier": "com.pixelscortex.Tokamaq",
   "build": {
     "beforeDevCommand": "proto run bun -- scripts/prepare-host.ts && proto run bun -- run dev",
-    "beforeBuildCommand": "proto run bun -- scripts/prepare-host.ts --release && proto run bun -- run build",
+    "beforeBuildCommand": "proto run bun -- scripts/prepare-host.ts --release && proto run bun -- run build --base /",
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../dist"
   },
