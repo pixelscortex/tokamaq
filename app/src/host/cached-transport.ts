@@ -100,6 +100,13 @@ export class CachedTransport implements ClientTransport {
       entry.hasValue = false;
       entry.lastValue = undefined;
       entry.lastError = undefined;
+      // The server skips snapshots it already sent on this upstream, so a
+      // remounted view would wait forever. Detach the entry: current observers
+      // keep their live upstream, new subscribers open a fresh one.
+      if (entry.observers.size > 0 && this.#active.get(entry.key) === entry) {
+        this.#cancelIdle(entry);
+        this.#active.delete(entry.key);
+      }
     }
     for (const key of [...this.#idleOrder]) if (affected(key)) this.#evictIdle(key);
     this.#reset(plugins);
@@ -239,9 +246,9 @@ export class CachedTransport implements ClientTransport {
           created.hasValue = true;
           created.lastValue = event.value;
           created.lastError = undefined;
-          this.#rememberStale(key, event.value);
+          if (this.#active.get(key) === created) this.#rememberStale(key, event.value);
         } else {
-          this.#staleValues.delete(key);
+          if (this.#active.get(key) === created) this.#staleValues.delete(key);
           created.hasValue = false;
           created.lastValue = undefined;
           created.lastError = event.error;
@@ -308,7 +315,7 @@ export class CachedTransport implements ClientTransport {
       released = true;
       entry.observers.delete(observer);
       if (entry.observers.size > 0 || entry.terminated) return;
-      if (this.#disposed) {
+      if (this.#disposed || this.#active.get(entry.key) !== entry) {
         this.#teardown(entry);
         return;
       }
