@@ -113,6 +113,13 @@ starts the Runner in a job that kills its process tree when the app's job handle
 closes. The plugin host and its programs also get separate jobs so the Runner
 can stop one plugin or program tree independently. When the Runner exits
 unexpectedly, the app starts a replacement with a new port and secret.
+
+On desktop startup, a plugin that fails initialization or has a conflicting
+permission grant or schema is skipped along with plugins that require it.
+Settings → Plugins shows the reason. The Runner keeps the original grants and
+rows, so a corrected build can be loaded without resetting the workspace.
+The standalone Runner still starts in strict mode.
+
 An occupied store is a terminal startup error. Started by
 the desktop, the Runner takes over a store held by a Tokamaq server after
 verifying the server's identity and waiting for its shutdown to release the
