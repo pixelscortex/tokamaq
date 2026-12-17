@@ -1,0 +1,21 @@
+app/src/host/cached-transport.ts
+  s_e75c5e7e799e39::t_1714100f41ecef 103-109,249,251,318
+app/tests/cached-transport-reload.test.ts
+  s_e75c5e7e799e39::t_3a252afddac39a 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c743a0709260ad9da4ca1f4a3a65f78654e8c27",
+  "prompts": {},
+  "sessions": {
+    "s_e75c5e7e799e39": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "880e46fa-1aab-44bd-8567-75024dc6ad42",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
