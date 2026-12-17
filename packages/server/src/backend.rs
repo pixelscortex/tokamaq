@@ -29,8 +29,9 @@ impl Backend {
         Self::start_plugin_installation(storage, javascript, root, StartupPolicy::Strict).await
     }
 
-    /// Keep shared-server recovery and existing credentials available when
-    /// installed plugin modules fail to initialize.
+    /// Keep existing credentials and the plugin management API available on
+    /// shared servers and desktops when an installed plugin fails to load.
+    /// This only selects the recovery policy; it does not enable networking.
     pub async fn start_shared_plugins(
         storage: Storage,
         javascript: PoolConfig,

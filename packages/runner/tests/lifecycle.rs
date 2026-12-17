@@ -277,6 +277,73 @@ async fn desktop_runner_starts_one_workspace_and_closes_it_on_shutdown() {
 }
 
 #[tokio::test]
+async fn desktop_recovers_from_a_plugin_permission_conflict_and_can_reload_the_repair() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugins = temp.path().join("plugins");
+    for id in ["runner-fixture", "broken", "dependent"] {
+        let folder = plugins.join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let manifest = copy_fixture(&folder);
+        let mut value: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+        value["plugin"]["id"] = json!(id);
+        if id == "dependent" {
+            value["plugin"]["depends"] = json!({"broken": "*"});
+        }
+        std::fs::write(manifest, value.to_string()).unwrap();
+    }
+    let start = || Runner::start(BINARY.into(), temp.path().into(), plugins.clone());
+    let runner = start();
+    let endpoint = timeout(DEADLINE, runner.endpoint()).await.unwrap().unwrap();
+    let initial = request(&endpoint, "GET", "/plugins", Some(&endpoint.token))
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(initial["plugins"].as_array().unwrap().len(), 3);
+    timeout(DEADLINE, runner.shutdown()).await.unwrap();
+
+    // An offline install changes permissions without changing the version.
+    let manifest = plugins.join("broken/dist/manifest.json");
+    let original = std::fs::read(&manifest).unwrap();
+    let mut changed: Value = serde_json::from_slice(&original).unwrap();
+    changed["plugin"]["permissions"] = json!(["net:example.com"]);
+    std::fs::write(&manifest, changed.to_string()).unwrap();
+    let runner = start();
+    let endpoint = timeout(DEADLINE, runner.endpoint()).await.unwrap().unwrap();
+    let catalog = request(&endpoint, "GET", "/plugins", Some(&endpoint.token))
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(catalog["plugins"].as_array().unwrap().len(), 1);
+    assert_eq!(catalog["plugins"][0]["plugin"]["id"], "runner-fixture");
+    assert!(
+        catalog["skipped"]["broken"]
+            .as_str()
+            .unwrap()
+            .contains("Permissions changed")
+    );
+    assert_eq!(
+        catalog["skipped"]["dependent"],
+        "needs broken, which was skipped"
+    );
+    let mut client = socket(&endpoint.ws, Some(&endpoint.token)).await.unwrap();
+    action(&mut client).await;
+
+    // Restoring the original permissions works in place without rewriting the grant.
+    std::fs::write(&manifest, original).unwrap();
+    let control = std::fs::read_to_string(temp.path().join("runner.control")).unwrap();
+    let repaired = request(&endpoint, "POST", "/plugins/broken/reload", Some(&control))
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(repaired["skipped"], json!({}));
+    assert_eq!(repaired["plugins"].as_array().unwrap().len(), 3);
+    timeout(DEADLINE, runner.shutdown()).await.unwrap();
+}
+
+#[tokio::test]
 async fn desktop_release_folders_load_only_installed_plugins() {
     let temp = tempfile::tempdir().unwrap();
     let Folders { data, plugins } =

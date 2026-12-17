@@ -261,18 +261,23 @@ async fn run_embedded(config: Config, stop: CancellationToken) -> anyhow::Result
     }
 
     let local = local::Local::new(plugins.clone(), app_data);
-    let backend =
-        match Backend::start_plugins(Storage::Disk(config.data), PoolConfig::default(), &plugins)
-            .await
-        {
-            Ok(backend) => backend,
-            // A server started directly with --data may hold SurrealKV's lock
-            // without participating in desktop store ownership.
-            Err(error) if error.to_string().contains("is already locked by another") => {
-                return store_in_use(config.desktop, None);
-            }
-            Err(error) => return Err(error.into()),
-        };
+    // The desktop must be able to repair a bad offline install from Settings.
+    // Skip the failed plugin and required dependents, without accepting new grants.
+    let storage = Storage::Disk(config.data);
+    let backend = if config.desktop {
+        Backend::start_shared_plugins(storage, PoolConfig::default(), &plugins).await
+    } else {
+        Backend::start_plugins(storage, PoolConfig::default(), &plugins).await
+    };
+    let backend = match backend {
+        Ok(backend) => backend,
+        // A server started directly with --data may hold SurrealKV's lock
+        // without participating in desktop store ownership.
+        Err(error) if error.to_string().contains("is already locked by another") => {
+            return store_in_use(config.desktop, None);
+        }
+        Err(error) => return Err(error.into()),
+    };
     local.observe(backend.server(), &ws).await?;
     let control = match owner.publish(&ws) {
         Ok(control) => control,
