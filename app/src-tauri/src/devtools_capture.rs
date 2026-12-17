@@ -69,7 +69,81 @@ fn ns_image_to_png(image: &objc2_app_kit::NSImage) -> Result<Vec<u8>, String> {
     Ok(png.to_vec())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub async fn capture_window_png(window: WebviewWindow) -> Result<Vec<u8>, String> {
+    use std::{cell::RefCell, rc::Rc};
+    use tokio::sync::oneshot;
+    use webview2_com::{
+        CapturePreviewCompletedHandler,
+        Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+    };
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+
+    let (tx, rx) = oneshot::channel();
+    window
+        .with_webview(move |platform| {
+            let sender = Rc::new(RefCell::new(Some(tx)));
+            let capture = || -> windows::core::Result<()> {
+                // SAFETY: with_webview runs on the controller's owning thread.
+                let webview = unsafe { platform.controller().CoreWebView2()? };
+                let stream = unsafe { CreateStreamOnHGlobal(Default::default(), true)? };
+                let output = stream.clone();
+                let sender = Rc::clone(&sender);
+                let handler = CapturePreviewCompletedHandler::create(Box::new(move |status| {
+                    let result = status
+                        .map_err(|err| format!("WebView2 capture failed: {err}"))
+                        .and_then(|()| read_capture_stream(&output));
+                    if let Some(tx) = sender.take() {
+                        let _ = tx.send(result);
+                    }
+                    Ok(())
+                }));
+                // SAFETY: The callback retains the stream until the capture completes.
+                unsafe {
+                    webview.CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                }
+            };
+            if let Err(err) = capture()
+                && let Some(tx) = sender.take()
+            {
+                let _ = tx.send(Err(format!("Could not start WebView2 capture: {err}")));
+            }
+        })
+        .map_err(|err| format!("Could not access native webview: {err}"))?;
+
+    tokio::time::timeout(std::time::Duration::from_secs(10), rx)
+        .await
+        .map_err(|_| "Timed out waiting for WebView2 capture".to_owned())?
+        .map_err(|_| "WebView2 capture channel closed".to_owned())?
+}
+
+#[cfg(windows)]
+fn read_capture_stream(stream: &windows::Win32::System::Com::IStream) -> Result<Vec<u8>, String> {
+    use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+
+    let mut stat = STATSTG::default();
+    unsafe { stream.Stat(&mut stat, STATFLAG_NONAME) }
+        .map_err(|err| format!("Could not get WebView2 capture size: {err}"))?;
+    let size = u32::try_from(stat.cbSize).map_err(|_| "WebView2 capture is too large")?;
+    unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }
+        .map_err(|err| format!("Could not rewind WebView2 capture: {err}"))?;
+    let mut png = vec![0; size as usize];
+    let mut bytes_read = 0;
+    // SAFETY: png provides size writable bytes and bytes_read is a valid out parameter.
+    unsafe { stream.Read(png.as_mut_ptr().cast(), size, Some(&mut bytes_read)) }
+        .ok()
+        .map_err(|err| format!("Could not read WebView2 capture: {err}"))?;
+    if bytes_read == 0 || bytes_read != size {
+        return Err("WebView2 returned an incomplete capture".into());
+    }
+    Ok(png)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub async fn capture_window_png(_window: WebviewWindow) -> Result<Vec<u8>, String> {
-    Err("Native window capture is currently implemented on macOS only".into())
+    Err("Native window capture is currently implemented on macOS and Windows only".into())
 }
