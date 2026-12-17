@@ -370,8 +370,10 @@ export function functionPlacement(root, selected, namespace) {
             : undefined;
       if (specifier && ts.isStringLiteralLike(specifier)) {
         const dependency = checker.getSymbolAtLocation(specifier)?.declarations?.find(ts.isSourceFile);
-        if (dependency && !dependency.isDeclarationFile && dependency.fileName.startsWith(root + sep))
-          callerFiles.add(dependency.fileName);
+        // TypeScript names files with "/" on Windows too; match the bundler's paths.
+        const fileName = dependency && resolve(dependency.fileName);
+        if (dependency && !dependency.isDeclarationFile && fileName.startsWith(root + sep))
+          callerFiles.add(fileName);
       }
       ts.forEachChild(node, visit);
     }
