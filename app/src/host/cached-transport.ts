@@ -50,6 +50,7 @@ export class CachedTransport implements ClientTransport {
   readonly #pluginBuilds = new Map<string, string>();
   readonly #inner: WebSocketTransport;
   readonly #active = new Map<string, ActiveEntry>();
+  readonly #detached = new Set<ActiveEntry>();
   readonly #idleOrder: string[] = [];
   readonly #staleValues = new Map<string, JsonValue>();
   readonly #stopPluginListener: () => void;
@@ -100,6 +101,13 @@ export class CachedTransport implements ClientTransport {
       entry.hasValue = false;
       entry.lastValue = undefined;
       entry.lastError = undefined;
+      // The server skips snapshots it already sent on this upstream, so a
+      // remounted view would wait forever. Detach the entry: current observers
+      // keep their live upstream, new subscribers open a fresh one.
+      if (entry.observers.size > 0) {
+        this.#detached.add(entry);
+        this.#active.delete(entry.key);
+      }
     }
     for (const key of [...this.#idleOrder]) if (affected(key)) this.#evictIdle(key);
     this.#reset(plugins);
@@ -234,19 +242,21 @@ export class CachedTransport implements ClientTransport {
     this.#active.set(key, created);
     try {
       created.stopUpstream = this.#inner.subscribe(name, args, (event) => {
+        if (created.terminated) return;
         deliveredSynchronously = true;
         if ("value" in event) {
           created.hasValue = true;
           created.lastValue = event.value;
           created.lastError = undefined;
-          this.#rememberStale(key, event.value);
+          if (this.#active.get(key) === created) this.#rememberStale(key, event.value);
         } else {
-          this.#staleValues.delete(key);
+          if (this.#active.get(key) === created) this.#staleValues.delete(key);
           created.hasValue = false;
           created.lastValue = undefined;
           created.lastError = event.error;
           if (event.terminal) {
             created.terminated = true;
+            this.#detached.delete(created);
             this.#cancelIdle(created);
             if (this.#active.get(key) === created) this.#active.delete(key);
           }
@@ -287,7 +297,7 @@ export class CachedTransport implements ClientTransport {
     this.#identity = null;
     this.#reset();
     this.#onReset.clear();
-    for (const entry of this.#active.values()) {
+    for (const entry of [...this.#active.values(), ...this.#detached]) {
       entry.terminated = true;
       if (entry.idleTimer !== undefined) clearTimeout(entry.idleTimer);
       try {
@@ -297,6 +307,7 @@ export class CachedTransport implements ClientTransport {
       }
     }
     this.#active.clear();
+    this.#detached.clear();
     this.#idleOrder.length = 0;
     this.#staleValues.clear();
   }
@@ -308,7 +319,7 @@ export class CachedTransport implements ClientTransport {
       released = true;
       entry.observers.delete(observer);
       if (entry.observers.size > 0 || entry.terminated) return;
-      if (this.#disposed) {
+      if (this.#disposed || this.#active.get(entry.key) !== entry) {
         this.#teardown(entry);
         return;
       }
@@ -334,7 +345,7 @@ export class CachedTransport implements ClientTransport {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = undefined;
     }
-    this.#removeIdleOrder(entry.key);
+    if (this.#active.get(entry.key) === entry) this.#removeIdleOrder(entry.key);
   }
 
   #removeIdleOrder(key: string): void {
@@ -350,6 +361,8 @@ export class CachedTransport implements ClientTransport {
   }
 
   #teardown(entry: ActiveEntry): void {
+    entry.terminated = true;
+    this.#detached.delete(entry);
     this.#cancelIdle(entry);
     if (this.#active.get(entry.key) === entry) {
       this.#active.delete(entry.key);
