@@ -1,0 +1,21 @@
+app/index.html
+  s_c82599eef98294::t_c4e3667058c2f1 8
+app/src-tauri/tauri.conf.json
+  s_c82599eef98294::t_c025c9b4e1efd3 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9e10627be8b4960433becb33c190e515f8abf83d",
+  "prompts": {},
+  "sessions": {
+    "s_c82599eef98294": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_c82599eef98294",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
