@@ -46,3 +46,10 @@ test("the corner rule knows the new primitives' own shapes", () => {
   expect(figure.className).toContain("rounded-md");
   expect(figure.className).toContain("p-1");
 });
+
+test("an open fence keeps its source and withholds Copy", () => {
+  const code = 'const value = "<a>"; // note';
+  mount(() => <CodeBlock code={code} language="ts" incomplete />);
+  expect(document.querySelector("pre code")!.textContent).toBe(code);
+  expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
+});

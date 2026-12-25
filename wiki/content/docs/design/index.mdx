@@ -119,7 +119,7 @@ Tailwind utilities defined with the tokens. Use them as classes.
 | Brand   | `brand`, `brand-text`, `brand-ink`, `brand-tint`                                                                                                                        |
 | Edges   | `edge`, `edge-strong`, `lip`, `highlight`                                                                                                                               |
 | State   | `hover`, `selected` (set by the surface underneath)                                                                                                                     |
-| Type    | `text-read`, `text-row`, `text-label`, `text-data`, `text-code` (13/20 mono), `text-initial`; `font-sans`, `font-mono`                                                  |
+| Type    | `text-read`, `text-row`, `text-label`, `text-data`, `text-code` (13/20 mono), `text-initial`; `font-sans`, `font-mono`, `font-read`                                     |
 | Spacing | `1 2 3 4 5 6 8 10 12 16` (4, 8, 12, 16, 20, 24, 32, 40, 48, 64 px); `mark` 14, `avatar` 18                                                                              |
 | Radius  | `rounded-xs` 4, `rounded-sm` 8, `rounded-md` 12, `rounded-lg` 16                                                                                                        |
 | Other   | `shadow-raised` (keys), `shadow-quiet` (outline), `max-w-read` 560, `max-w-thread` 760, `max-w-dialog` 440, `min-w-menu` 192, `min-w-fold` 360; `scroller`, `wrap-code` |
@@ -194,8 +194,9 @@ have a job:
 
 ## Type
 
-Geist for text, Geist Mono for data, both bundled with `@tokamaq/ui`. Three
-sizes, plus two narrow roles:
+Geist for the interface, Geist Mono for data and Source Serif 4 (`font-read`) for
+replies and Markdown documents, all bundled with `@tokamaq/ui`. Three sizes,
+plus two narrow roles:
 
 | Role    | Utility        | Size / line | Weight           | Tone             | Used for                                 |
 | ------- | -------------- | ----------- | ---------------- | ---------------- | ---------------------------------------- |
@@ -207,6 +208,9 @@ sizes, plus two narrow roles:
 | Initial | `text-initial` | 10 / 12     | 600              | Secondary        | The letter in an 18 px initial disc      |
 
 - There is no display size. A heading is 16 at weight 600.
+- Replies and Markdown documents are the exception: Source Serif 4 at 17 / 26 in
+  secondary ink, with bold and headings halfway to ink. Headings are 22, 20, 18,
+  then body size, all at weight 600. What a person writes stays Geist.
 - Emphasis comes from weight or tone before size.
 - Mono is only for things a person could copy: code, ids, paths, numbers.
   Code takes the size of the text around it: `text-data` in rows, mono at the

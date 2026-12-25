@@ -123,6 +123,11 @@
   --container-fold: 360px;
 }
 
+/* Long reading: replies and Markdown documents. Static, because only plugin stylesheets use it. */
+@theme static {
+  --font-read: "Source Serif 4", ui-serif, Georgia, serif;
+}
+
 /* Two sizes off the 4 px scale that Paper draws: an initial's disc before a
    message's author (18) and the small marks in rows and chips (14). */
 @theme {
