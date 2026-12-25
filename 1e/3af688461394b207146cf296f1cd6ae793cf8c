@@ -1,0 +1,25 @@
+packages/runner/README.md
+  s_2de0eaf69ce681::t_15681ae22c56b6 116-122
+packages/runner/src/main.rs
+  s_2de0eaf69ce681::t_eb815331077fa8 264-280
+packages/runner/tests/lifecycle.rs
+  s_2de0eaf69ce681::t_6e5cd02cabc0cf 279-345
+packages/server/src/backend.rs
+  s_2de0eaf69ce681::t_edced81a4e82c7 32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1e3af688461394b207146cf296f1cd6ae793cf8c",
+  "prompts": {},
+  "sessions": {
+    "s_2de0eaf69ce681": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693b-c760-77c0-9d41-4458db54e4da",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
