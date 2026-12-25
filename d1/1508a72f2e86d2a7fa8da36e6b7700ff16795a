@@ -1,0 +1,19 @@
+wiki/content/docs/design/index.mdx
+  s_9505e5b1f286c0::t_b479fc9a94da6a 198,203,211,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d11508a72f2e86d2a7fa8da36e6b7700ff16795a",
+  "prompts": {},
+  "sessions": {
+    "s_9505e5b1f286c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_9505e5b1f286c0",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
