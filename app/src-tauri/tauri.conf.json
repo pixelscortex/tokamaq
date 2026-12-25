@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' blob: http://127.0.0.1:* http://[::1]:*; style-src 'self' 'unsafe-inline' https: http://127.0.0.1:* http://[::1]:*; connect-src 'self' https: wss: http://127.0.0.1:* ws://127.0.0.1:* http://[::1]:* ws://[::1]:*; img-src 'self' data: https:; object-src 'none'; base-uri 'self'",
+      "csp": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' http://127.0.0.1:* http://[::1]:*; style-src 'self' 'unsafe-inline' https: http://127.0.0.1:* http://[::1]:*; connect-src 'self' https: wss: http://127.0.0.1:* ws://127.0.0.1:* http://[::1]:* ws://[::1]:*; img-src 'self' data: https:; object-src 'none'; base-uri 'self'",
       "capabilities": [
         {
           "identifier": "main-window-drag",
