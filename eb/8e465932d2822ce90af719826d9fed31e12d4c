@@ -1,0 +1,29 @@
+packages/ui/src/code-block.tsx
+  s_70c3ca8bfc3143::t_ab80f122bee908 9,21-22,44-47,49,51-58
+packages/ui/src/fonts.css
+  s_70c3ca8bfc3143::t_95ced9d2bf7648 16-58
+packages/ui/src/fonts/SourceSerif4-OFL.txt
+  s_70c3ca8bfc3143::t_e7fc6db7508100 1-93
+packages/ui/src/theme.css
+  s_70c3ca8bfc3143::t_70d051e32bfc32 126-130
+packages/ui/tests/disclosure.test.tsx
+  s_70c3ca8bfc3143::t_8581ab39a041b7 49-55
+wiki/content/docs/design/index.mdx
+  s_70c3ca8bfc3143::t_3b9ace129cc081 122,197-199,211-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb8e465932d2822ce90af719826d9fed31e12d4c",
+  "prompts": {},
+  "sessions": {
+    "s_70c3ca8bfc3143": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_70c3ca8bfc3143",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
