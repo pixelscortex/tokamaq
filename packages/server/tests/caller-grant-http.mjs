@@ -95,7 +95,9 @@ try {
     assert.equal(caller.on, "caller");
     assert.equal(caller.tool, "whoami");
     assert.equal(caller.description, "Say who is calling.", "An action keeps its description");
-    assert.ok(!Object.hasOwn(functions.find(({ name }) => name === "http-peer/ops:recorded"), "tool"));
+    const recorded = functions.find(({ name }) => name === "http-peer/ops:recorded");
+    assert.equal(recorded.kind, "query", "An unregistered query stays public");
+    assert.ok(!Object.hasOwn(recorded, "tool"));
     assert.ok(!functions.some(({ name }) => /:(secret|restricted|maintenance)$/.test(name)));
   }
   for (const name of ["secret", "restricted", "maintenance", "unknown"]) {
