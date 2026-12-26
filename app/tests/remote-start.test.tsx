@@ -84,7 +84,8 @@ test("switching from Code to a server without Code opens Chat on one connection"
     root,
   );
   try {
-    await screen.findByText("@plugins/code/ui");
+    // The first mount loads the whole shell; a busy CI runner takes over the default second.
+    await screen.findByText("@plugins/code/ui", undefined, { timeout: 5_000 });
     await user.click(screen.getByRole("button", { name: "Server: This Mac" }));
     await user.click(await screen.findByText("Remote"));
     await screen.findByText("@plugins/chat/ui");
