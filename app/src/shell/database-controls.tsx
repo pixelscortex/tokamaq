@@ -32,7 +32,10 @@ export function QueryBar(props: {
   return (
     <div class="flex shrink-0 items-center gap-2 px-4 pb-2">
       <IndexPicker indexes={props.indexes} value={props.indexName} onChange={props.onIndexChange} />
-      <BaseButton class={`${control} bg-tray text-ink-2 hover:bg-card hover:text-ink`} onClick={props.onToggleOrder}>
+      <BaseButton
+        class={`${control} bg-tray text-ink-2 hover:bg-card hover:text-ink`}
+        onClick={props.onToggleOrder}
+      >
         <Icon path={props.order === "desc" ? shellIcons.sortDesc : icons.arrowUp} size={12} />
         {props.order === "desc" ? "Newest first" : "Oldest first"}
       </BaseButton>
@@ -42,9 +45,18 @@ export function QueryBar(props: {
         fallback={
           <>
             <Show when={props.filter}>
-              {(active) => <FilterChip filter={active()} onEdit={() => props.onEdit(true)} onClear={() => props.onFilter(undefined)} />}
+              {(active) => (
+                <FilterChip
+                  filter={active()}
+                  onEdit={() => props.onEdit(true)}
+                  onClear={() => props.onFilter(undefined)}
+                />
+              )}
             </Show>
-            <BaseButton class={`${control} text-ink-3 hover:bg-tray hover:text-ink`} onClick={() => props.onEdit(true)}>
+            <BaseButton
+              class={`${control} text-ink-3 hover:bg-tray hover:text-ink`}
+              onClick={() => props.onEdit(true)}
+            >
               <Icon path={icons.add} size={12} />
               Filter
             </BaseButton>
@@ -71,7 +83,11 @@ export function QueryBar(props: {
   );
 }
 
-function IndexPicker(props: { indexes: IndexSpec[]; value: string; onChange: (name: string) => void }): JSX.Element {
+function IndexPicker(props: {
+  indexes: IndexSpec[];
+  value: string;
+  onChange: (name: string) => void;
+}): JSX.Element {
   const options = () => [
     { value: "", name: "_creationTime", fields: ["_creationTime"] },
     ...props.indexes.map((idx) => ({ value: idx.name, name: idx.name, fields: idx.fields })),
@@ -136,7 +152,14 @@ function FilterBuilder(props: {
   onCancel: () => void;
 }): JSX.Element {
   // The builder starts from the active filter (Edit filter) or the first real field.
-  const start = untrack(() => props.initial ?? { field: props.fields.find((f) => f.name !== "_id")?.name ?? "", op: "eq" as FilterOp, value: "" });
+  const start = untrack(
+    () =>
+      props.initial ?? {
+        field: props.fields.find((f) => f.name !== "_id")?.name ?? "",
+        op: "eq" as FilterOp,
+        value: "",
+      },
+  );
   const [name, setName] = createSignal(start.field);
   const [op, setOp] = createSignal<FilterOp>(start.op);
   const [value, setValue] = createSignal(start.value);
@@ -152,10 +175,20 @@ function FilterBuilder(props: {
         if (event.key === "Escape") props.onCancel();
       }}
     >
-      <select aria-label="Field" class={field} value={name()} onChange={(event) => setName(event.currentTarget.value)}>
+      <select
+        aria-label="Field"
+        class={field}
+        value={name()}
+        onChange={(event) => setName(event.currentTarget.value)}
+      >
         <For each={props.fields}>{(f) => <option value={f.name}>{f.name}</option>}</For>
       </select>
-      <select aria-label="Operator" class={field} value={op()} onChange={(event) => setOp(event.currentTarget.value as FilterOp)}>
+      <select
+        aria-label="Operator"
+        class={field}
+        value={op()}
+        onChange={(event) => setOp(event.currentTarget.value as FilterOp)}
+      >
         <For each={FILTER_OPS}>{(o) => <option value={o}>{opLabel(o)}</option>}</For>
       </select>
       <input
@@ -169,7 +202,14 @@ function FilterBuilder(props: {
       <Button type="submit" variant="primary" size="sm">
         Apply
       </Button>
-      <Button type="button" variant="ghost" size="sm" icon={icons.close} label="Cancel filter" onClick={props.onCancel} />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        icon={icons.close}
+        label="Cancel filter"
+        onClick={props.onCancel}
+      />
     </form>
   );
 }

@@ -29,9 +29,7 @@ const plugins = createRoute({ getParentRoute: () => root, path: "/settings/plugi
 const database = createRoute({ getParentRoute: () => root, path: "/settings/database", component: Database });
 const base = [home, kit, connect, welcome, join, devices, members, plugins, database];
 const detectedBasepath =
-  typeof window !== "undefined"
-    ? window.location.pathname.match(/^\/w\/[A-Za-z0-9_-]+/)?.[0] || "/"
-    : "/";
+  typeof window !== "undefined" ? window.location.pathname.match(/^\/w\/[A-Za-z0-9_-]+/)?.[0] || "/" : "/";
 export const router = createRouter({
   basepath: detectedBasepath,
   routeTree: root.addChildren(base),

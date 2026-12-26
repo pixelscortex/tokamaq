@@ -9,7 +9,7 @@ import { BasicIndex, createCollection, createLiveQueryCollection, eq } from "@ta
 // Full snapshots for the tiny fixture. Do not copy entire plugin tables.
 function feed<T extends { id: number }>(db: PGliteWithLive, statement: string) {
   return createCollection<T, number>({
-    getKey: row => row.id,
+    getKey: (row) => row.id,
     sync: {
       sync({ begin, write, commit, markReady, fail }) {
         let open = true;
@@ -20,8 +20,13 @@ function feed<T extends { id: number }>(db: PGliteWithLive, statement: string) {
           commit();
           markReady();
         });
-        sub.catch(error => { if (open) fail(error); });
-        return async () => { open = false; await (await sub).unsubscribe(); };
+        sub.catch((error) => {
+          if (open) fail(error);
+        });
+        return async () => {
+          open = false;
+          await (await sub).unsubscribe();
+        };
       },
     },
   });
@@ -30,17 +35,24 @@ function feed<T extends { id: number }>(db: PGliteWithLive, statement: string) {
 const a = await PGlite.create({ extensions: { live } });
 const b = await PGlite.create({ extensions: { live } });
 await a.exec("CREATE TABLE items (id int PRIMARY KEY, rev int); INSERT INTO items VALUES (1,1)");
-await b.exec("CREATE TABLE reports (id int PRIMARY KEY, rev int, result text); INSERT INTO reports VALUES (1,1,'old')");
+await b.exec(
+  "CREATE TABLE reports (id int PRIMARY KEY, rev int, result text); INSERT INTO reports VALUES (1,1,'old')",
+);
 const items = feed<{ id: number; rev: number }>(a, "SELECT id, rev FROM items");
 const reports = feed<{ id: number; rev: number; result: string }>(b, "SELECT id, rev, result FROM reports");
-items.createIndex(item => item.id, { indexType: BasicIndex });
-reports.createIndex(report => report.id, { indexType: BasicIndex });
-const joined = createLiveQueryCollection(q => q
-  .from({ item: items })
-  .innerJoin({ report: reports }, ({ item, report }) => eq(item.id, report.id))
-  .select(({ item, report }) => ({
-    id: item.id, current: item.rev, computed: report.rev, result: report.result,
-  })));
+items.createIndex((item) => item.id, { indexType: BasicIndex });
+reports.createIndex((report) => report.id, { indexType: BasicIndex });
+const joined = createLiveQueryCollection((q) =>
+  q
+    .from({ item: items })
+    .innerJoin({ report: reports }, ({ item, report }) => eq(item.id, report.id))
+    .select(({ item, report }) => ({
+      id: item.id,
+      current: item.rev,
+      computed: report.rev,
+      result: report.result,
+    })),
+);
 
 const updates = new EventEmitter();
 const listen = joined.subscribeChanges(() => updates.emit("updated"));

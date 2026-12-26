@@ -159,7 +159,9 @@ fn storage_url(origin: &Url, path: &str, prefix: &str) -> Result<Url> {
         "Invalid storage resource path from server"
     );
     let relative = path.trim_start_matches('/');
-    origin.join(relative).context("Invalid storage resource URL")
+    origin
+        .join(relative)
+        .context("Invalid storage resource URL")
 }
 
 #[derive(Default)]
@@ -481,11 +483,7 @@ fn redirect_target(response: &Response) -> Result<Url> {
     Ok(redirect_url)
 }
 
-async fn send_download_request(
-    client: &Client,
-    url: &Url,
-    start: u64,
-) -> Result<Option<Response>> {
+async fn send_download_request(client: &Client, url: &Url, start: u64) -> Result<Option<Response>> {
     let build = |target: Url| {
         let mut req = client
             .request(Method::GET, target)

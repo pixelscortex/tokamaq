@@ -109,7 +109,10 @@ impl Coordinator {
         }
     }
 
-    async fn inspect_tables(&self, fallback_schema: Option<&JsonValue>) -> Result<JsonValue, Error> {
+    async fn inspect_tables(
+        &self,
+        fallback_schema: Option<&JsonValue>,
+    ) -> Result<JsonValue, Error> {
         let tx = self
             .database
             .read_only()
@@ -469,7 +472,10 @@ fn values_equal(actual: &JsonValue, expected: &JsonValue, raw: &str) -> bool {
 
 fn compare_values(actual: &JsonValue, expected: &JsonValue, op: &str) -> bool {
     let ord = match (actual, expected) {
-        (JsonValue::Number(a), JsonValue::Number(b)) => a.as_f64().zip(b.as_f64()).and_then(|(x, y)| x.partial_cmp(&y)),
+        (JsonValue::Number(a), JsonValue::Number(b)) => a
+            .as_f64()
+            .zip(b.as_f64())
+            .and_then(|(x, y)| x.partial_cmp(&y)),
         (JsonValue::String(a), JsonValue::String(b)) => Some(a.cmp(b)),
         _ => None,
     };
@@ -500,7 +506,10 @@ fn parse_table_spec(definition: &JsonValue) -> (Vec<FieldSpec>, Vec<IndexSpec>) 
                         .iter()
                         .filter_map(|f| f.as_str().map(str::to_owned))
                         .collect();
-                    let unique = item.get("unique").and_then(JsonValue::as_bool).unwrap_or(false);
+                    let unique = item
+                        .get("unique")
+                        .and_then(JsonValue::as_bool)
+                        .unwrap_or(false);
                     Some(IndexSpec {
                         name,
                         fields,
@@ -566,24 +575,36 @@ fn build_field_spec(name: &str, desc: &JsonValue, indexes: &[IndexSpec]) -> Fiel
 
 fn extract_ref_target(desc: &JsonValue) -> Option<String> {
     match desc.get("kind").and_then(JsonValue::as_str)? {
-        "id" | "ref" => desc.get("table").and_then(JsonValue::as_str).map(str::to_owned),
+        "id" | "ref" => desc
+            .get("table")
+            .and_then(JsonValue::as_str)
+            .map(str::to_owned),
         "array" => desc.get("item").and_then(extract_ref_target),
         _ => None,
     }
 }
 
 fn format_short_type(desc: &JsonValue, optional: bool) -> String {
-    let base = match desc.get("kind").and_then(JsonValue::as_str).unwrap_or("any") {
+    let base = match desc
+        .get("kind")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("any")
+    {
         "string" => "string".into(),
         "number" => "number".into(),
         "boolean" => "boolean".into(),
         "null" => "null".into(),
         "file" => "file".into(),
         "id" | "ref" => {
-            let table = desc.get("table").and_then(JsonValue::as_str).unwrap_or("id");
+            let table = desc
+                .get("table")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("id");
             format!("id<{table}>")
         }
-        "literal" => desc.get("value").map_or_else(|| "literal".into(), JsonValue::to_string),
+        "literal" => desc
+            .get("value")
+            .map_or_else(|| "literal".into(), JsonValue::to_string),
         "array" => {
             let item = desc
                 .get("item")
@@ -602,7 +623,11 @@ fn format_short_type(desc: &JsonValue, optional: bool) -> String {
 }
 
 fn format_validator(desc: &JsonValue) -> String {
-    match desc.get("kind").and_then(JsonValue::as_str).unwrap_or("any") {
+    match desc
+        .get("kind")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("any")
+    {
         "string" => "v.string()".into(),
         "number" => "v.number()".into(),
         "boolean" => "v.boolean()".into(),
@@ -611,7 +636,8 @@ fn format_validator(desc: &JsonValue) -> String {
         "file" => "v.file()".into(),
         "literal" => format!(
             "v.literal({})",
-            desc.get("value").map_or_else(|| "null".into(), JsonValue::to_string)
+            desc.get("value")
+                .map_or_else(|| "null".into(), JsonValue::to_string)
         ),
         "id" => format!(
             "v.id(\"{}\")",
@@ -623,11 +649,13 @@ fn format_validator(desc: &JsonValue) -> String {
         ),
         "optional" => format!(
             "v.optional({})",
-            desc.get("inner").map_or_else(|| "v.any()".into(), format_validator)
+            desc.get("inner")
+                .map_or_else(|| "v.any()".into(), format_validator)
         ),
         "array" => format!(
             "v.array({})",
-            desc.get("item").map_or_else(|| "v.any()".into(), format_validator)
+            desc.get("item")
+                .map_or_else(|| "v.any()".into(), format_validator)
         ),
         "union" => {
             let parts: Vec<String> = desc

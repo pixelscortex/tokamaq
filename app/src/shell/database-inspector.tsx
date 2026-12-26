@@ -34,7 +34,10 @@ export function RecordInspector(props: {
   }
   return (
     <div class="flex w-db-inspector shrink-0 py-1 pe-1">
-      <aside aria-label="Record inspector" class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-sm bg-tray">
+      <aside
+        aria-label="Record inspector"
+        class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-sm bg-tray"
+      >
         <InspectorHeader id={recordId()} onClose={props.onClose} />
         <div class="flex shrink-0 items-center justify-between gap-2 px-4 pb-3">
           <Segmented
@@ -59,7 +62,11 @@ export function RecordInspector(props: {
         <div class="min-h-0 flex-1 overflow-y-auto" aria-busy={props.loading ? "true" : undefined}>
           <Show
             when={tab() === "fields"}
-            fallback={<pre class="px-4 pb-4 font-mono text-data whitespace-pre-wrap text-ink wrap-anywhere">{json()}</pre>}
+            fallback={
+              <pre class="px-4 pb-4 font-mono text-data whitespace-pre-wrap text-ink wrap-anywhere">
+                {json()}
+              </pre>
+            }
           >
             <table class="w-full border-collapse">
               <tbody>
@@ -125,7 +132,11 @@ function Relations(props: {
               recordId={props.recordId}
               lookups={props.lookups}
               onOpen={() =>
-                props.onOpenTable(relation.plugin, relation.table.table, { field: relation.field.name, op: "eq", value: props.recordId })
+                props.onOpenTable(relation.plugin, relation.table.table, {
+                  field: relation.field.name,
+                  op: "eq",
+                  value: props.recordId,
+                })
               }
             />
           )}

@@ -57,9 +57,11 @@ function createLookups(endpoint: Endpoint) {
       let pending = counts.get(key);
       if (!pending) {
         const filter: TableFilter = { field, op: "eq", value };
-        pending = fetchTableRows(endpoint, { plugin, table, filter, limit: 1 }, new AbortController().signal).then(
-          (res) => (res.ok ? res.data.matchedCount : undefined),
-        );
+        pending = fetchTableRows(
+          endpoint,
+          { plugin, table, filter, limit: 1 },
+          new AbortController().signal,
+        ).then((res) => (res.ok ? res.data.matchedCount : undefined));
         counts.set(key, pending);
       }
       return pending;
@@ -80,7 +82,9 @@ function useRows(
   query: () => { sel?: Selection; index: string; order: "asc" | "desc"; filter?: TableFilter; tick: number },
   onError: (error: string | undefined) => void,
 ) {
-  const [rowsData, setRowsData] = createSignal<TableRowsResponse | undefined>(undefined, { ownedWrite: true });
+  const [rowsData, setRowsData] = createSignal<TableRowsResponse | undefined>(undefined, {
+    ownedWrite: true,
+  });
   const [rowsLoading, setRowsLoading] = createSignal(false, { ownedWrite: true });
   const [loadingMore, setLoadingMore] = createSignal(false, { ownedWrite: true });
   const slot: Slot = {};
@@ -106,7 +110,14 @@ function useRows(
     if (!signal || signal.aborted || loadingMore() || rowsLoading()) return;
     if (!sel || !current?.hasMore || current.nextOffset === undefined) return;
     setLoadingMore(true);
-    const params = { ...sel, index: index || undefined, order, filter, limit: 50, offset: current.nextOffset };
+    const params = {
+      ...sel,
+      index: index || undefined,
+      order,
+      filter,
+      limit: 50,
+      offset: current.nextOffset,
+    };
     const res = await fetchTableRows(endpoint, params, signal);
     if (signal.aborted) return;
     setLoadingMore(false);
@@ -174,9 +185,26 @@ export function useDatabaseState(endpoint: Endpoint) {
 
   void loadTables();
   return {
-    groups, tablesLoading, error, selected, mode, setMode, indexName, setIndexName,
-    order, setOrder, filter, setFilter, ...rows,
-    inspector, setInspector, inspectorLoading, loadTables, openRecord, openTable, lookups,
+    groups,
+    tablesLoading,
+    error,
+    selected,
+    mode,
+    setMode,
+    indexName,
+    setIndexName,
+    order,
+    setOrder,
+    filter,
+    setFilter,
+    ...rows,
+    inspector,
+    setInspector,
+    inspectorLoading,
+    loadTables,
+    openRecord,
+    openTable,
+    lookups,
     refresh: () => {
       lookups.clear();
       void loadTables();

@@ -171,9 +171,7 @@ test("searchIndex serializes metadata and withSearchIndex builds search query pa
 
   // Ensure invalid search filter field is rejected
   expect(() =>
-    db
-      .query("threads")
-      .withSearchIndex("search_title", (q) => q.search("title", "hi").eq("score", 1)),
+    db.query("threads").withSearchIndex("search_title", (q) => q.search("title", "hi").eq("score", 1)),
   ).toThrow("not a filterField");
 
   expect(query).toBeDefined();

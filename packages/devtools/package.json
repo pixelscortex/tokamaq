@@ -1,11 +1,14 @@
 {
   "name": "@tokamaq/devtools",
   "version": "0.1.0-dev.1",
-  "type": "module",
   "bin": {
     "tokamaq-devtools": "./src/cli.ts"
   },
-  "files": ["src", "SKILL.md"],
+  "files": [
+    "src",
+    "SKILL.md"
+  ],
+  "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
     "test": "bun test"

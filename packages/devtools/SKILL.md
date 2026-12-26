@@ -9,6 +9,7 @@ Set `TOKAMAQ_DEVTOOLS_FILE` to select a specific devtools.json.
 Keep the discovery file private: it contains the local bearer token.
 
 Start with these reads:
+
 ```sh
 tokamaq-devtools health
 tokamaq-devtools explain

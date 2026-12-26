@@ -28,25 +28,23 @@ Think about two different lookups:
 // server.ts — Task belongs to this plugin; assignee is a typed record link.
 // The host supplies identity, workspace, permission checks and a read-only session.
 export const inbox = query(async ({ db, me }) => {
-  const open = db.tasks.where({ assignee: me.id, done: false })
+  const open = db.tasks.where({ assignee: me.id, done: false });
   return {
     items: await open.orderBy("updatedAt", "desc").take(50),
     total: await open.count(),
-  }
-})
+  };
+});
 
-export const complete = command({ id: Task.id }, ({ db }, { id }) =>
-  db.tasks.update(id, { done: true })
-)
+export const complete = command({ id: Task.id }, ({ db }, { id }) => db.tasks.update(id, { done: true }));
 
 // window.tsx
-const inbox = useLive(api.inbox())
+const inbox = useLive(api.inbox());
 
 // A scheduled agent can take one snapshot and invoke the same authorized command.
-const current = await ctx.run(api.inbox())
+const current = await ctx.run(api.inbox());
 ```
 
-A normal reference is sufficient for a single assignee. Use an edge when the relationship is many-to-many, has its own attributes or must be traversed. Expose domain names like `person.assignedTasks` and `task.assignee.name` from the schema. No public `relation()` wrapper or handwritten join for ordinary use. A different plugin can export a read-only selection such as a member's display name. Resolve that selection in the same transaction, batching keys or projecting it into the query where possible. If it is only an opaque RPC, it cannot be pushed down into a database filter. Applying permission filters *after* a limit, ranking or count gives wrong answers and can leak data.
+A normal reference is sufficient for a single assignee. Use an edge when the relationship is many-to-many, has its own attributes or must be traversed. Expose domain names like `person.assignedTasks` and `task.assignee.name` from the schema. No public `relation()` wrapper or handwritten join for ordinary use. A different plugin can export a read-only selection such as a member's display name. Resolve that selection in the same transaction, batching keys or projecting it into the query where possible. If it is only an opaque RPC, it cannot be pushed down into a database filter. Applying permission filters _after_ a limit, ranking or count gives wrong answers and can leak data.
 
 [Surqlize](https://surrealdb.com/docs/libraries/surqlize-typescript) is worth studying before writing a new builder: [typed edges](https://surrealdb.com/docs/libraries/surqlize-typescript/edges-and-graph), [result inference](https://surrealdb.com/docs/libraries/surqlize-typescript/type-inference), bound values and result parsing already exist. It expects the JS SDK and does not generally install your tables. [SurrealKit](https://surrealdb.com/docs/operate/schema-migration/typegen) can generate schema types instead if SurrealQL is the source of truth. Neither alone implements Tokamaq's Rust host permissions or dependency tracking. Generate checked plugin contracts, not a new database optimizer. Reserve opaque SurrealQL for approved, parameterized server reads with runtime result validation and an enforced access boundary; never hand an untrusted plugin unrestricted database credentials.
 
@@ -79,7 +77,7 @@ The name lookup used `IndexScan`. The arrow traversal worked before the secondar
 
 ## Smallest useful sync contract
 
-1. **Subscribe to a function and its arguments.** Partition cached results by workspace, caller and grants, plugin version, function and arguments. Only share when visibility is demonstrably identical. Register with a workspace coordinator *before* reading. Buffer changes during the read; get the result and revision in one [transaction](https://surrealdb.com/docs/reference/rust/methods/begin), then catch up or repeat if a later commit raced the read. Do the same when replacing dependencies. A transaction ends after the read, not when the screen closes.
+1. **Subscribe to a function and its arguments.** Partition cached results by workspace, caller and grants, plugin version, function and arguments. Only share when visibility is demonstrably identical. Register with a workspace coordinator _before_ reading. Buffer changes during the read; get the result and revision in one [transaction](https://surrealdb.com/docs/reference/rust/methods/begin), then catch up or repeat if a later commit raced the read. Do the same when replacing dependencies. A transaction ends after the read, not when the screen closes.
 2. **Track what could change the result.** For simple reads retain the current ID/filter logic, including both old and new values. For a graph, include root, edge, destination and policy tables even when empty. Use whole-workspace invalidation if an approved query hides dependencies. Changing code or grants expires old cache entries. On revocation clear affected data and reject late results from the old session. A clock, external API or agent completion needs a timer or an explicit write.
 3. **Commit once.** Route requests through one logical writer per workspace initially. Store a caller-scoped command ID and outcome for retries, update the data and bump a durable workspace revision in the same transaction. Publish changed scopes only after success. Unknown side effects from triggers or cascades require broader invalidation. Retry conflicts by rerunning the whole command without external effects. For a model call, enqueue a job atomically and let a worker write results through another command.
 4. **Refresh only active results.** Coalesce rapid writes. Replace a page's props atomically at a newer revision; acknowledge progress even when the value is unchanged. Ignore stale responses. On a gap, reconnect or uncertain commit, reread the latest authorized snapshot. If multiple servers or other writers can commit, add a durable change log in the same transaction plus a reliable catch-up mechanism. A revision detects a gap only when someone checks it. An in-memory notification alone cannot wake a different server after a crash.

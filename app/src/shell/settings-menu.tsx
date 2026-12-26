@@ -81,7 +81,11 @@ export function SettingsMenu(props: { side: "right" | "bottom" }): JSX.Element {
         </Show>
         <For each={pages()}>
           {(page) => (
-            <MenuItemWithIcon value={"view:" + page.route} icon={page.icon || shellIcons.view} label={page.title} />
+            <MenuItemWithIcon
+              value={"view:" + page.route}
+              icon={page.icon || shellIcons.view}
+              label={page.title}
+            />
           )}
         </For>
         <MenuItemWithIcon value="kit" icon={shellIcons.palette} label="UI kit" />

@@ -30,7 +30,12 @@ function hintFor(name: string, spec: FieldSpec | undefined, value: unknown): str
 
 /** Arrays of a few plain values start open (tags); objects and long lists start folded. */
 function startsOpen(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0 && value.length <= 5 && value.every((v) => typeof v !== "object" || v === null);
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 5 &&
+    value.every((v) => typeof v !== "object" || v === null)
+  );
 }
 
 export function InspectorField(props: {
@@ -48,7 +53,9 @@ export function InspectorField(props: {
       <td class="w-0 py-1 ps-4 pe-2 align-top whitespace-nowrap">
         <Show
           when={foldable()}
-          fallback={<span class="flex min-h-5 items-center font-mono text-data text-ink-2">{props.name}</span>}
+          fallback={
+            <span class="flex min-h-5 items-center font-mono text-data text-ink-2">{props.name}</span>
+          }
         >
           <BaseButton
             aria-expanded={open() ? "true" : "false"}
@@ -82,9 +89,16 @@ function FieldValue(props: {
   onOpenRecord: (id: string) => void;
 }): JSX.Element {
   const value = () => props.value;
-  const time = () => (isTimestampField(props.name, props.spec?.typeLabel) ? formatSpacedIso(value()) : undefined);
+  const time = () =>
+    isTimestampField(props.name, props.spec?.typeLabel) ? formatSpacedIso(value()) : undefined;
   return (
-    <Switch fallback={<span class="flex min-h-5 items-center text-label font-normal text-ink wrap-anywhere">{String(value())}</span>}>
+    <Switch
+      fallback={
+        <span class="flex min-h-5 items-center text-label font-normal text-ink wrap-anywhere">
+          {String(value())}
+        </span>
+      }
+    >
       <Match when={value() === undefined}>
         <Missing />
       </Match>
@@ -100,7 +114,12 @@ function FieldValue(props: {
         </span>
       </Match>
       <Match when={isRecordId(value())}>
-        <RefValue id={value() as string} plugin={props.plugin} lookups={props.lookups} onOpen={props.onOpenRecord} />
+        <RefValue
+          id={value() as string}
+          plugin={props.plugin}
+          lookups={props.lookups}
+          onOpen={props.onOpenRecord}
+        />
       </Match>
       <Match when={time()}>
         {(iso) => (
@@ -111,18 +130,34 @@ function FieldValue(props: {
         )}
       </Match>
       <Match when={typeof value() === "boolean" || typeof value() === "number"}>
-        <span class={value() === false ? "flex min-h-5 items-center font-mono text-data text-ink-3" : "flex min-h-5 items-center font-mono text-data text-ink"}>
+        <span
+          class={
+            value() === false
+              ? "flex min-h-5 items-center font-mono text-data text-ink-3"
+              : "flex min-h-5 items-center font-mono text-data text-ink"
+          }
+        >
           {String(value())}
         </span>
       </Match>
       <Match when={typeof value() === "object"}>
-        <JsonValue value={value() as object} open={props.open} plugin={props.plugin} onOpenRecord={props.onOpenRecord} />
+        <JsonValue
+          value={value() as object}
+          open={props.open}
+          plugin={props.plugin}
+          onOpenRecord={props.onOpenRecord}
+        />
       </Match>
     </Switch>
   );
 }
 
-function RefValue(props: { id: string; plugin: string; lookups: InspectorLookups; onOpen: (id: string) => void }): JSX.Element {
+function RefValue(props: {
+  id: string;
+  plugin: string;
+  lookups: InspectorLookups;
+  onOpen: (id: string) => void;
+}): JSX.Element {
   const [label, setLabel] = createSignal<string>();
   createEffect(
     () => props.id,
@@ -139,17 +174,27 @@ function RefValue(props: { id: string; plugin: string; lookups: InspectorLookups
   );
 }
 
-function JsonValue(props: { value: object; open: boolean; plugin: string; onOpenRecord: (id: string) => void }): JSX.Element {
+function JsonValue(props: {
+  value: object;
+  open: boolean;
+  plugin: string;
+  onOpenRecord: (id: string) => void;
+}): JSX.Element {
   const entries = () => Object.entries(props.value);
   return (
     <span class="flex flex-col gap-1">
-      <span class="flex min-h-5 items-center font-mono text-data text-ink-3">{summarizeObject(props.value)}</span>
+      <span class="flex min-h-5 items-center font-mono text-data text-ink-3">
+        {summarizeObject(props.value)}
+      </span>
       <Show when={props.open}>
         <For each={entries()}>
           {([key, item]) => (
             <span class="flex items-start gap-2 font-mono text-data">
               <span class="shrink-0 text-ink-3 opacity-70">{key}</span>
-              <Show when={isRecordId(item)} fallback={<span class="min-w-0 text-ink wrap-anywhere">{JSON.stringify(item)}</span>}>
+              <Show
+                when={isRecordId(item)}
+                fallback={<span class="min-w-0 text-ink wrap-anywhere">{JSON.stringify(item)}</span>}
+              >
                 <RecordLink id={item as string} plugin={props.plugin} onOpen={props.onOpenRecord} />
               </Show>
             </span>
