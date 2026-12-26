@@ -1,0 +1,14 @@
+packages/server/tests/caller-grant-http.mjs
+  h_51b7a781d7f2c3 98-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca64bf036e3f36627ca82eb66ae43f12d8255a9d",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
