@@ -35,9 +35,7 @@ function dataFolders() {
   }
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData/Local");
-    return ["Tokamaq", "Tokamaq.dev"].map((name) =>
-      join(localAppData, "pixelscortex", name, "data"),
-    );
+    return ["Tokamaq", "Tokamaq.dev"].map((name) => join(localAppData, "pixelscortex", name, "data"));
   }
   throw new Error("Set TOKAMAQ_SERVER_DIR to the running Runner's data folder");
 }
