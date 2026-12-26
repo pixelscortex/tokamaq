@@ -1,0 +1,19 @@
+packages/build/src/plugin.ts
+  s_ee27d1d06438df::t_9752f90e7f3576 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bb68dfe305aa9335790a293b2514bfd173a0bd4d",
+  "prompts": {},
+  "sessions": {
+    "s_ee27d1d06438df": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ee27d1d06438df",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
