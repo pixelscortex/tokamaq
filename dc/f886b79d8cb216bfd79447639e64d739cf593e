@@ -1,0 +1,107 @@
+app/src/router.tsx
+  s_8a551c5107d198::t_98fd12707c1666 32
+app/src/shell/database-controls.tsx
+  s_8a551c5107d198::t_cfb66b3bd3e727 35-38,48-54,56-59,86-90,155-162,178-183,186-191,205-212
+app/src/shell/database-fields.tsx
+  s_8a551c5107d198::t_f3f12a53ca3a2c 33-38,56-58,92-93,95-101,117-122,133-139,144-149,155-160,177-182,186-188,194-197
+app/src/shell/database-format.ts
+  s_8a551c5107d198::t_abccc3c2b39620 27-28,177-185
+app/src/shell/database-grid.tsx
+  s_8a551c5107d198::t_fbc2b8b5515ecd 9-18,43-44,51-57,59-60,62-66,89-91,103-106,123-125,127-133,162-166,193-199,228-229,238-244
+app/src/shell/database-inspector.tsx
+  s_8a551c5107d198::t_533a79da4a6a21 37-40,65-69,135-139
+app/src/shell/database-schema.tsx
+  s_8a551c5107d198::t_8cc6ecf9e14d5c 9-16,20-21,51-56,90-94,128-134,144-150,201-206,236-250,257-259,271-273,282-284,306-309
+app/src/shell/database-sidebar.tsx
+  s_8a551c5107d198::t_dcc9419248f1ba 45-47,84-90,96-97,110-116,119-125,140-146
+app/src/shell/database-state.ts
+  s_8a551c5107d198::t_1167921af51d28 60-64,85-87,113-120,188-207
+app/src/shell/database.tsx
+  s_8a551c5107d198::t_917feb3d334a4f 63-65,264-266,278-283
+app/src/shell/frame.tsx
+  s_8a551c5107d198::t_8cb645a81d0da4 126-130
+app/src/shell/icons.ts
+  s_8a551c5107d198::t_ae2eac4564bfdf 37-38,45-46
+app/src/shell/plugin-row.tsx
+  s_8a551c5107d198::t_634726097cf417 136-141,149-154,205-209,312-313,374-379
+app/src/shell/plugins.tsx
+  s_8a551c5107d198::t_1c0e97012bf4b1 125-126,218-219,286-291,399-400,510-515
+app/src/shell/settings-menu.tsx
+  s_8a551c5107d198::t_716ab3460a34c2 84-88
+app/tests/database-view.test.tsx
+  s_8a551c5107d198::t_0e6f9d649ea565 11-16,41-47
+app/tests/database.test.tsx
+  s_8a551c5107d198::t_11125703c91095 59-62,78-83,85-98,102-104
+app/tests/plugin-install.test.tsx
+  s_8a551c5107d198::t_794f5cd813a573 138-146,172-183
+design/shell.md
+  s_8a551c5107d198::t_fc3a61f8bfe93e 11-26,306-309
+docs/research/bombadil-otel-second-opinion.md
+  s_8a551c5107d198::t_905e8de670cc1f 23-24,26-28,55-58,70-72,77-79,87,105-109,111,131-137,156-160,166-170,177-182,186
+docs/research/cloud-poc-plan.md
+  s_8a551c5107d198::t_f3dc6daaaa4997 24,34,43-45,59-60,82-83,105-106
+docs/research/daily-driver-multiplayer-audit.md
+  s_8a551c5107d198::t_0f93d76ed1ba70 16-17,19-29,37-40,74-83,89-95,121-125,145-156
+docs/research/devtools-and-testing-architecture.md
+  s_8a551c5107d198::t_72d82c92dce022 3,11,18-24,54-60,84-92,96-109,112-121,138-145,178-184,203-209,213-218,241-248,269-271,292-301,305-312,319,326,354-361,369-373,375-376,401-403,405-407
+docs/research/live-functions-on-surrealdb.md
+  s_8a551c5107d198::t_eb78ec0102e9b6 31,35-36,38,41,44,47,80
+docs/research/live-relations.md
+  s_8a551c5107d198::t_f5614ce81435b8 5,16-21,26-28,38-39,42-47,49-51,64-71,100-104,112-114,116-118,146-151
+docs/research/live-relations.mts
+  s_8a551c5107d198::t_1e4ab386f11b15 18-21,24-26,28-30,39-42,44-46,61-71,139,144-147
+docs/research/local-plugin-reload.md
+  s_8a551c5107d198::t_f0050db983b749 21-29
+docs/research/market-bombadil-otel-survey.md
+  s_8a551c5107d198::t_868c658907e9e0 7-11,39-58,75-82,93,100-107,113-124,132-146,166-179,183-184,193-199,209-221,227-231,245-254,262,272-274,296-301,307-315
+docs/research/plugin-build-outside-repo.md
+  s_8a551c5107d198::t_93cd0206e205b7 18-21,29-40,54-58,79-84
+docs/research/plugin-client-server-audit.md
+  s_8a551c5107d198::t_9fac498845dbda 14-18,32,39-46,49,71-75,89-94,100-106,155-161
+docs/research/plugin-runtime-proposal.md
+  s_8a551c5107d198::t_7c3122fb636ec2 11-15,17,38,42-43,46
+docs/research/plugin-systems-in-other-tools.md
+  s_8a551c5107d198::t_c562196c6836c6 16-22
+docs/research/production-plugin-platform.md
+  s_8a551c5107d198::t_969c80712d0286 13-14,16-19,46-47,49-52,70-72,80-81,99,102,106-108,113-117,122-124,126-127,129-131,134-136,143-148,156-162
+docs/research/realtime-patterns-evidence.md
+  s_8a551c5107d198::t_f1849c867b6576 5-13
+docs/research/split-relations.mts
+  s_8a551c5107d198::t_1e05769fc5def4 12,23-29,38-40,43-55
+docs/research/tokamaq-product-quality.md
+  s_8a551c5107d198::t_c8d37744fbb4c4 11-15,51-55
+packages/devtools/SKILL.md
+  s_8a551c5107d198::t_4565d85bcf5504 12
+packages/devtools/package.json
+  s_8a551c5107d198::t_0648f06061ac32 7-11
+packages/runner/src/local/quickjs/storage.rs
+  s_8a551c5107d198::t_38d64b8299a56f 162-164,486
+packages/sdk/ROUTING.md
+  s_8a551c5107d198::t_cfd0abf7d5b88d 31
+packages/sdk/tests/convex-query.test.mjs
+  s_8a551c5107d198::t_4385488710a683 174
+packages/server/src/host/database_filter.rs
+  s_8a551c5107d198::t_90d9868c4381c3 141-143,265
+packages/server/src/service/database_inspect.rs
+  s_8a551c5107d198::t_85a01f035ca260 112-115,475-478,509-512,578-581,588-592,599-602,605-607,626-630,639-640,652-653,657-658
+packages/server/src/websocket/database.rs
+  s_8a551c5107d198::t_6fe97c3daebd54 122-127,178-184,195-201,204-210,293-301
+packages/telemetry/Cargo.toml
+  s_8a551c5107d198::t_f74776f5a23362 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dcf886b79d8cb216bfd79447639e64d739cf593e",
+  "prompts": {},
+  "sessions": {
+    "s_8a551c5107d198": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_8a551c5107d198",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
