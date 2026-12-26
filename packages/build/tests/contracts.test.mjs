@@ -134,6 +134,77 @@ test("imported shorthand methods preserve their v2 action target in the transact
   });
 }, 30_000);
 
+test("contract.register provides server data and names its function references", async () => {
+  await fixture(async (owner, provider) => {
+    await writeFile(
+      join(owner, "src/contracts.ts"),
+      `
+      import { contract, type FunctionKind, type FunctionReference } from "@tokamaq/sdk";
+      type Offer = { description: string; run: FunctionReference<FunctionKind, unknown, unknown, "public"> };
+      export const offers = contract<Readonly<Record<string, Offer>>>("offers", { on: "server" });
+    `,
+    );
+    await rm(join(provider, "src/line.ts"));
+    await mkdir(join(provider, "src/server"), { recursive: true });
+    const offered = (run) => `
+      import { internalQuery, query } from "@tokamaq/sdk";
+      import { offers } from "plugin:line-owner/contracts";
+      import { api } from "./_generated/api";
+      import { internal } from "./_generated/internal";
+      export const read = query({ handler: () => "text" });
+      export const secret = internalQuery({ handler: () => "hidden" });
+      export const anything = offers.register({ read: { description: "Read a note", run: ${run} } });
+    `;
+    const file = join(provider, "src/server/notes.ts");
+    await writeFile(file, offered("api.notes.read"));
+    built(provider);
+    const dist = join(provider, "dist");
+    const manifest = JSON.parse(await readFile(join(dist, "manifest.json"), "utf8"));
+    const [registration] = manifest.contractProviders;
+    assert.equal(registration.owner, "line-owner");
+    assert.equal(registration.name, "offers");
+    const { describe } = await import(join(dist, manifest.entries.server.code));
+    assert.deepEqual(describe().contractProviders[registration.registration], {
+      read: { description: "Read a note", run: "line-provider/notes:read" },
+    });
+    await writeFile(file, offered("internal.notes.secret"));
+    const result = build(provider);
+    assert.notEqual(result.status, 0, "Only public functions fit the contract");
+    assert.match(result.stdout + result.stderr, /not assignable/);
+  });
+}, 30_000);
+
+test("a plugin builds against a dependency that carries its own copy of a contract", async () => {
+  await fixture(async (owner, provider) => {
+    await mkdir(join(provider, "contracts"));
+    await rename(join(owner, "src/contracts.ts"), join(provider, "contracts/line-owner.ts"));
+    await rm(join(provider, "src/line.ts"));
+    await mkdir(join(provider, "src/server"), { recursive: true });
+    await writeFile(
+      join(provider, "src/server/service.ts"),
+      `
+      import { provide, query, v } from "@tokamaq/sdk";
+      import { service } from "plugin:line-owner/contracts";
+      export const read = query({ args: { text: v.string() }, handler: (_ctx, { text }) => text });
+      export const registered = provide(service, { read });
+    `,
+    );
+    await writeFile(join(provider, "src/server/api.ts"), 'export { read } from "./service";');
+    const consumer = await source(join(provider, ".."), "line-consumer", "export function Window() {}", {});
+    await writeFile(join(consumer, "plugin.ts"), descriptor("line-consumer", 'depends: ["line-provider"],'));
+    await mkdir(join(consumer, "src/server"), { recursive: true });
+    await writeFile(
+      join(consumer, "src/server/use.ts"),
+      `
+      import { query } from "@tokamaq/sdk";
+      import { read } from "plugin:line-provider/server";
+      export const relay = query({ handler: (ctx) => ctx.runQuery(read, { text: "hello" }) });
+    `,
+    );
+    built(consumer);
+  });
+}, 30_000);
+
 test("a server provider must match the contract result type", async () => {
   await fixture(async (_owner, provider, implementation) => {
     await writeFile(

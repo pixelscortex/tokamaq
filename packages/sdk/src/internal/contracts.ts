@@ -1,4 +1,5 @@
 import type { FunctionDefinition, MachineFailure, FunctionKind, WireResult } from "../functions";
+import { functionName, type FunctionReference } from "../api";
 import { callHost, type HostBridge, type LocalChannel, type ChannelHandler } from "../host";
 import { jsonSnapshot, type JsonValue } from "../values";
 
@@ -48,7 +49,18 @@ export interface Contract<T extends object, P extends ContractTarget = ContractT
   readonly on: P;
   list(...context: LookupContext<P>): Promise<readonly BoundProvider<T, P>[]>;
   get(id: string, ...context: LookupContext<P>): ProviderSelection<BoundProvider<T, P>>;
+  /** Shorthand for `provide(contract, implementation)`. Export the result. */
+  register(implementation: Implementation<NoInfer<T>, P>): Provider<P>;
 }
+
+type AnyReference = Pick<FunctionReference<FunctionKind, unknown, unknown>, typeof functionName>;
+
+/** Server contract data as its owner reads it: a function reference arrives as its qualified name. */
+export type ContractData<T> = T extends AnyReference
+  ? string
+  : T extends object
+    ? { [K in keyof T]: ContractData<T[K]> }
+    : T;
 
 interface LocalLookupOptions {
   readonly onIncompatible?: (plugin: string) => void;
@@ -73,7 +85,9 @@ type BoundProvider<T, P extends ContractTarget> = {
     ? P extends "server"
       ? (...args: A) => Promise<WireResult<R>>
       : T[K]
-    : T[K];
+    : P extends "server"
+      ? ContractData<T[K]>
+      : T[K];
 };
 
 /** Await a selection for its data and optional methods, or call a required method directly. */
@@ -159,9 +173,10 @@ export function contractReference<T extends object, P extends ContractTarget>(
     if (!scoped) throw new Error("Contract lookup requires a plugin function; pass ctx in actions");
     return scoped.list(key, id, options);
   };
-  return Object.freeze({
+  const reference: Contract<T, P> = Object.freeze({
     ...key,
     [contractBrand]: (shape: T) => shape,
+    register: (implementation: Implementation<NoInfer<T>, P>) => provide(reference, implementation),
     list: async (context?: ContractContext, options?: LocalLookupOptions) =>
       (await resolve(context, undefined, options)).map(
         ({ implementation }) => implementation as BoundProvider<T, P>,
@@ -175,6 +190,7 @@ export function contractReference<T extends object, P extends ContractTarget>(
             | undefined,
       ),
   });
+  return reference;
 }
 
 /** A provider is registered by exporting it from an authored plugin module. */
@@ -254,7 +270,20 @@ export function withServerContracts<T>(host: HostBridge, invoke: () => Promise<T
 
 export function contractData(implementation: object, methods: readonly string[]): JsonValue {
   return jsonSnapshot(
-    Object.fromEntries(Object.entries(implementation).filter(([name]) => !methods.includes(name))),
+    nameReferences(
+      Object.fromEntries(Object.entries(implementation).filter(([name]) => !methods.includes(name))),
+    ),
     "contract provider data",
   );
+}
+
+/** Function references have no JSON form, so contract data carries their qualified names. */
+function nameReferences(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  const name = (value as { [functionName]?: unknown })[functionName];
+  if (typeof name === "string") return name;
+  if (Array.isArray(value)) return value.map(nameReferences);
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, nameReferences(entry)]));
 }
