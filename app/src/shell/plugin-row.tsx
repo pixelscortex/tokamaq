@@ -304,6 +304,7 @@ export function PluginRow(props: {
   showLaptopBadge: boolean;
   busy: boolean;
   onToggle: () => void;
+  onSettings?: () => void;
   onUpdate?: (update: PendingUpdate) => void;
   onRemove?: (plugin: LoadedPlugin) => void;
 }): JSX.Element {
@@ -341,6 +342,12 @@ export function PluginRow(props: {
               </Show>
             </span>
           )}
+        </Show>
+        <Show when={loaded() && props.onSettings}>
+          <Button variant="ghost" size="sm" onClick={() => props.onSettings?.()}>
+            <span aria-hidden="true">Settings</span>
+            <span class="sr-only">{`${loaded()?.name ?? props.plugin.key} settings`}</span>
+          </Button>
         </Show>
         <RowActions
           progress={props.progress}
