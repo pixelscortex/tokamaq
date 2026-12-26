@@ -1,0 +1,39 @@
+packages/build/tests/contracts.test.mjs
+  s_57b072e8ec54cb::t_d8c47d89497a24 137-207
+packages/sdk/src/internal/contracts.ts
+  s_57b072e8ec54cb::t_a887c0a021412b 2,52-53,56-64,88-90,176,179,193,273-275,279-289
+packages/sdk/tools/contracts.mjs
+  s_57b072e8ec54cb::t_f558bcf3ce8ff7 139-149,151-153
+packages/sdk/tools/placement.mjs
+  s_57b072e8ec54cb::t_531b6c8009f33d 129,606,615,619
+packages/sdk/tools/plugin-boundary.mjs
+  s_57b072e8ec54cb::t_e32bcdea1765a8 105-106,112,115-117,241,244,313-314
+packages/sdk/worker/action-process.ts
+  s_57b072e8ec54cb::t_bc0277131645f9 20
+packages/server/PLUGINS.md
+  s_57b072e8ec54cb::t_2002017b92d459 358-360
+packages/server/src/plugins/loading.rs
+  s_57b072e8ec54cb::t_1da785960dacb2 24-26,29
+packages/server/tests/build-http-actions.mjs
+  s_57b072e8ec54cb::t_9372b14356247f 1
+packages/server/tests/caller-grant-http.mjs
+  s_57b072e8ec54cb::t_572557c305dc7a 93
+skills/develop-tokamaq-plugin/SKILL.md
+  s_57b072e8ec54cb::t_09a416fe85318b 32-35,38,42,46-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2798aa5e02f687becfd3c91d78d5eabbcd666486",
+  "prompts": {},
+  "sessions": {
+    "s_57b072e8ec54cb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_57b072e8ec54cb",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
