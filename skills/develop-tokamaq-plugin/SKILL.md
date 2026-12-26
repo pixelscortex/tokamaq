@@ -29,6 +29,24 @@ public query exported as `list` from `abc/src/server/threads.ts` is
 `abc/threads:list`. The starter window reads `abc/threads:list`,
 `abc/checkouts:forThread`, and `published(api.replies.local, api.replies.shared)`.
 
+Offer agent tools explicitly in `src/server/mcp.ts`. Give each public query,
+mutation or action a nonblank `description` on its definition.
+
+```ts
+import { mcp } from "@tokamaq/sdk";
+import { api } from "./_generated/api";
+
+export const tools = mcp.register({
+  read: api.tools.read,
+  propose: api.tools.propose,
+});
+```
+
+Each key becomes the function's `tool` in `ctx.functions.list()`. The default
+MCP plugin prefixes it with the plugin id and `__`. Omit a function to keep
+it off the agent tool list. Registration leaves ordinary calls and permissions
+unchanged.
+
 The source can live anywhere. A freshly scaffolded plugin builds using the
 builder's own dependencies; it does not need its own `node_modules`. From a
 Tokamaq checkout run `proto run bun -- install --frozen-lockfile`, then

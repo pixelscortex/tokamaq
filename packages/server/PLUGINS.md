@@ -419,6 +419,37 @@ An action result is one wire response under the same inclusive 1 MiB limit: an
 oversized result fails only that call. No Node/Bun runtime, plugin grant prompt,
 marketplace, signing, Wasm or untrusted sandbox ships here.
 
+### Agent tools
+
+Offer agent tools explicitly in `src/server/mcp.ts`. Give each public query,
+mutation or action a nonblank `description` on its definition.
+
+```ts
+import { mcp } from "@tokamaq/sdk";
+import { api } from "./_generated/api";
+
+export const tools = mcp.register({
+  read: api.tools.read,
+  propose: api.tools.propose,
+});
+```
+
+Each key becomes the function's `tool` in `ctx.functions.list()`. The default
+MCP plugin prefixes it with the plugin id and `__`. Omit a function to keep
+it off the agent tool list. Registration leaves ordinary calls and permissions
+unchanged.
+
+Use a unique key per function, starting with a letter and containing up to
+40 ASCII letters, digits, underscores or hyphens. Keep keys stable across
+releases. For example, `notes` can use `items__read` to retain the tool name
+`notes__items__read`. Only register your own public functions available in
+the server catalog. Runner database queries and mutations are local to the
+device. Caller actions can be registered.
+
+The SDK and host carry this metadata independently of any MCP plugin. A
+replacement reader should accept only entries with a `tool` and a description
+and apply its own member and thread controls before listing or invoking them.
+
 ### Public function permissions and HTTP caller grants
 
 The window catalog carries optional function descriptions of up to 1,024 UTF-8
