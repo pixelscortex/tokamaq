@@ -1,0 +1,16 @@
+packages/server/PLUGINS.md
+  h_51b7a781d7f2c3 422-452
+skills/develop-tokamaq-plugin/SKILL.md
+  h_51b7a781d7f2c3 32-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "284b349ab4b50810b81868e4151728c2e3a4980c",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
