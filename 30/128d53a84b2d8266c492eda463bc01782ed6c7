@@ -1,0 +1,22 @@
+packages/build/src/plugin.ts
+  h_51b7a781d7f2c3 38
+packages/runner/src/local/quickjs/storage.rs
+  h_51b7a781d7f2c3 162-164,486
+packages/server/src/host/database_filter.rs
+  h_51b7a781d7f2c3 141-143,265
+packages/server/src/service/database_inspect.rs
+  h_51b7a781d7f2c3 112-115,475-478,509-512,578-581,588-592,599-602,605-607,626-630,639-640,652-653,657-658
+packages/server/src/websocket/database.rs
+  h_51b7a781d7f2c3 122-127,178-184,195-201,204-210,293-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30128d53a84b2d8266c492eda463bc01782ed6c7",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
