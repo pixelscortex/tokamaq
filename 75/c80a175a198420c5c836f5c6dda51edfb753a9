@@ -1,0 +1,14 @@
+.ci/setup/action.yml
+  h_51b7a781d7f2c3 18,88-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75c80a175a198420c5c836f5c6dda51edfb753a9",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
