@@ -1,0 +1,36 @@
+packages/sdk/src/index.ts
+  h_51b7a781d7f2c3 4-5
+packages/sdk/src/public-functions.ts
+  h_51b7a781d7f2c3 12-13
+packages/sdk/src/tools.ts
+  h_51b7a781d7f2c3 1-71
+packages/sdk/tests/tools.test.mjs
+  h_51b7a781d7f2c3 1-63
+packages/sdk/tools/bundle.mjs
+  h_51b7a781d7f2c3 280
+packages/sdk/tools/placement.mjs
+  h_51b7a781d7f2c3 129,169-172,542,609,618,622
+packages/sdk/tools/worker.mjs
+  h_51b7a781d7f2c3 94
+packages/sdk/worker/action-process.ts
+  h_51b7a781d7f2c3 20
+packages/server/src/host/action_process/mod.rs
+  h_51b7a781d7f2c3 114-127
+packages/server/src/plugins/loading.rs
+  h_51b7a781d7f2c3 24-25,28-31,37-65,683-685
+packages/server/tests/build-http-actions.mjs
+  h_51b7a781d7f2c3 235,318-327
+packages/server/tests/caller-grant-http.mjs
+  h_51b7a781d7f2c3 90,94-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c4578f42b7d433c1ffde5f1cd27bd50f2d624d3",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
