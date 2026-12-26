@@ -1,0 +1,23 @@
+packages/server/PLUGINS.md
+  s_67ae6f2880e08e::t_85fcc16d63d2ba 424-425
+packages/server/tests/build-http-actions.mjs
+  s_67ae6f2880e08e::t_3c2d28f9cfe12c 1,322-324,328-337
+skills/develop-tokamaq-plugin/SKILL.md
+  s_67ae6f2880e08e::t_96aa804cc9b697 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42c9d1463ea618241e7750251f433707d72a00ee",
+  "prompts": {},
+  "sessions": {
+    "s_67ae6f2880e08e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_67ae6f2880e08e",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
