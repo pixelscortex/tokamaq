@@ -1,0 +1,35 @@
+app/src/shell/frame.tsx
+  s_d717a4bf14ca77::t_c5436f26896a46 5,47,125,160-165,179-183,185
+app/src/shell/rail-order.ts
+  s_d717a4bf14ca77::t_2b29e34437d154 1-98
+app/src/shell/rail.tsx
+  s_d717a4bf14ca77::t_753edf294bed09 8,21,24-30,38,47,51,55
+app/src/styles.css
+  s_d717a4bf14ca77::t_5c850f91f2be99 25-39
+app/tests/shell.test.tsx
+  s_d717a4bf14ca77::t_da5ad49fba6ed8 1,4,160-197
+design/shell.md
+  s_d717a4bf14ca77::t_dbb9178c207d9f 9-10,284,287-296,310-314,320-321,348-353
+packages/ui/src/theme.css
+  s_d717a4bf14ca77::t_4652da88f0f830 16-17,19,21-23,25,27-30,45,51-53
+packages/ui/tests/lint.test.ts
+  s_d717a4bf14ca77::t_2be3d505d7d01f 20
+wiki/content/docs/design/index.mdx
+  s_d717a4bf14ca77::t_8f28501d001e1b 139-146,153,176-177,179,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d63f822137dde005d99a43a9bc43b32b884c9a0",
+  "prompts": {},
+  "sessions": {
+    "s_d717a4bf14ca77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1e9-c637-7bc0-bf69-7796292c7b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
