@@ -87,17 +87,10 @@ try {
         kind: "mutation",
         visibility: "public",
         description: "Save the calling member.",
-        tool: "save",
         args: { kind: "object", fields: { label: { kind: "string" } } },
       },
     );
-    const caller = functions.find(({ name }) => name === "http-peer/ops:caller");
-    assert.equal(caller.on, "caller");
-    assert.equal(caller.tool, "whoami");
-    assert.equal(caller.description, "Say who is calling.", "An action keeps its description");
-    const recorded = functions.find(({ name }) => name === "http-peer/ops:recorded");
-    assert.equal(recorded.kind, "query", "An unregistered query stays public");
-    assert.ok(!Object.hasOwn(recorded, "tool"));
+    assert.equal(functions.find(({ name }) => name === "http-peer/ops:caller").on, "caller");
     assert.ok(!functions.some(({ name }) => /:(secret|restricted|maintenance)$/.test(name)));
   }
   for (const name of ["secret", "restricted", "maintenance", "unknown"]) {

@@ -102,15 +102,19 @@ export function assertPluginResolution(root, importer, id, target, packageImport
   throw diagnostic(importer, id, target);
 }
 
-function provider(root, id) {
+/** `importer` is the plugin whose public types name this one, when the root does not import it itself. */
+function provider(root, id, importer = root) {
   const reference = parsePluginSpecifier(id);
   if (!reference) throw new Error(`Invalid plugin specifier ${id}`);
   const { side } = reference;
   const folder = resolve(root, "..", reference.id);
   const backendEntry = resolve(serverDirectory(folder), "api.ts");
+  const contract = side === "contracts" && importedContractEntry(root, reference.id);
   const entry =
     side === "contracts"
-      ? importedContractEntry(root, reference.id)
+      ? existsSync(contract)
+        ? contract
+        : importedContractEntry(importer, reference.id)
       : side === "server"
         ? existsSync(backendEntry)
           ? backendEntry
@@ -234,10 +238,10 @@ export function pluginReferenceSource(root, id, { publicOnly = false } = {}) {
   );
 }
 
-function declarePlugin(root, id, declared, depends, tableOwners) {
+function declarePlugin(root, id, declared, depends, tableOwners, importer) {
   if (declared.has(id)) return;
   declared.add(id);
-  const target = provider(root, id);
+  const target = provider(root, id, importer);
   const path = resolve(generated(root), target.id, `${target.side}.d.ts`);
   mkdirSync(dirname(path), { recursive: true });
   if (target.side === "tables") {
@@ -306,7 +310,8 @@ function declarePlugin(root, id, declared, depends, tableOwners) {
   );
   // Public API types can themselves depend on other sanctioned public types.
   // Materialize that type graph in the consumer; no provider code is emitted.
-  for (const dependency of imports) declarePlugin(root, dependency, declared, depends, tableOwners);
+  for (const dependency of imports)
+    declarePlugin(root, dependency, declared, depends, tableOwners, target.folder);
 }
 
 function removedClientMember(node) {

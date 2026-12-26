@@ -126,7 +126,7 @@ export function functionPlacement(root, selected, namespace) {
   const version = schemaType?.getProperty("version");
   const typedSchema = version && checker.getTypeOfSymbolAtLocation(version, schemaFile).value === 2;
   const stageKind = (type) =>
-    ["hook", "trigger", "tools"].find((kind) =>
+    ["hook", "trigger"].find((kind) =>
       type.getProperties().some((p) => p.name.startsWith(`__@${kind}Brand@`)),
     );
   function targetsStage(symbol) {
@@ -165,10 +165,6 @@ export function functionPlacement(root, selected, namespace) {
       if (stage === "trigger") {
         if (["client", "local"].some((part) => path.startsWith(resolve(src, part) + sep)))
           throw new Error("Triggers must be exported from the plugin's server part");
-        exports.set(value.name, { kind: stage });
-      } else if (stage === "tools") {
-        if (["client", "local"].some((part) => path.startsWith(resolve(src, part) + sep)))
-          throw new Error("Tools must be registered in the plugin's server part");
         exports.set(value.name, { kind: stage });
       } else if (stage === "hook") {
         if (path.startsWith(resolve(src, "client") + sep))
@@ -541,7 +537,6 @@ export function registrySource({
   lane = lanes.server,
   worker = false,
   header = "",
-  namespace,
 }) {
   const imports = [];
   const entries = [];
@@ -608,7 +603,7 @@ export function registrySource({
   const target = v2 ? `placement: "${lane === lanes.runnerDb ? "runner" : "server"}", ` : "";
   return (
     header +
-    'import {createRegistry, functionMetadata, schemaMetadata, invokeFunction, createHookRegistry, hookMetadata, invokeHook, createTriggerRegistry, triggerMetadata, invokeTrigger, markTools, type HostBridge, type JsonValue} from "@tokamaq/sdk";\n' +
+    'import {createRegistry, functionMetadata, schemaMetadata, invokeFunction, createHookRegistry, hookMetadata, invokeHook, createTriggerRegistry, triggerMetadata, invokeTrigger, type HostBridge, type JsonValue} from "@tokamaq/sdk";\n' +
     (serverData.length ? 'import {contractData} from "@tokamaq/sdk/internal/contracts";\n' : "") +
     definitions +
     "\n" +
@@ -617,11 +612,11 @@ export function registrySource({
       : v2
         ? "export const schema = {version: 2, tables: {}};\n"
         : "export const schema = schemaMetadata(null);\n") +
-    `export const functions = ${registry};\nexport const metadata = markTools({${entries.join(",")}}, ${
+    `export const functions = ${registry};\nexport const metadata = ${
       metadata?.length
         ? `[...functionMetadata(functions), ...${JSON.stringify(metadata)}]`
         : "functionMetadata(functions)"
-    }, ${JSON.stringify(namespace)}, ${lane === lanes.descriptor});\n` +
+    };\n` +
     `export const hooks = createHookRegistry({${entries.join(",")}}, ${hookKinds});\n` +
     `const triggers = createTriggerRegistry({${entries.join(",")}});\n` +
     `export const describe = () => ({${target}schema, functions: metadata, hooks: hookMetadata(hooks), triggers: triggerMetadata(triggers),${hasActionHooks ? " actionHooks: true," : ""} results: ${JSON.stringify(results ?? {})}${points && Object.keys(points).length ? `, points: ${JSON.stringify(points)}` : ""}${serverData.length ? `, contractProviders: {${serverData.join(",")}}` : ""}});\n` +

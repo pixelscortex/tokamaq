@@ -111,20 +111,6 @@ impl Source {
             .get("returns")
     }
 
-    pub(crate) fn inspected(&self) -> bool {
-        self.validators.get().is_some()
-    }
-
-    pub(crate) fn description(&self, name: &str) -> Option<&str> {
-        self.validators
-            .get()?
-            .get("functions")?
-            .get(name)?
-            .get("description")?
-            .as_str()
-            .filter(|description| !description.trim().is_empty())
-    }
-
     pub(crate) fn validator(&self, name: &str) -> Option<&Value> {
         self.validators
             .get()?

@@ -29,24 +29,23 @@ public query exported as `list` from `abc/src/server/threads.ts` is
 `abc/threads:list`. The starter window reads `abc/threads:list`,
 `abc/checkouts:forThread`, and `published(api.replies.local, api.replies.shared)`.
 
-Offer agent tools by exporting `mcp.register` from any server module, next to the
-functions or in a file of its own. No file name or folder is special. Give each public query,
-mutation or action a nonblank `description` on its definition.
+To offer functions to agents, list `mcp` under `optional` in `plugin.ts` and
+register them with the MCP plugin. Everything about a tool lives here; the
+function stays an ordinary public query, mutation or action. Anything not
+registered stays hidden from agents.
 
 ```ts
-import { mcp } from "@tokamaq/sdk";
+import { mcp } from "plugin:mcp/contracts";
 import { api } from "./_generated/api";
 
 export const tools = mcp.register({
-  read: api.tools.read,
-  propose: api.tools.propose,
+  read: { description: "Read a note by its ID.", run: api.notes.read },
 });
 ```
 
-Each key becomes the function's `tool` in `ctx.functions.list()`. The default
-MCP plugin prefixes it with the plugin id and `__`. Omit a function to keep
-it off the agent tool list. Registration leaves ordinary calls and permissions
-unchanged.
+Export it once, from any server module. Agents see `<plugin id>__read`. To
+build without the MCP plugin's source beside yours, keep a copy of its
+`src/contracts.ts` at `contracts/mcp.ts`.
 
 The source can live anywhere. A freshly scaffolded plugin builds using the
 builder's own dependencies; it does not need its own `node_modules`. From a
