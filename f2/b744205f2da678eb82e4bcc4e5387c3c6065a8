@@ -1,0 +1,19 @@
+app/tests/remote-start.test.tsx
+  s_ffac29cf431417::t_ca8e6fa6b11ea5 87-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2b744205f2da678eb82e4bcc4e5387c3c6065a8",
+  "prompts": {},
+  "sessions": {
+    "s_ffac29cf431417": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ffac29cf431417",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
