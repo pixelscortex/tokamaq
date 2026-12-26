@@ -18,12 +18,20 @@ type Generation = {
   owners: Set<() => void>;
   stylesheet?: CSSStyleSheet;
   retired: boolean;
+  /** By `moduleKey`. */
   modules: Map<string, Promise<string>>;
   exports?: ModuleExports;
   stateUrl?: string;
 };
 const moduleName = (id: string) => `@plugins/${id}/ui`;
 const pluginIdOf = (name: string) => name.split("/")[1]!;
+/**
+ * Names a module within its plugin's generation. Asset URLs carry the revision
+ * of the whole workspace, so another plugin's reload changes them all. Keyed by
+ * URL, an unchanged plugin would load a second time for the importers that
+ * reloaded, with its own listeners and state beside the copy on screen.
+ */
+const moduleKey = (url: string) => url.replace(/(\/plugins\/[^/]+)\/[^/]+(?=\/assets\/)/, "$1");
 
 export class WebPluginHost implements PluginModuleHost {
   private generations = new Map<string, Generation>();
@@ -69,7 +77,7 @@ export class WebPluginHost implements PluginModuleHost {
         if (stylesheet)
           document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== stylesheet);
         for (const url of generation.urls) URL.revokeObjectURL(url);
-        for (const url of generation.modules.keys()) this.moduleImports.delete(url);
+        for (const key of generation.modules.keys()) this.moduleImports.delete(key);
       }
       this.generations.delete(name);
       this.imports.delete(name);
@@ -99,24 +107,25 @@ export class WebPluginHost implements PluginModuleHost {
   private async prepare(name: string, path: string, stack: readonly string[]): Promise<string> {
     const generation = this.generation(name);
     const url = assetURL(this.endpoint, path);
-    if (stack.includes(url)) throw new Error(`${name}: UI module dependency cycle`);
+    const key = moduleKey(url);
+    if (stack.includes(key)) throw new Error(`${name}: UI module dependency cycle`);
     const parent = stack.at(-1);
     if (parent) {
-      const reachable = new Set([url]);
+      const reachable = new Set([key]);
       for (const current of reachable)
         for (const next of this.moduleImports.get(current) ?? []) reachable.add(next);
       if (reachable.has(parent)) throw new Error(`${name}: UI module dependency cycle`);
       const edges = this.moduleImports.get(parent) ?? new Set();
-      edges.add(url);
+      edges.add(key);
       this.moduleImports.set(parent, edges);
     }
-    const cached = generation.modules.get(url);
+    const cached = generation.modules.get(key);
     if (cached) return cached;
-    const task = this.rewrite(name, url, generation, [...stack, url]);
-    generation.modules.set(url, task);
+    const task = this.rewrite(name, url, generation, [...stack, key]);
+    generation.modules.set(key, task);
     // A failure is not cached: the next load of an importer fetches again.
     task.catch(() => {
-      if (generation.modules.get(url) === task) generation.modules.delete(url);
+      if (generation.modules.get(key) === task) generation.modules.delete(key);
     });
     return task;
   }
