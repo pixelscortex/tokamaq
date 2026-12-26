@@ -1,0 +1,19 @@
+e2e/browser.ts
+  s_ff7ad7129e9072::t_2fd4bc61792487 60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bdec0aa701d9ff2040a8a8509e9d59946ce8da2f",
+  "prompts": {},
+  "sessions": {
+    "s_ff7ad7129e9072": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ff7ad7129e9072",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
