@@ -56,7 +56,10 @@ describe("Database viewer formatting and shell registration", () => {
   it("draws record ids relative to the plugin being viewed", () => {
     expect(recordLabel("chat/threads:01j9k4m2", "chat")).toEqual({ prefix: "threads:", key: "01j9k4m2" });
     expect(recordLabel("host/members:usr_01a9", "chat")).toEqual({ prefix: "members:", key: "usr_01a9" });
-    expect(recordLabel("code/projects:prj_7c2e", "chat")).toEqual({ prefix: "code/projects:", key: "prj_7c2e" });
+    expect(recordLabel("code/projects:prj_7c2e", "chat")).toEqual({
+      prefix: "code/projects:",
+      key: "prj_7c2e",
+    });
   });
 
   it("names column types the way the grid header shows them", () => {
@@ -72,14 +75,33 @@ describe("Database viewer formatting and shell registration", () => {
 
   it("finds edge tables and the refs that point at a table", () => {
     const ref = (name: string, refTarget: string) => ({
-      name, typeLabel: `id<${refTarget}>`, validator: "", optional: false, refTarget, indexedBy: [],
+      name,
+      typeLabel: `id<${refTarget}>`,
+      validator: "",
+      optional: false,
+      refTarget,
+      indexedBy: [],
     });
-    const viewers = { plugin: "chat", table: "thread_viewers", rowCount: 3, indexes: [], fields: [ref("from", "host/members"), ref("to", "threads")] };
-    const messages = { plugin: "chat", table: "messages", rowCount: 9, indexes: [], fields: [ref("threadId", "threads")] };
+    const viewers = {
+      plugin: "chat",
+      table: "thread_viewers",
+      rowCount: 3,
+      indexes: [],
+      fields: [ref("from", "host/members"), ref("to", "threads")],
+    };
+    const messages = {
+      plugin: "chat",
+      table: "messages",
+      rowCount: 9,
+      indexes: [],
+      fields: [ref("threadId", "threads")],
+    };
     const groups: PluginTableGroup[] = [{ id: "chat", title: "Chat", tables: [viewers, messages] }];
     expect(edgeEnds(viewers)?.to.name).toBe("to");
     expect(edgeEnds(messages)).toBeUndefined();
-    const into = reverseRelations(groups, "chat", "threads").map((r) => `${r.table.table}.${r.field.name}:${r.edge}`);
+    const into = reverseRelations(groups, "chat", "threads").map(
+      (r) => `${r.table.table}.${r.field.name}:${r.edge}`,
+    );
     expect(into).toEqual(["thread_viewers.to:true", "messages.threadId:false"]);
   });
 });

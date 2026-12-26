@@ -28,7 +28,7 @@ through the client and relies on what the client already does:
 | Runner target                | `client.subscribe/query/mutation(reference, args, { on })`                        |
 | Local Runner                 | `LocalTransport.runner`; without one the query reports `Local Runner unavailable` |
 | Published reference          | The client reconciles a `published(...)` reference itself                         |
-| Identity or permission reset | `client.cacheEpoch` and `client.onCacheReset`                                      |
+| Identity or permission reset | `client.cacheEpoch` and `client.onCacheReset`                                     |
 
 The desktop shell supplies the workspace, member, device, plugin build and
 authorization generation. Naming this device and omitting `on` share one

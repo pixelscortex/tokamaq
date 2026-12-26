@@ -60,7 +60,9 @@ function DatabaseExplorer(props: { endpoint: Endpoint }): JSX.Element {
       .groups()
       .map((group) => ({
         ...group,
-        tables: group.tables.filter((t) => t.table.toLowerCase().includes(q) || group.title.toLowerCase().includes(q)),
+        tables: group.tables.filter(
+          (t) => t.table.toLowerCase().includes(q) || group.title.toLowerCase().includes(q),
+        ),
       }))
       .filter((group) => group.tables.length > 0);
   });
@@ -259,7 +261,9 @@ function DataStage(props: { db: DatabaseState; group: PluginTableGroup; table: T
             distinctValues={data()?.distinctValues ?? []}
             onClearFilter={() => db.setFilter(undefined)}
             onEditFilter={() => setEditing(true)}
-            onApplyValue={(field, value) => db.setFilter({ field, op: "eq", value: value === null ? "null" : String(value) })}
+            onApplyValue={(field, value) =>
+              db.setFilter({ field, op: "eq", value: value === null ? "null" : String(value) })
+            }
           />
         }
       >
@@ -271,7 +275,12 @@ function DataStage(props: { db: DatabaseState; group: PluginTableGroup; table: T
           order={db.order()}
           selectedId={selectedId()}
           onSelectRow={(row) =>
-            db.setInspector({ record: row, plugin: props.group.id, table: props.table.table, fields: fields() })
+            db.setInspector({
+              record: row,
+              plugin: props.group.id,
+              table: props.table.table,
+              fields: fields(),
+            })
           }
           onOpenRecord={(id) => void db.openRecord(id)}
         />

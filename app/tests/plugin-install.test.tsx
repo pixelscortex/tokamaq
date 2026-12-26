@@ -135,9 +135,15 @@ test("the owner installs from GitHub via the dialog and the list refreshes", asy
     )!;
     expect(new URL(availableUrl).searchParams.get("repo")).toBe(repo);
     expect(new Headers(availableInit!.headers).get("authorization")).toBe("Bearer owner-key");
-    expect(within(dialog).getByRole("switch", { name: "Select Notes" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(dialog).getByRole("switch", { name: "Select Board" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(dialog).getByRole("switch", { name: "Select clock" }).getAttribute("aria-checked")).toBe("false");
+    expect(within(dialog).getByRole("switch", { name: "Select Notes" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(within(dialog).getByRole("switch", { name: "Select Board" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(within(dialog).getByRole("switch", { name: "Select clock" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
 
     await user.click(within(dialog).getByRole("button", { name: "Install 2 plugins" }));
     const results = await within(dialog).findByRole("list", { name: "Install results" });
@@ -163,8 +169,18 @@ test("a failed install in the GitHub dialog shows the server's reason on each pl
         {
           release: "v1.1.0",
           results: [
-            { id: "notes", version: "1.1.0", status: "failed", reason: "Archive hash does not match the index" },
-            { id: "board", version: "0.2.0", status: "failed", reason: "Archive hash does not match the index" },
+            {
+              id: "notes",
+              version: "1.1.0",
+              status: "failed",
+              reason: "Archive hash does not match the index",
+            },
+            {
+              id: "board",
+              version: "0.2.0",
+              status: "failed",
+              reason: "Archive hash does not match the index",
+            },
           ],
         },
         422,

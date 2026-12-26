@@ -34,8 +34,14 @@ See [app/README.md](app/README.md) for browser development and checks.
 
 ## Install and update the app
 
-On macOS, run this from the repository to install the app the first time and
-to update it after that:
+On macOS, double-click **Reinstall Tokamaq.command** in Finder to install
+from a trusted checkout. After that, choose **Tokamaq → Rebuild and Reinstall
+Tokamaq…** in the macOS menu bar. Confirm the checkout path and leave Terminal
+open until the build finishes. It builds the files on disk, including local
+edits. It does not pull updates. If you move the checkout, double-click the
+launcher in its new location.
+
+You can also run the installer from the repository:
 
 ```sh
 ./install.sh
@@ -44,7 +50,7 @@ to update it after that:
 It builds the release app first and stops if the build fails, leaving the
 installed app as it was. If Tokamaq is running, it quits it and waits for it
 to stop. Then it replaces `/Applications/Tokamaq.app`, moves the old copy to
-the Trash, and prints the commit it installed. It only replaces the app: the
+the Trash, prints the commit it installed, and reopens Tokamaq if it was running. It only replaces the app: the
 data folder (`~/Library/Application Support/com.pixelscortex.Tokamaq`) is never
 touched, so threads, settings and installed plugins stay the same.
 

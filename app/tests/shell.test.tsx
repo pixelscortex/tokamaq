@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "@solidjs/web";
 import { createRoot, createSignal } from "solid-js";
-import { screen, waitFor, within } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -154,6 +154,44 @@ test("a view without a sidebar region hides the sidebar and disables its toggle"
     expect(screen.getByRole("heading", { name: "Board" })).toBeTruthy();
   } finally {
     dispose();
+  }
+});
+
+test("holding a rail icon previews a move, Escape cancels and dropping remembers it", async () => {
+  const first = mount();
+  try {
+    const rail = await screen.findByRole("navigation", { name: "Views" });
+    const links = () => within(rail).getAllByRole("link");
+    const [a, b] = links();
+    rail.setPointerCapture = vi.fn();
+    expect(b!.draggable).toBe(false);
+    a!.getBoundingClientRect = () => new DOMRect(0, 0, 32, 32);
+    b!.getBoundingClientRect = () => new DOMRect(0, 36, 32, 32);
+    const move = async () => {
+      fireEvent.pointerDown(b!, { button: 0, pointerId: 1, clientY: 52 });
+      await waitFor(() => expect(b!.hasAttribute("data-held")).toBe(true));
+      fireEvent.pointerMove(rail, { pointerId: 1, clientY: 16 });
+      await waitFor(() => expect(links()[0]).toBe(b));
+    };
+    await move();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(links()[0]).toBe(a));
+    await move();
+    fireEvent.pointerUp(rail, { pointerId: 1, clientY: 16 });
+    expect(first.router.state.location.pathname).toBe("/p/fixture");
+  } finally {
+    first.dispose();
+  }
+  const second = mount([admin, notes, board]);
+  try {
+    const rail = await screen.findByRole("navigation", { name: "Views" });
+    expect(
+      within(rail)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label")),
+    ).toEqual(["Board", "Notes", "Admin"]);
+  } finally {
+    second.dispose();
   }
 });
 

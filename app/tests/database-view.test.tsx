@@ -8,7 +8,12 @@ import { DataTable, EmptyGrid } from "../src/shell/database-grid";
 import { RecordInspector } from "../src/shell/database-inspector";
 
 const field = (name: string, typeLabel: string, refTarget?: string): FieldSpec => ({
-  name, typeLabel, validator: "", optional: typeLabel.endsWith("?"), refTarget, indexedBy: [],
+  name,
+  typeLabel,
+  validator: "",
+  optional: typeLabel.endsWith("?"),
+  refTarget,
+  indexedBy: [],
 });
 const fields = [
   field("_id", "id"),
@@ -33,7 +38,13 @@ const groups: PluginTableGroup[] = [
     version: "0.4.2",
     tables: [
       { plugin: "chat", table: "threads", rowCount: 1, fields, indexes: [] },
-      { plugin: "chat", table: "messages", rowCount: 14, fields: [field("threadId", "id<threads>", "threads")], indexes: [] },
+      {
+        plugin: "chat",
+        table: "messages",
+        rowCount: 14,
+        fields: [field("threadId", "id<threads>", "threads")],
+        indexes: [],
+      },
     ],
   },
 ];

@@ -6,7 +6,7 @@
   in the top row beside the language; after a copy it shows a check and
   its name says Copied.
 */
-import { createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Button } from "./button.tsx";
 import { cn } from "./cn.ts";
@@ -18,6 +18,8 @@ const copyIcon =
 export function CodeBlock(props: {
   code: string;
   language?: string;
+  /** The fence is still streaming: Copy waits until it closes. */
+  incomplete?: boolean;
   copy?: (text: string) => Promise<void>;
   class?: string;
 }): JSX.Element {
@@ -39,16 +41,21 @@ export function CodeBlock(props: {
   return (
     <figure
       data-slot="code-block"
-      class={cn("m-0 flex min-w-0 flex-col rounded-md bg-hover p-1", props.class)}
+      class={cn(
+        "m-0 flex min-w-0 flex-col rounded-md bg-hover p-1 inset-ring inset-ring-edge-soft",
+        props.class,
+      )}
     >
-      <div class="flex items-center gap-2 ps-3">
+      <div class="flex h-8 items-center gap-2 ps-3">
         <span class="min-w-0 flex-1 truncate text-data text-ink-3">{props.language}</span>
-        <Button
-          variant="ghost"
-          icon={copied() ? icons.check : copyIcon}
-          label={copied() ? "Copied" : "Copy code"}
-          onClick={() => void copy()}
-        />
+        <Show when={!props.incomplete}>
+          <Button
+            variant="ghost"
+            icon={copied() ? icons.check : copyIcon}
+            label={copied() ? "Copied" : "Copy code"}
+            onClick={() => void copy()}
+          />
+        </Show>
       </div>
       <pre class="m-0 overflow-x-auto overflow-y-hidden px-3 pb-3 font-mono text-row text-ink">
         <code>{props.code}</code>

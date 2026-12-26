@@ -15,13 +15,19 @@ type Scope = { workspace: string; member: string };
 // do not appear in the relation's type. The host supplies Scope, never the UI.
 function visibleItems({ workspace, member }: Scope) {
   const items = pgTable("items", {
-    id: integer().primaryKey(), workspace: text().notNull(),
-    title: text().notNull(), privateNote: text().notNull(),
+    id: integer().primaryKey(),
+    workspace: text().notNull(),
+    title: text().notNull(),
+    privateNote: text().notNull(),
   });
   const access = pgTable("access", {
-    id: integer().primaryKey(), item: integer().notNull(), member: text().notNull(),
+    id: integer().primaryKey(),
+    item: integer().notNull(),
+    member: text().notNull(),
   });
-  return db.select({ id: items.id, title: items.title }).from(items)
+  return db
+    .select({ id: items.id, title: items.title })
+    .from(items)
     .innerJoin(access, eq(items.id, access.item))
     .where(and(eq(items.workspace, workspace), eq(access.member, member)))
     .as("visible_items");
@@ -30,10 +36,14 @@ function visibleItems({ workspace, member }: Scope) {
 // Plugin B exports only the references this member is allowed to see.
 function visibleRefs({ workspace, member }: Scope) {
   const refs = pgTable("refs", {
-    id: integer().primaryKey(), workspace: text().notNull(),
-    member: text().notNull(), item: integer().notNull(),
+    id: integer().primaryKey(),
+    workspace: text().notNull(),
+    member: text().notNull(),
+    item: integer().notNull(),
   });
-  return db.select({ item: refs.item }).from(refs)
+  return db
+    .select({ item: refs.item })
+    .from(refs)
     .where(and(eq(refs.workspace, workspace), eq(refs.member, member)))
     .as("visible_refs");
 }
@@ -48,11 +58,17 @@ function mostReferenced(scope: Scope) {
     // @ts-expect-error Wrong literal type for an integer column.
     eq(i.id, "oops");
   }
-  return db.select({
-    id: i.id, title: i.title,
-    uses: sql<number>`count(${r.item})::int`.as("uses"),
-  }).from(i).innerJoin(r, eq(i.id, r.item))
-    .groupBy(i.id, i.title).orderBy(desc(sql`count(${r.item})`), i.id).limit(1);
+  return db
+    .select({
+      id: i.id,
+      title: i.title,
+      uses: sql<number>`count(${r.item})::int`.as("uses"),
+    })
+    .from(i)
+    .innerJoin(r, eq(i.id, r.item))
+    .groupBy(i.id, i.title)
+    .orderBy(desc(sql`count(${r.item})`), i.id)
+    .limit(1);
 }
 
 const scope = { workspace: "w", member: "a" };
@@ -120,12 +136,15 @@ try {
     )
     SELECT id FROM reached ORDER BY id`);
   const reach = await pg.live.query<{ id: number }>(graph.sql, graph.params, ({ rows }) => {
-    const ids = rows.map(r => r.id);
+    const ids = rows.map((r) => r.id);
     console.log("reachable", ids);
     updates.emit("ids", ids);
   });
   try {
-    assert.deepEqual(reach.initialResults.rows.map(r => r.id), [1, 2]);
+    assert.deepEqual(
+      reach.initialResults.rows.map((r) => r.id),
+      [1, 2],
+    );
     const added = once(updates, "ids", { signal: AbortSignal.timeout(5000) });
     await pg.exec("INSERT INTO edges VALUES (4,'w',2,4)");
     assert.deepEqual((await added)[0], [1, 2, 4]);

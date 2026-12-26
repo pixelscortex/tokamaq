@@ -133,7 +133,12 @@ function RowActions(props: {
                 fallback={
                   <Show when={props.onUpdate ? props.update : undefined}>
                     {(u) => (
-                      <Button variant="outline" size="sm" disabled={props.busy} onClick={() => props.onUpdate?.(u())}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={props.busy}
+                        onClick={() => props.onUpdate?.(u())}
+                      >
                         Update
                       </Button>
                     )}
@@ -141,7 +146,12 @@ function RowActions(props: {
                 }
               >
                 {(plugin) => (
-                  <Button variant="ghost" size="sm" disabled={props.busy} onClick={() => props.onRemove?.(plugin())}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={props.busy}
+                    onClick={() => props.onRemove?.(plugin())}
+                  >
                     Remove
                   </Button>
                 )}
@@ -192,7 +202,11 @@ function ErrorDetailsBanner(props: {
   );
 }
 
-function RowMetadata(props: { plugin: InstalledPlugin; loaded?: LoadedPlugin; local?: boolean }): JSX.Element {
+function RowMetadata(props: {
+  plugin: InstalledPlugin;
+  loaded?: LoadedPlugin;
+  local?: boolean;
+}): JSX.Element {
   return (
     <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
       <Show when={props.loaded?.source}>
@@ -295,7 +309,8 @@ export function PluginRow(props: {
 }): JSX.Element {
   const nameId = createUniqueId();
   const loaded = () => (props.plugin.state === "loaded" ? props.plugin : undefined);
-  const rawError = () => props.batchError ?? (props.plugin.state === "failed" ? props.plugin.reason : undefined);
+  const rawError = () =>
+    props.batchError ?? (props.plugin.state === "failed" ? props.plugin.reason : undefined);
   const hasError = () => Boolean(rawError() || props.problem);
 
   return (
@@ -356,7 +371,12 @@ export function PluginRow(props: {
         <div class="border-t border-edge-soft px-4 py-3 text-label">
           <Show when={rawError()}>
             {(errText) => (
-              <ErrorDetailsBanner errText={errText()} update={props.update} busy={props.busy} onUpdate={props.onUpdate} />
+              <ErrorDetailsBanner
+                errText={errText()}
+                update={props.update}
+                busy={props.busy}
+                onUpdate={props.onUpdate}
+              />
             )}
           </Show>
           <RowMetadata plugin={props.plugin} loaded={loaded()} local={props.local} />

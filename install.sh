@@ -45,6 +45,12 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 staged="$install_dir/.Tokamaq.app.installing-$$"
 old="$install_dir/.Tokamaq.app.old-$$"
 
+lock="${TMPDIR:-/tmp}/tokamaq-install-$UID.lock"
+if ! /usr/bin/shlock -p "$$" -f "$lock"; then
+  echo "Could not start the installer. Check whether another install is running." >&2
+  exit 1
+fi
+
 # Moves a path to the Trash under a unique name. Used instead of rm.
 to_trash() {
   [ -e "$1" ] || return 0
@@ -53,7 +59,10 @@ to_trash() {
 }
 
 # A failure after the copy started leaves the staged copy behind; move it out.
-cleanup() { to_trash "$staged" partial || true; }
+cleanup() {
+  to_trash "$staged" partial || true
+  unlink "$lock"
+}
 trap cleanup EXIT
 
 commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
@@ -67,7 +76,9 @@ if [ -n "${TOKAMAQ_BUILD_COMMAND:-}" ]; then
   bash -c "$TOKAMAQ_BUILD_COMMAND"
 else
   proto run bun -- install --frozen-lockfile
-  proto run bun -- run --cwd app tauri build --no-sign --bundles app
+  TOKAMAQ_REINSTALL_SOURCE="$repo" proto run bun -- run --cwd app tauri build --no-sign --bundles app
+  codesign --force --sign - "$built_app"
+  codesign --verify --deep --strict "$built_app"
 fi
 if [ ! -d "$built_app/Contents" ]; then
   echo "The build finished but $built_app is missing. Nothing was installed." >&2

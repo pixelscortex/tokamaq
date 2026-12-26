@@ -4,6 +4,8 @@ mod devtools;
 mod devtools_capture;
 mod folder;
 mod quit;
+#[cfg(target_os = "macos")]
+mod reinstall;
 mod runner;
 mod sign_in_return;
 
@@ -26,6 +28,10 @@ fn main() {
         .on_menu_event(|app, event| {
             if event.id() == quit::MENU_ID {
                 quit::request(app);
+            }
+            #[cfg(target_os = "macos")]
+            if event.id() == reinstall::MENU_ID {
+                reinstall::request();
             }
         })
         .on_window_event(|window, event| {

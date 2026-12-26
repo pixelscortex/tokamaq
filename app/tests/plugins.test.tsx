@@ -168,6 +168,57 @@ test("web host rewrites literal imports, owns CSS and disposers, and invalidates
   }
 });
 
+test("a plugin that reloads imports the copy of an unchanged plugin already on screen", async () => {
+  // Any reload moves the workspace revision, and with it every plugin's asset URLs.
+  const at = (revision: string) =>
+    ["ai", "chat"].map((id) => ({
+      ...catalog().plugins[0]!,
+      plugin: { ...catalog().plugins[0]!.plugin, id },
+      entries: { ui: { code: `/plugins/${id}/${revision}/assets/ui.js`, css: "" } },
+    }));
+  let manifests = at("one");
+  const code = {
+    ai: "import { onSent } from '@plugins/chat/ui';",
+    chat: "export { onSent } from './sent.js';",
+    sent: "export const onSent = () => {};",
+  };
+  const request = vi.fn(async (url: string) => {
+    const file = url.endsWith("/sent.js") ? "sent" : url.includes("/chat/") ? "chat" : "ai";
+    return new Response(code[file]);
+  });
+  vi.stubGlobal("fetch", request);
+  const blobs: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => `blob:copy-${blobs.push(blob as Blob)}`);
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const host = new WebPluginHost(
+    { http: "http://localhost/w/team", ws: "ws://localhost", token: null },
+    () => manifests,
+  );
+  // jsdom cannot execute native blob modules; the rewritten import names the copy.
+  const load = () => expect(host.importModule("@plugins/ai/ui", manifests[0]!)).rejects.toThrow();
+  try {
+    await load();
+    const imported = await blobs.at(-1)!.text();
+    host.remove(host.affected(["@plugins/ai/ui"]));
+    manifests = at("two");
+    request.mockClear();
+    await load();
+    expect(await blobs.at(-1)!.text()).toBe(imported);
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "http://localhost/w/team/plugins/ai/two/assets/ui.js",
+    ]);
+    // Chat's own reload still replaces its copy.
+    host.remove(host.affected(["@plugins/chat/ui"]));
+    manifests = at("three");
+    await load();
+    expect(await blobs.at(-1)!.text()).not.toBe(imported);
+  } finally {
+    host.remove(["@plugins/ai/ui", "@plugins/chat/ui"]);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
 test("runtime routes mount, retire query owners, swap revision, contain throws, and remove routes", async () => {
   let current = catalog();
   let notify!: (event: { plugins: string[]; catalog: JsonValue }) => void;

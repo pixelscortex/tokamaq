@@ -2,7 +2,7 @@ import { Match, Show, Switch, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Outlet } from "@tanstack/solid-router";
 import { RegionOutlet, usePageTitleValue, useRegionFilled } from "@tokamaq/sdk/client";
-import { Resizable, ScrollArea } from "@tokamaq/ui";
+import { cn, Resizable, ScrollArea } from "@tokamaq/ui";
 import { showRail } from "./config";
 import { useShell } from "./context";
 import { Palette } from "./palette";
@@ -44,7 +44,7 @@ export function Frame(): JSX.Element {
     <section
       aria-label="Panel"
       hidden={!panelFilled()}
-      class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage inset-ring inset-ring-edge-soft"
+      class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage shell-frame"
     >
       <RegionOutlet name="panel" />
     </section>
@@ -122,8 +122,12 @@ function Stage(): JSX.Element {
   // The database viewer draws its own 48 px header row beside its tables list.
   const bare = () => shell.navigation.pathname() === shellPages.database.route;
   return (
-    <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage inset-ring inset-ring-edge-soft">
-      <header aria-label="Page header" hidden={bare()} class="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2">
+    <div class="@container flex min-w-0 flex-1 flex-col overflow-hidden rounded-md surface-stage shell-frame">
+      <header
+        aria-label="Page header"
+        hidden={bare()}
+        class="flex h-12 shrink-0 items-center gap-2 ps-4 pe-2"
+      >
         <RegionOutlet name="header" />
         <Show when={!headerFilled() && shell.navigation.current()}>
           {(view) => <h1 class="truncate text-row font-medium text-ink">{pageTitle() ?? view().title}</h1>}
@@ -153,6 +157,12 @@ function Stage(): JSX.Element {
   );
 }
 
+/**
+ * The page's footer controls. On a wide stage they float at the bottom left and
+ * the page runs to the bottom edge, so a centred composer or toolbar shares
+ * their line. A narrow stage, or a save message, gives them a row of their own
+ * so they never cover the page.
+ */
 function Footer(): JSX.Element {
   const shell = useShell();
   const footerFilled = useRegionFilled("footer");
@@ -166,9 +176,13 @@ function Footer(): JSX.Element {
   return (
     <footer
       hidden={!visible()}
-      class="flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-label text-ink-3"
+      class={cn(
+        "flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-label text-ink-3",
+        !unsaved() &&
+          "pointer-events-none @min-[1080px]:absolute @min-[1080px]:inset-x-0 @min-[1080px]:bottom-5 @min-[1080px]:z-10",
+      )}
     >
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="pointer-events-auto flex min-w-0 items-center gap-2">
         <RegionOutlet name="footer" />
       </div>
       <Show when={unsaved()}>

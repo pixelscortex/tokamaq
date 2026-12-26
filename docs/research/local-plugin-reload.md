@@ -18,15 +18,15 @@ The CLI target matched the Runner and each successful revision matched the
 live catalog. The UI column is the SHA-256 prefix of the JavaScript fetched via
 `pluginAsset` and its button label, not a screenshot or a browser render.
 
-| Edit | Active revision | UI | Runner action | Server query | CLI time |
-| --- | --- | --- | --- | --- | ---: |
-| Initial | `4f97f567e2fe` | `6b362c014f63` view-1 | caller-1 | server-1 | 3494 ms |
-| View only | `fdfc418f013f` | `7383461580d5` view-2 | caller-1 | server-1 | 3410 ms |
-| Caller only | `d24c689e0a68` | `7383461580d5` view-2 | caller-2 | server-1 | 3499 ms |
-| Server only | `be54f1499ec6` | `7383461580d5` view-2 | caller-2 | server-2 | 4213 ms |
-| Broken view | `be54f1499ec6` | `7383461580d5` view-2 | caller-2 | server-2 | 2370 ms |
-| Repair | `869354c650af` | `59048bf1a214` view-3 | caller-2 | server-2 | 3476 ms |
-| Server again | `030538ff9f79` | `59048bf1a214` view-3 | caller-2 | server-3 | 3538 ms |
+| Edit         | Active revision | UI                    | Runner action | Server query | CLI time |
+| ------------ | --------------- | --------------------- | ------------- | ------------ | -------: |
+| Initial      | `4f97f567e2fe`  | `6b362c014f63` view-1 | caller-1      | server-1     |  3494 ms |
+| View only    | `fdfc418f013f`  | `7383461580d5` view-2 | caller-1      | server-1     |  3410 ms |
+| Caller only  | `d24c689e0a68`  | `7383461580d5` view-2 | caller-2      | server-1     |  3499 ms |
+| Server only  | `be54f1499ec6`  | `7383461580d5` view-2 | caller-2      | server-2     |  4213 ms |
+| Broken view  | `be54f1499ec6`  | `7383461580d5` view-2 | caller-2      | server-2     |  2370 ms |
+| Repair       | `869354c650af`  | `59048bf1a214` view-3 | caller-2      | server-2     |  3476 ms |
+| Server again | `030538ff9f79`  | `59048bf1a214` view-3 | caller-2      | server-3     |  3538 ms |
 
 Replacing `src/client/api.tsx` with `export const broken = ;` exited 1.
 The CLI named the file and reported `Error: Unexpected token`. The catalog

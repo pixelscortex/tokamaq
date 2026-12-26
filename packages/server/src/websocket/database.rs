@@ -119,7 +119,12 @@ fn host_table_rows(adapter: &Adapter, query: TableRowsQuery) -> Response {
     let (mut rows, fields) = match query.table.as_str() {
         "members" => (adapter.identities.inspect_members(), host_member_fields()),
         "devices" => (adapter.identities.inspect_devices(), host_device_fields()),
-        other => return failure(StatusCode::BAD_REQUEST, &format!("Unknown host table: {other}")),
+        other => {
+            return failure(
+                StatusCode::BAD_REQUEST,
+                &format!("Unknown host table: {other}"),
+            );
+        }
     };
     rows.sort_by(|a, b| {
         let ta = a.get("_creationTime").and_then(Value::as_u64).unwrap_or(0);
@@ -170,7 +175,13 @@ fn host_member_fields() -> Vec<FieldSpec> {
         sys_field("_creationTime", "timestamp"),
         host_field("id", "string", "v.string()", false, None),
         host_field("name", "string", "v.string()", false, None),
-        host_field("role", "string", "v.union(\"owner\", \"admin\", \"member\")", false, None),
+        host_field(
+            "role",
+            "string",
+            "v.union(\"owner\", \"admin\", \"member\")",
+            false,
+            None,
+        ),
         host_field("createdAt", "timestamp", "v.number()", false, None),
     ]
 }
@@ -181,10 +192,22 @@ fn host_device_fields() -> Vec<FieldSpec> {
         sys_field("_creationTime", "timestamp"),
         host_field("id", "string", "v.string()", false, None),
         host_field("name", "string", "v.string()", false, None),
-        host_field("memberId", "id<host/members>", "v.id(\"host/members\")", false, Some("host/members")),
+        host_field(
+            "memberId",
+            "id<host/members>",
+            "v.id(\"host/members\")",
+            false,
+            Some("host/members"),
+        ),
         host_field("memberName", "string", "v.string()", false, None),
         host_field("online", "boolean", "v.boolean()", false, None),
-        host_field("lastSeen", "timestamp?", "v.optional(v.number())", true, None),
+        host_field(
+            "lastSeen",
+            "timestamp?",
+            "v.optional(v.number())",
+            true,
+            None,
+        ),
     ]
 }
 
@@ -267,7 +290,15 @@ mod tests {
             limit: 1,
             offset: 0,
         };
-        let res = page_rows(&query, "Chat".into(), Some("0.3.1".into()), rows.clone(), vec![], vec![], 0.4);
+        let res = page_rows(
+            &query,
+            "Chat".into(),
+            Some("0.3.1".into()),
+            rows.clone(),
+            vec![],
+            vec![],
+            0.4,
+        );
         assert_eq!(res["totalCount"], 3);
         assert_eq!(res["matchedCount"], 2);
         assert_eq!(res["rows"].as_array().unwrap().len(), 1);

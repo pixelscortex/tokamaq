@@ -42,7 +42,9 @@ export function TableSidebar(props: {
             aria-label="Filter tables"
             class="h-full min-w-0 flex-1 bg-transparent text-label font-normal text-ink outline-hidden placeholder:text-ink-3"
           />
-          <span class="flex size-4 shrink-0 items-center justify-center rounded-xs bg-card font-mono text-data">/</span>
+          <span class="flex size-4 shrink-0 items-center justify-center rounded-xs bg-card font-mono text-data">
+            /
+          </span>
         </label>
       </div>
       <nav aria-label="Tables" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
@@ -79,13 +81,20 @@ function TableGroup(props: {
     <section aria-label={props.group.title} class="flex flex-col">
       <div class="flex h-6 shrink-0 items-center justify-between px-2">
         <span class="text-label text-ink-3">{props.group.title}</span>
-        <span class={props.group.version ? "font-mono text-data text-ink-3 opacity-70" : "text-label font-normal text-ink-3 opacity-70"}>
+        <span
+          class={
+            props.group.version
+              ? "font-mono text-data text-ink-3 opacity-70"
+              : "text-label font-normal text-ink-3 opacity-70"
+          }
+        >
           {props.group.version ?? (props.group.id === "host" ? "built in" : "")}
         </span>
       </div>
       <For each={props.group.tables}>
         {(table) => {
-          const active = () => props.selected?.plugin === props.group.id && props.selected?.table === table.table;
+          const active = () =>
+            props.selected?.plugin === props.group.id && props.selected?.table === table.table;
           return (
             <a
               href={`#${props.group.id}/${table.table}`}
@@ -98,10 +107,22 @@ function TableGroup(props: {
               }}
             >
               <TableMark edge={Boolean(edgeEnds(table))} />
-              <span class={active() ? "min-w-0 flex-1 truncate font-mono text-data font-medium text-ink" : "min-w-0 flex-1 truncate font-mono text-data text-ink-2"}>
+              <span
+                class={
+                  active()
+                    ? "min-w-0 flex-1 truncate font-mono text-data font-medium text-ink"
+                    : "min-w-0 flex-1 truncate font-mono text-data text-ink-2"
+                }
+              >
                 {table.table}
               </span>
-              <span class={active() ? "w-10 shrink-0 text-end font-mono text-data text-ink-2 tabular-nums" : "w-10 shrink-0 text-end font-mono text-data tabular-nums"}>
+              <span
+                class={
+                  active()
+                    ? "w-10 shrink-0 text-end font-mono text-data text-ink-2 tabular-nums"
+                    : "w-10 shrink-0 text-end font-mono text-data tabular-nums"
+                }
+              >
                 {compactCount(table.rowCount)}
               </span>
             </a>
@@ -116,7 +137,13 @@ function TableGroup(props: {
 function useSlashFocus(focus: () => void): void {
   const onKey = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
-    if (event.key !== "/" || event.metaKey || event.ctrlKey || target?.closest("input, textarea, [contenteditable]")) return;
+    if (
+      event.key !== "/" ||
+      event.metaKey ||
+      event.ctrlKey ||
+      target?.closest("input, textarea, [contenteditable]")
+    )
+      return;
     event.preventDefault();
     focus();
   };
