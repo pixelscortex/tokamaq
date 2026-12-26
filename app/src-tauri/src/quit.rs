@@ -177,6 +177,17 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
             submenu.remove(&predefined)?;
             let ours = MenuItem::with_id(app, MENU_ID, &quit_text, true, Some("CmdOrCtrl+Q"))?;
             submenu.insert(&ours, position)?;
+            #[cfg(target_os = "macos")]
+            if crate::reinstall::SOURCE.is_some() {
+                let reinstall = MenuItem::with_id(
+                    app,
+                    crate::reinstall::MENU_ID,
+                    "Rebuild and Reinstall Tokamaq…",
+                    true,
+                    None::<&str>,
+                )?;
+                submenu.insert(&reinstall, position)?;
+            }
         }
     }
     Ok(menu)
