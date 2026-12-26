@@ -1,0 +1,21 @@
+app/src/plugins/web-host.ts
+  s_d717a4bf14ca77::t_98f8760427b6cf 21,28-34,80,110-111,114,119,122,124-125,128
+app/tests/plugins.test.tsx
+  s_d717a4bf14ca77::t_8aa74aa270d717 171-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0d7dced78670d2da0cae70d8b90eee9255925ade",
+  "prompts": {},
+  "sessions": {
+    "s_d717a4bf14ca77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1e9-c637-7bc0-bf69-7796292c7b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
