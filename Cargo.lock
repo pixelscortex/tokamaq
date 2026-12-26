@@ -7871,6 +7871,8 @@ dependencies = [
  "tokamaq-telemetry",
  "tokamaq-worker",
  "tokio",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
