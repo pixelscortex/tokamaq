@@ -1,0 +1,27 @@
+docs/research/code-orchestration.md
+  s_d717a4bf14ca77::t_1296bef284c882 1-52
+docs/research/delta-projects.md
+  s_d717a4bf14ca77::t_8198bbdceb4798 1-48
+docs/research/delta.md
+  s_d717a4bf14ca77::t_53253f8618533b 1-19
+docs/research/t3-image-attachments.md
+  s_d717a4bf14ca77::t_1d8210eb42e318 1-11
+docs/research/workspace-context-compaction.md
+  s_d717a4bf14ca77::t_30b7962bbb02cd 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "589a9ae992642bd0b7e40aaff68b11cf8e5fa664",
+  "prompts": {},
+  "sessions": {
+    "s_d717a4bf14ca77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1e9-c637-7bc0-bf69-7796292c7b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
