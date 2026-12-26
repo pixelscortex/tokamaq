@@ -1,0 +1,27 @@
+app/src/shell/plugin-row.tsx
+  s_34161ec97511b4::t_7f72d0a16bbcb3 307,346-351
+app/src/shell/plugin-settings.ts
+  s_34161ec97511b4::t_829a9e9432e09a 1-51
+app/src/shell/plugins.tsx
+  s_34161ec97511b4::t_e479e04fb1ca67 19,57-70,179-180,233-236,458-460,545-546
+app/tests/plugin-install.test.tsx
+  s_34161ec97511b4::t_62199f09b60c25 6,11,95-142
+design/shell.md
+  s_34161ec97511b4::t_76e88a09283eca 115-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ce70250e2d5571838bf74031c7bb082a1a545ea",
+  "prompts": {},
+  "sessions": {
+    "s_34161ec97511b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_34161ec97511b4",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
