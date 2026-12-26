@@ -195,12 +195,12 @@ have a job:
 ## Type
 
 Geist for the interface, Geist Mono for data and Source Serif 4 (`font-read`) for
-replies and Markdown documents, all bundled with `@tokamaq/ui`. Three sizes,
+messages, replies and Markdown documents, all bundled with `@tokamaq/ui`. Three sizes,
 plus two narrow roles:
 
 | Role    | Utility        | Size / line | Weight           | Tone             | Used for                                 |
 | ------- | -------------- | ----------- | ---------------- | ---------------- | ---------------------------------------- |
-| Read    | `text-read`    | 16 / 26     | 400, 600 head    | Ink              | Prose only: messages, notes              |
+| Read    | `text-read`    | 16 / 26     | 400, 600 head    | Ink              | The composer, notes                      |
 | Row     | `text-row`     | 14 / 20     | 400, 500 current | Ink or secondary | Rows, buttons, titles in chrome          |
 | Label   | `text-label`   | 12 / 16     | 500              | Tertiary         | Section labels, tab labels, breadcrumbs  |
 | Data    | `text-data`    | 12 / 16     | 400, mono        | Tertiary         | Counts, ages, timers, ids, path prefixes |
@@ -208,9 +208,9 @@ plus two narrow roles:
 | Initial | `text-initial` | 10 / 12     | 600              | Secondary        | The letter in an 18 px initial disc      |
 
 - There is no display size. A heading is 16 at weight 600.
-- Replies and Markdown documents are the exception: Source Serif 4 at 17 / 26 in
+- Messages, replies and Markdown documents are the exception: Source Serif 4 at 17 / 26 in
   secondary ink, with bold and headings halfway to ink. Headings are 22, 20, 18,
-  then body size, all at weight 600. What a person writes stays Geist.
+  then body size, all at weight 600. The composer stays Geist.
 - Emphasis comes from weight or tone before size.
 - Mono is only for things a person could copy: code, ids, paths, numbers.
   Code takes the size of the text around it: `text-data` in rows, mono at the
