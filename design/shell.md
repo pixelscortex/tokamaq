@@ -6,6 +6,8 @@ It also owns a few pages of its own: welcome, add a server, members, devices,
 plugins, database, and the sign-in and quit dialogs.
 Paper page: `App 1:1 · Shell`.
 
+The stage and panel paint their rounded 1 px edge-soft outline above plugin content, including embedded documents. The outline passes pointer events through and takes no layout space.
+
 ## Screens
 
 | Screen                                                             | Source                                                                            | Paper artboard                    |
@@ -279,8 +281,18 @@ Plugins place content with regions from `@tokamaq/sdk/client`, inside a `view`:
 | `Region.Panel`   | A second stage right of the main one (default 600 px, min 320, resizable)                                     | code's review panel                    |
 
 Also from the shell: the rail mark of each `view` (its `icon`, or its first
-letter; `ai-profiles` adds the Profiles page with a person mark under chat's), tab titles (`usePageTitle`), shortcuts (`useShortcuts`), quit
+letter; `ai-profiles` adds the Profiles page with a person mark), tab titles (`usePageTitle`), shortcuts (`useShortcuts`), quit
 blockers (`quitBlockers`).
+
+Hold a rail icon for 350 ms to pick it up. The cursor changes to a grabbing
+hand and the held icon uses the selected fill. Drag vertically to preview the
+order, release to save it on this device, or press Escape to cancel. New views
+follow the saved icons. Settings stays at the foot. A quick click opens the view.
+
+On macOS, local installs add **Rebuild and Reinstall Tokamaq…** above Quit
+in the native application menu. A native confirmation names the source checkout.
+Terminal shows the build while the app remains usable. The normal quit checks
+still apply before replacement. These controls live outside the app window.
 
 The desktop app's browser sign-in command (`app/src-tauri/src/sign_in_return.rs`):
 `sign_in_open_browser` takes an HTTPS `url` and opens it in the system
@@ -295,18 +307,18 @@ edges (4 px when the panel is open), ringed with `inset-ring-edge-soft`.
 
 ### Tones and hairlines
 
-The dark ladder (Paper `Flow · Contrast + agent picker (proposal)`, Tokens):
-window `#070707`, stage `#131313`, tray `#1A1A1A`, card `#222222`, band
-`#2A2A2A`, lifted `#353535` (chip `#262626`, between card and band). Each step
-is 1.07 to 1.11 against the one below, so neighbouring tones read apart on
-their own. Text: ink `#EDEDED`, ink-2 `#B8B8B8`, ink-3 `#969696` (4.85 on band).
+The dark ladder (Paper `Flow · App contrast (proposal)`, version 3):
+window `#000000`, stage `#131313`, tray `#1E1E1E`, card `#282828`, band
+`#313131`, lifted `#3D3D3D` (chip `#2C2C2C`, between card and band). Each step
+is 1.11 to 1.15 against the one below, so neighbouring tones read apart on
+their own. Text: ink `#F5F5F5`, ink-2 `#CECECE`, ink-3 `#ABABAB` (5.6 on band).
 
 Edges are one inset ring of translucent ink, so a token fits every tone:
 
 | Token         | Ink | Used for                                                                                                   |
 | ------------- | --- | ---------------------------------------------------------------------------------------------------------- |
-| `edge-soft`   | 7%  | a resting surface: stage, panel, tray, card, composer                                                      |
-| `edge`        | 12% | a floating surface, an input, a divider between rows                                                       |
+| `edge-soft`   | 12% | a resting surface: stage, panel, tray, card, composer                                                      |
+| `edge`        | 20% | a floating surface, an input, a divider between rows                                                       |
 | `edge-strong` | 40% | active scrollbar/resize handles; outline buttons use `border-edge-strong/50` + `inset-ring-edge-strong/50` |
 
 Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
@@ -333,8 +345,12 @@ Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
   sidebar moves them.
 - Footer (`h-8`): hidden unless the active view fills `Region.Footer` (controls
   on the left) or there are unsaved window-state changes (status on the right).
-  No host address strip is shown at the bottom of the stage. Check every page's
-  bottom spacing, including chat's composer (`pb-4`).
+  On a stage at least 1080 wide it floats over the page's bottom left, centred
+  36 up, and the page runs to the bottom edge, so a centred composer shares its
+  line. On a narrower stage, or while the unsaved status shows, it takes its own
+  row. No host address strip is shown at the bottom of the stage. Check every
+  page's bottom spacing, including chat's composer (`pb-4`), brainstorm's bottom
+  tools, and the mcp and sandbox triggers with their popovers.
 - `Unreachable` (a band, not a wall): Members, Devices and Plugins reuse it.
 - The catalog fields the Plugins page reads (`pluginsFolder`, `folder`,
   `skipped`, `skippedFolders`, `problems`): `readInstalled` in `installed.ts` and

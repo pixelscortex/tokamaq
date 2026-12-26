@@ -5,6 +5,7 @@ import { Icon, Tooltip } from "@tokamaq/ui";
 import type { PluginView } from "../plugins/views";
 import { useShell } from "./context";
 import { TipText } from "./control";
+import { createRailOrder } from "./rail-order";
 import { SettingsMenu } from "./settings-menu";
 import { hrefOf } from "./views";
 
@@ -17,10 +18,16 @@ export function Rail(): JSX.Element {
       ? connection.plugins.views().filter((view) => view.placement !== "settings")
       : [];
   };
+  const order = createRailOrder(views);
   return (
     <div class="flex w-12 shrink-0 flex-col items-center gap-1 pt-1 pb-3">
-      <nav aria-label="Views" class="flex flex-col items-center gap-1">
-        <For each={views()}>{(view) => <RailItem view={view} />}</For>
+      <nav
+        aria-label="Views"
+        onPointerDown={order.press}
+        data-held={order.held() ? "" : undefined}
+        class="flex touch-none select-none flex-col items-center gap-1 data-held:cursor-grabbing"
+      >
+        <For each={order.items()}>{(view) => <RailItem view={view} held={order.held() === view} />}</For>
       </nav>
       <div class="flex-1" />
       <SettingsMenu side="right" />
@@ -28,7 +35,7 @@ export function Rail(): JSX.Element {
   );
 }
 
-function RailItem(props: { view: PluginView }): JSX.Element {
+function RailItem(props: { view: PluginView; held: boolean }): JSX.Element {
   const shell = useShell();
   const current = () => {
     const open = shell.navigation.current();
@@ -37,13 +44,15 @@ function RailItem(props: { view: PluginView }): JSX.Element {
   return (
     <Tooltip.Root>
       <TooltipTrigger
+        data-held={props.held || undefined}
         data-current={current() || undefined}
         aria-current={current() ? "page" : undefined}
         aria-label={props.view.title}
-        class="flex size-8 items-center justify-center rounded-sm text-label text-ink-3 transition duration-200 hover:bg-hover hover:text-ink data-current:bg-selected data-current:text-ink focus-ring"
+        class="flex size-8 items-center justify-center rounded-sm text-label text-ink-3 transition duration-200 data-held:bg-selected data-held:text-ink hover:bg-hover hover:text-ink data-current:bg-selected data-current:text-ink focus-ring"
         render={(trigger) => (
           <a
             {...trigger}
+            draggable="false"
             href={hrefOf(props.view)}
             onClick={(event: MouseEvent) => {
               event.preventDefault();

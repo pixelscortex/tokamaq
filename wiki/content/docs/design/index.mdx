@@ -136,21 +136,21 @@ by a border.
 
 | Role                      | Token    | Dark      | Light     |
 | ------------------------- | -------- | --------- | --------- |
-| Window, sidebar           | `window` | `#080808` | `#EBEBEB` |
-| Stage, panels             | `stage`  | `#101010` | `#FFFFFF` |
-| Tray, widgets             | `tray`   | `#161616` | `#F5F5F5` |
-| Card, selected row        | `card`   | `#1C1C1C` | `#EDEDED` |
-| Band that needs attention | `band`   | `#222222` | `#E5E5E5` |
-| Ink (main text)           | `ink`    | `#E6E6E6` | `#171717` |
-| Secondary text            | `ink-2`  | `#ADADAD` | `#4A4A4A` |
-| Tertiary text, idle icons | `ink-3`  | `#8A8A8A` | `#666666` |
+| Window, sidebar           | `window` | `#000000` | `#EBEBEB` |
+| Stage, panels             | `stage`  | `#131313` | `#FFFFFF` |
+| Tray, widgets             | `tray`   | `#1E1E1E` | `#F5F5F5` |
+| Card, selected row        | `card`   | `#282828` | `#EDEDED` |
+| Band that needs attention | `band`   | `#313131` | `#E5E5E5` |
+| Ink (main text)           | `ink`    | `#F5F5F5` | `#171717` |
+| Secondary text            | `ink-2`  | `#CECECE` | `#4A4A4A` |
+| Tertiary text, idle icons | `ink-3`  | `#ABABAB` | `#666666` |
 
 Dark is the default. `data-theme="light"` on the root, or on any element,
 swaps every colour inside it.
 
 Text uses three tones and no more. Every text tone reaches a contrast of 4.5:1
 on every surface in its theme; the lowest measured pair is tertiary on the
-band, at 4.61:1 in dark and 4.56:1 in light.
+band, at 5.60:1 in dark and 4.56:1 in light.
 
 Hover and selected fills depend on the surface underneath. On window and
 stage, hover is `tray` and selected is `card`, except on the light window,
@@ -173,12 +173,12 @@ have a job:
 
 | Token        | Job                      | Dark      | Light     | Measured                                           |
 | ------------ | ------------------------ | --------- | --------- | -------------------------------------------------- |
-| `brand`      | The brand button's fill  | `#9845F2` | `#7B1ECF` | white on it: 4.70 to 6.00 dark, 5.43 to 7.17 light |
-| `brand-text` | Brand text, links, focus | `#AB6CF6` | `#7B1ECF` | as text: 4.70 to 5.92 dark, 5.69 to 7.17 light     |
+| `brand`      | The brand button's fill  | `#9845F2` | `#7B1ECF` | white on it: 4.70 to 6.10 dark, 5.43 to 7.17 light |
+| `brand-text` | Brand text, links, focus | `#BA7CFF` | `#7B1ECF` | as text: 4.55 to 7.40 dark, 5.69 to 7.17 light     |
 | `brand-ink`  | Text on the brand fill   | `#FFFFFF` | `#FFFFFF` | see `brand`                                        |
-| `brand-tint` | A quiet brand wash       | `#2B1E39` | `#F4EDFB` | `brand-text` on it: 4.62 dark, 6.27 light          |
+| `brand-tint` | A quiet brand wash       | `#2B1E39` | `#F4EDFB` | `brand-text` on it: 5.49 dark, 6.27 light          |
 
-- `brand` itself is too dark for text on the dark tones (4.05 on stage), so
+- `brand` itself is too dark for text on the dark tones (3.95 on stage), so
   brand-coloured text, links and the focus ring use `brand-text`. In light the
   two are the same value. The dark tint is `brand` at 16% over `tray`.
 - White on `brand` is measured from the bottom of the key's fill to its top,
