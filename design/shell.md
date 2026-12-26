@@ -112,7 +112,9 @@ the single installed list; only the workspace owner (`GET /account` role
   - **Installed** (`ul` ringed with `inset-ring-edge-soft`, `divide-y
     divide-edge-soft`): 32 px mark (`bg-card`, or `bg-removed-tint text-removed`
     on error), plugin name + description (or plain status/error subtitle),
-    version (`0.6.0 → 0.7.0` when an update exists), right action slot (outline
+    version (`0.6.0 → 0.7.0` when an update exists), ghost sm **Settings** for a
+    plugin that has any (its own `placement: "settings"` view, else its group on
+    the Plugin settings page; `plugin-settings.ts`), right action slot (outline
     sm **Update**, ghost sm **Remove** when expanded, spinner while installing,
     or check when done), and a chevron toggle to expand details. On web builds,
     plugins with a local Runner entry (`entries.local`) show a 14 px computer

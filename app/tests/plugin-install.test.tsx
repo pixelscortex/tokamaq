@@ -3,10 +3,12 @@ import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
+import type { TokamaqClient } from "@tokamaq/sdk";
 import type { Endpoint } from "../src/host/endpoint";
 import { normalizeRepo } from "../src/host/plugin-releases";
 import type { PluginShell } from "../src/plugins/views";
 import { offerState } from "../src/shell/plugin-install";
+import { createPluginSettings } from "../src/shell/plugin-settings";
 import { PluginsList } from "../src/shell/plugins";
 
 // Answers shaped like packages/server/PLUGINS.md ("Installing or removing release builds").
@@ -89,6 +91,54 @@ function show(options: { plugins?: PluginShell } = {}) {
   );
   return dispose;
 }
+
+test("a plugin with settings has a button that opens them, and one without has none", async () => {
+  stubServer({
+    "GET https://server.test/account": () => json({ id: "m", name: "Member", role: "member" }),
+    "GET https://server.test/plugins": () =>
+      json(
+        catalog([
+          { id: "notes", name: "Notes", version: "1.0.0", source },
+          { id: "board", name: "Board", version: "1.0.0", source },
+          { id: "clock", name: "Clock", version: "1.0.0", source },
+        ]),
+      ),
+  });
+  const view = (plugin: string, route: string) => ({
+    id: "Page",
+    plugin,
+    route,
+    title: plugin,
+    generation: 0,
+    placement: "settings" as const,
+  });
+  const asked = vi.fn(async () => [{ id: "notes" }]);
+  const opened: string[] = [];
+  const [views] = createSignal([view("settings", "/p/settings"), view("board", "/p/board/settings")]);
+  const root = document.body.appendChild(document.createElement("div"));
+  const dispose = render(() => {
+    const settings = createPluginSettings({ action: asked } as unknown as TokamaqClient, views);
+    return (
+      <PluginsList
+        endpoint={server}
+        plugins={shell}
+        settings={settings}
+        onOpenSettings={(href) => opened.push(href)}
+      />
+    );
+  }, root);
+  try {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Notes settings" }));
+    await user.click(screen.getByRole("button", { name: "Board settings" }));
+    expect(opened).toEqual(["/p/settings?plugin=notes", "/p/board/settings"]);
+    expect(screen.queryByRole("button", { name: "Clock settings" })).toBeNull();
+    expect(asked).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
 
 const bodyOf = (init: RequestInit) => JSON.parse(String(init.body));
 

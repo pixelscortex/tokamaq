@@ -16,6 +16,7 @@ import type { PluginShell } from "../plugins/views";
 import { useShell } from "./context";
 import { readInstalled, type InstalledPlugins, type LoadedPlugin } from "./installed";
 import { ownPluginEdit } from "./plugin-edits";
+import { createPluginSettings } from "./plugin-settings";
 import { createInstaller, InstallSection, offerState } from "./plugin-install";
 import { RemoveDialog } from "./plugin-outcome";
 import { PluginMark, PluginRow, ProblemOnlyRow, type PendingUpdate, type RowProgress } from "./plugin-row";
@@ -53,15 +54,20 @@ export function Plugins(): JSX.Element {
         </Show>
       }
     >
-      {(connection) => (
-        <PluginsList
-          endpoint={connection.endpoint}
-          plugins={connection.plugins}
-          serverName={shell.servers.current().name}
-          local={shell.servers.current().kind === "local"}
-          canReveal={isTauri() && shell.servers.current().kind === "local"}
-        />
-      )}
+      {(connection) => {
+        const settings = createPluginSettings(connection.client, connection.plugins.views);
+        return (
+          <PluginsList
+            settings={settings}
+            onOpenSettings={(href) => shell.navigation.openNew(href)}
+            endpoint={connection.endpoint}
+            plugins={connection.plugins}
+            serverName={shell.servers.current().name}
+            local={shell.servers.current().kind === "local"}
+            canReveal={isTauri() && shell.servers.current().kind === "local"}
+          />
+        );
+      }}
     </Show>
   );
 }
@@ -170,6 +176,8 @@ function InstalledSection(props: {
   batch?: BatchState;
   expanded?: string;
   busy: boolean;
+  settings?: (plugin: string) => string | undefined;
+  onOpenSettings?: (href: string) => void;
   onToggle: (key: string) => void;
   onUpdate: (update: PendingUpdate) => void;
   onRemove: (plugin: LoadedPlugin) => void;
@@ -222,6 +230,10 @@ function InstalledSection(props: {
                   })()
                 }
                 busy={props.busy}
+                onSettings={(() => {
+                  const href = props.settings?.(plugin().key);
+                  return href ? () => props.onOpenSettings?.(href) : undefined;
+                })()}
                 onToggle={() => props.onToggle(plugin().key)}
                 onUpdate={props.owner ? props.onUpdate : undefined}
                 onRemove={props.owner ? props.onRemove : undefined}
@@ -443,6 +455,9 @@ export function PluginsList(props: {
   serverName?: string;
   local?: boolean;
   canReveal?: boolean;
+  /** The page with one plugin's settings, if it has any. */
+  settings?: (plugin: string) => string | undefined;
+  onOpenSettings?: (href: string) => void;
   thisMachine?: () => Promise<Endpoint>;
 }): JSX.Element {
   const state = usePluginCatalog(props.endpoint, props.plugins);
@@ -527,6 +542,8 @@ export function PluginsList(props: {
               batch={runner.batch()}
               expanded={expanded()}
               busy={busy()}
+              settings={props.settings}
+              onOpenSettings={props.onOpenSettings}
               onToggle={(key) => setExpanded((cur) => (cur === key ? undefined : key))}
               onUpdate={(u) => void runner.run(u.repo, u.release, [u.plugin.id])}
               onRemove={(p) => setRemoving(p)}
