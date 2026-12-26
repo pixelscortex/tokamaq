@@ -21,15 +21,46 @@ struct PreparedServer {
 }
 
 impl Prepared {
-    async fn check_actions(self) -> Result<Self, Error> {
-        if let Some(server) = &self.server
-            && server.inspect_source
+    async fn check_actions(mut self) -> Result<Self, Error> {
+        if let Some(server) = &mut self.server
             && let Some(source) = &server.source
         {
-            source.inspect().await?;
+            if server.inspect_source {
+                source.inspect().await?;
+            }
+            describe_actions(&mut server.inspected, source)?;
         }
         Ok(self)
     }
+}
+
+/// The transaction bundle lists actions without their descriptions, which only
+/// the action bundle holds. A tool without one is refused, as for queries.
+fn describe_actions(inspected: &mut InspectedBundle, source: &Source) -> Result<(), Error> {
+    for function in inspected.descriptor["functions"]
+        .as_array_mut()
+        .expect("inspected")
+    {
+        if function["kind"] != "action" {
+            continue;
+        }
+        let name = function["name"].as_str().expect("inspected");
+        match source.description(name) {
+            Some(description) => function["description"] = json!(description),
+            None if !source.inspected() => {
+                // A platform without action support cannot offer these tools.
+                function.as_object_mut().expect("inspected").remove("tool");
+            }
+            None if function.get("tool").is_some() => {
+                return Err(invalid(format!(
+                    "Tool {} needs a description on {name}",
+                    function["tool"]
+                )));
+            }
+            None => {}
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -648,6 +679,9 @@ impl Loaded {
             });
             if let Some(description) = entry.get("description") {
                 item["description"] = description.clone();
+            }
+            if let Some(tool) = entry.get("tool") {
+                item["tool"] = tool.clone();
             }
             if target.kind == FunctionKind::Action {
                 item["on"] = json!(target.on);

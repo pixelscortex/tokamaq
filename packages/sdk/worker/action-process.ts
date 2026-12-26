@@ -17,7 +17,7 @@ export function validators(functions: FunctionRegistry, hooks?: HookRegistry): s
     functions: Object.fromEntries(
       functionMetadata(functions)
         .filter(({ kind }) => kind === "action")
-        .map(({ name, args, returns }) => [name, { args, returns }]),
+        .map(({ name, args, returns, description }) => [name, { args, returns, description }]),
     ),
   });
 }

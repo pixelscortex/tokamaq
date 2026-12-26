@@ -277,6 +277,7 @@ export async function bundleFeature(folder, namespace, splitActions = namespace 
       points: placement?.points(root, organized),
       providers,
       header,
+      namespace,
     });
     await Bun.write(entry, source);
 

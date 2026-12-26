@@ -9,6 +9,8 @@ export interface PublicFunction {
   readonly kind: FunctionKind;
   readonly args: ValidatorDescription;
   readonly description?: string;
+  /** The name its plugin gave it with `mcp.register`. Absent when it is not offered to agents. */
+  readonly tool?: string;
   readonly visibility: "public";
   readonly on?: ActionTarget;
 }

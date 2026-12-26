@@ -232,6 +232,7 @@ import schema from "./schema";
 const { query, mutation } = createFunctions(schema);
 
 export const caller = action({
+  description: "Say who is calling.",
   on: "caller",
   args: { thread: v.optional(v.id("threads")) },
   handler: (ctx) => ctx.call,
@@ -314,6 +315,16 @@ export const renew = internalAction({
 export const member = query({ handler: (ctx) => ctx.auth.user.id });
 export const caller = internalQuery({ handler: (ctx) => ctx.call });
 import { internal } from "./_generated/internal";
+`,
+    );
+  }
+  if (id === "http-peer") {
+    await writeFile(
+      join(path, "src/server/mcp.ts"),
+      `
+import { mcp } from "@tokamaq/sdk";
+import { api } from "./_generated/api";
+export const tools = mcp.register({ save: api.ops.record, whoami: api.ops.caller });
 `,
     );
   }

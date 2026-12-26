@@ -91,6 +91,7 @@ export function transactionSources({
     providers,
     lane: lanes.descriptor,
     header,
+    namespace,
   });
   return {
     // Only the generated entry is rewritten, never a plugin's own source.
