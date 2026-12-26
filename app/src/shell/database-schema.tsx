@@ -6,11 +6,19 @@ import { For, Show } from "solid-js";
 import { Button as BaseButton } from "@ui-sdk/solid/button";
 import { Icon, icons } from "@tokamaq/ui";
 import type { FieldSpec, IndexSpec, PluginTableGroup, TableSummary } from "../host/database";
-import { compactCount, edgeEnds, qualifyTarget, reverseRelations, tableName, typeHint } from "./database-format";
+import {
+  compactCount,
+  edgeEnds,
+  qualifyTarget,
+  reverseRelations,
+  tableName,
+  typeHint,
+} from "./database-format";
 import { TableMark } from "./database-parts";
 import { shellIcons } from "./icons";
 
-const th = "h-8 border-b border-edge-soft pe-4 text-start align-middle text-label font-normal whitespace-nowrap text-ink-3";
+const th =
+  "h-8 border-b border-edge-soft pe-4 text-start align-middle text-label font-normal whitespace-nowrap text-ink-3";
 const td = "h-8 pe-4 align-middle font-mono text-data whitespace-nowrap";
 
 export function SchemaView(props: {
@@ -40,7 +48,12 @@ export function SchemaView(props: {
         <References {...props} />
       </div>
       <div class="flex w-db-inspector shrink-0 flex-col gap-3">
-        <IndexesCard indexes={props.indexes} rows={props.table.rowCount} active={props.activeIndex} onUse={props.onUseIndex} />
+        <IndexesCard
+          indexes={props.indexes}
+          rows={props.table.rowCount}
+          active={props.activeIndex}
+          onUse={props.onUseIndex}
+        />
         <SchemaCard group={props.group} table={props.table} />
         <p class="flex items-start gap-2 px-4 text-label font-normal text-ink-3">
           <Icon path={shellIcons.lock} size={12} class="mt-1" />
@@ -74,7 +87,11 @@ function FieldsTable(props: { fields: FieldSpec[] }): JSX.Element {
               <td class="h-8 align-middle">
                 <span class="flex flex-wrap gap-1">
                   <For each={field.indexedBy}>
-                    {(idx) => <span class="inline-flex h-5 items-center rounded-xs bg-tray px-1 font-mono text-data text-ink-2">{idx}</span>}
+                    {(idx) => (
+                      <span class="inline-flex h-5 items-center rounded-xs bg-tray px-1 font-mono text-data text-ink-2">
+                        {idx}
+                      </span>
+                    )}
                   </For>
                 </span>
               </td>
@@ -108,7 +125,13 @@ function References(props: {
           </span>
         </h2>
         <Show when={edge()}>
-          {(ends) => <EdgeBanner from={qualifyTarget(ends().from.refTarget!, props.group.id)} to={qualifyTarget(ends().to.refTarget!, props.group.id)} current={props.group.id} />}
+          {(ends) => (
+            <EdgeBanner
+              from={qualifyTarget(ends().from.refTarget!, props.group.id)}
+              to={qualifyTarget(ends().to.refTarget!, props.group.id)}
+              current={props.group.id}
+            />
+          )}
         </Show>
         <div class="flex flex-col">
           <For each={outgoing()}>
@@ -118,7 +141,13 @@ function References(props: {
                 field={ref.field.name}
                 target={ref.target}
                 current={props.group.id}
-                note={ref.target.startsWith("host/") ? "host table" : ref.target.startsWith(`${props.group.id}/`) ? "" : "other plugin"}
+                note={
+                  ref.target.startsWith("host/")
+                    ? "host table"
+                    : ref.target.startsWith(`${props.group.id}/`)
+                      ? ""
+                      : "other plugin"
+                }
                 optional={ref.field.optional}
                 onOpen={props.onOpenTable}
               />
@@ -169,7 +198,12 @@ function RefLine(props: {
   );
 }
 
-export function EdgeBanner(props: { from: string; to: string; current: string; note?: JSX.Element }): JSX.Element {
+export function EdgeBanner(props: {
+  from: string;
+  to: string;
+  current: string;
+  note?: JSX.Element;
+}): JSX.Element {
   const name = (target: string) => {
     const [plugin, table] = target.split("/");
     return tableName(plugin, table, props.current);
@@ -199,15 +233,30 @@ export function EdgeBanner(props: { from: string; to: string; current: string; n
   );
 }
 
-function IndexesCard(props: { indexes: IndexSpec[]; rows: number; active: string; onUse: (name: string) => void }): JSX.Element {
-  const all = () => [{ name: "", label: "_creationTime", fields: ["_creationTime"], note: "default order" }, ...props.indexes.map((idx) => ({ name: idx.name, label: idx.name, fields: idx.fields, note: [idx.fields.length > 1 ? "compound" : "", idx.unique ? "unique" : ""].filter(Boolean).join(" · ") }))];
+function IndexesCard(props: {
+  indexes: IndexSpec[];
+  rows: number;
+  active: string;
+  onUse: (name: string) => void;
+}): JSX.Element {
+  const all = () => [
+    { name: "", label: "_creationTime", fields: ["_creationTime"], note: "default order" },
+    ...props.indexes.map((idx) => ({
+      name: idx.name,
+      label: idx.name,
+      fields: idx.fields,
+      note: [idx.fields.length > 1 ? "compound" : "", idx.unique ? "unique" : ""].filter(Boolean).join(" · "),
+    })),
+  ];
   return (
     <section aria-label="Indexes" class="flex flex-col gap-1 rounded-sm bg-tray p-4">
       <div class="flex items-center justify-between pb-2">
         <h2 class="text-row font-medium text-ink">
           Indexes <span class="font-mono text-data font-normal text-ink-3">{all().length}</span>
         </h2>
-        <span class="text-label font-normal text-ink-3">B-tree · {compactCount(props.rows)} entries each</span>
+        <span class="text-label font-normal text-ink-3">
+          B-tree · {compactCount(props.rows)} entries each
+        </span>
       </div>
       <For each={all()}>
         {(idx) => (
@@ -219,7 +268,9 @@ function IndexesCard(props: { indexes: IndexSpec[]; rows: number; active: string
           >
             <span class="flex w-full items-center justify-between gap-2">
               <span class="font-mono text-data font-medium text-ink">{idx.label}</span>
-              <span class="text-label font-normal text-ink-3">{props.active === idx.name ? "in use · Data view" : idx.note}</span>
+              <span class="text-label font-normal text-ink-3">
+                {props.active === idx.name ? "in use · Data view" : idx.note}
+              </span>
             </span>
             <span class="flex flex-wrap items-center gap-1">
               <For each={idx.fields}>
@@ -228,7 +279,9 @@ function IndexesCard(props: { indexes: IndexSpec[]; rows: number; active: string
                     <Show when={i() > 0}>
                       <Icon path={shellIcons.chevronRight} size={12} class="text-ink-3" />
                     </Show>
-                    <span class="inline-flex h-5 items-center rounded-xs bg-band px-1 font-mono text-data text-ink-2">{f}</span>
+                    <span class="inline-flex h-5 items-center rounded-xs bg-band px-1 font-mono text-data text-ink-2">
+                      {f}
+                    </span>
                   </>
                 )}
               </For>
@@ -250,7 +303,10 @@ function SchemaCard(props: { group: PluginTableGroup; table: TableSummary }): JS
     <section aria-label="Schema" class="flex flex-col gap-1 rounded-sm bg-tray p-4">
       <div class="flex items-center justify-between pb-2">
         <h2 class="text-row font-medium text-ink">Schema</h2>
-        <Show when={props.group.version} fallback={<span class="text-label font-normal text-ink-3">Built into the host</span>}>
+        <Show
+          when={props.group.version}
+          fallback={<span class="text-label font-normal text-ink-3">Built into the host</span>}
+        >
           {(version) => (
             <span class="flex items-center gap-1 text-label font-normal text-ink-2">
               <Icon path={icons.check} size={12} class="text-added" />

@@ -8,13 +8,13 @@ For example, a Build plugin should be able to rent a Linux machine, stream compi
 
 ## What changes, and who owns it?
 
-| Area | Today | Proposed change |
-| --- | --- | --- |
-| Engine | Rust and QuickJS run plugin code, route calls and track reads. | Let a machine owner authorize a specific action from another plugin. Standardize progress streams and cancellation. |
-| SDK | Plugins declare queries, mutations, actions, contracts and window extensions. | Generate typed links between models. Check plugin imports, contract implementations and window targets at build time. |
-| Window | Plugins can extend elements exposed by other plugins. A package can bundle many additions together. | Let people keep a change on one device and load or disable each addition independently. Rendering stays in the client. |
+| Area        | Today                                                                                                 | Proposed change                                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Engine      | Rust and QuickJS run plugin code, route calls and track reads.                                        | Let a machine owner authorize a specific action from another plugin. Standardize progress streams and cancellation.      |
+| SDK         | Plugins declare queries, mutations, actions, contracts and window extensions.                         | Generate typed links between models. Check plugin imports, contract implementations and window targets at build time.    |
+| Window      | Plugins can extend elements exposed by other plugins. A package can bundle many additions together.   | Let people keep a change on one device and load or disable each addition independently. Rendering stays in the client.   |
 | Hosted data | The server uses SurrealDB’s internal storage and index code directly. Files live beside the database. | Use the official Rust SDK with dedicated SurrealDB Cloud. Put file contents in R2. Keep the same plugin-facing file IDs. |
-| Sandbox | One plugin combines disposable compute with hosted agent turns. | Separate renting a machine from deciding what to run on it. |
+| Sandbox     | One plugin combines disposable compute with hosted agent turns.                                       | Separate renting a machine from deciding what to run on it.                                                              |
 
 **Where a new feature goes:** start in a plugin. Put reusable conveniences in the SDK. Change the engine when only the host can enforce a guarantee, such as stopping an unauthorized call before it runs.
 
@@ -35,15 +35,15 @@ Keep the current names. A **query** reads data once or stays live. A **mutation*
 ```ts
 // Tasks plugin, server. Proposed shorthand; the host supplies the member.
 export const inbox = query(async ({ db, me }) => {
-  const open = db.tasks.where({ assignee: me.id, done: false })
+  const open = db.tasks.where({ assignee: me.id, done: false });
   return {
     items: await open.orderBy("updatedAt", "desc").take(50),
     total: await open.count(),
-  }
-})
+  };
+});
 
 // In the window, using the generated reference:
-const result = useLive(api.inbox())
+const result = useLive(api.inbox());
 ```
 
 The window renders the latest 50 tasks and the total from one database snapshot. Independent queries can refresh at different times. Live results keep viewers up to date; concurrent text editing still needs its own conflict rules.

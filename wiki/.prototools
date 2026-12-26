@@ -1,2 +1,0 @@
-# The wiki uses Node 24 LTS for Astro.
-node = "24.21.0"

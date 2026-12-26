@@ -6,7 +6,16 @@ import { createMemo, For, Match, Show, Switch } from "solid-js";
 import { Button as BaseButton } from "@ui-sdk/solid/button";
 import { Button, Icon, icons } from "@tokamaq/ui";
 import type { DistinctCount, FieldSpec, TableFilter } from "../host/database";
-import { formatFilterChipValue, formatShortTimestamp, opLabel, isRecordId, isTimestampField, splitRecordId, summarizeObject, typeHint } from "./database-format";
+import {
+  formatFilterChipValue,
+  formatShortTimestamp,
+  opLabel,
+  isRecordId,
+  isTimestampField,
+  splitRecordId,
+  summarizeObject,
+  typeHint,
+} from "./database-format";
 import { Missing, NullMark, Pill, RecordLink, TimeAgo } from "./database-parts";
 import { shellIcons } from "./icons";
 
@@ -31,18 +40,30 @@ function collectColumns(fields: FieldSpec[], rows: Row[]): FieldSpec[] {
 
 /** The column that takes the spare width: the first plain string after `_id`. */
 function primaryColumn(columns: FieldSpec[]): string | undefined {
-  return columns.find((c) => c.name !== "_id" && c.typeLabel.replace("?", "") === "string" && !c.refTarget)?.name;
+  return columns.find((c) => c.name !== "_id" && c.typeLabel.replace("?", "") === "string" && !c.refTarget)
+    ?.name;
 }
 
 function alignsEnd(field: FieldSpec): boolean {
   return isTimestampField(field.name, field.typeLabel) || field.typeLabel.startsWith("number");
 }
 
-function GridCell(props: { field: FieldSpec; value: unknown; plugin: string; primary: boolean; onOpenRecord: (id: string) => void }): JSX.Element {
+function GridCell(props: {
+  field: FieldSpec;
+  value: unknown;
+  plugin: string;
+  primary: boolean;
+  onOpenRecord: (id: string) => void;
+}): JSX.Element {
   const value = () => props.value;
-  const time = () => (isTimestampField(props.field.name, props.field.typeLabel) ? formatShortTimestamp(value()) : null);
+  const time = () =>
+    isTimestampField(props.field.name, props.field.typeLabel) ? formatShortTimestamp(value()) : null;
   return (
-    <Switch fallback={<span class="block max-w-menu truncate text-label font-normal text-ink">{String(value())}</span>}>
+    <Switch
+      fallback={
+        <span class="block max-w-menu truncate text-label font-normal text-ink">{String(value())}</span>
+      }
+    >
       <Match when={value() === undefined}>
         <Missing />
       </Match>
@@ -65,7 +86,9 @@ function GridCell(props: { field: FieldSpec; value: unknown; plugin: string; pri
         )}
       </Match>
       <Match when={typeof value() === "boolean"}>
-        <span class={value() ? "font-mono text-data text-ink" : "font-mono text-data text-ink-3"}>{String(value())}</span>
+        <span class={value() ? "font-mono text-data text-ink" : "font-mono text-data text-ink-3"}>
+          {String(value())}
+        </span>
       </Match>
       <Match when={Array.isArray(value()) && (value() as unknown[]).length === 0}>
         <Missing />
@@ -77,7 +100,10 @@ function GridCell(props: { field: FieldSpec; value: unknown; plugin: string; pri
         <span class="font-mono text-data text-ink tabular-nums">{String(value())}</span>
       </Match>
       <Match when={props.primary}>
-        <span class="block min-w-menu truncate text-label font-normal text-ink group-data-selected/row:font-medium" title={String(value())}>
+        <span
+          class="block min-w-menu truncate text-label font-normal text-ink group-data-selected/row:font-medium"
+          title={String(value())}
+        >
           {String(value())}
         </span>
       </Match>
@@ -94,9 +120,17 @@ function HeaderCell(props: { field: FieldSpec; sorted?: "asc" | "desc"; primary:
           : "sticky top-0 z-10 h-8 w-0 border-b border-edge-soft bg-stage px-2 text-start align-middle font-normal whitespace-nowrap"
       }
     >
-      <span class={alignsEnd(props.field) ? "flex items-baseline justify-end gap-1" : "flex items-baseline gap-1"}>
+      <span
+        class={alignsEnd(props.field) ? "flex items-baseline justify-end gap-1" : "flex items-baseline gap-1"}
+      >
         <Show when={props.sorted}>
-          {(dir) => <Icon path={dir() === "desc" ? shellIcons.sortDesc : icons.arrowUp} size={12} class="self-center text-ink" />}
+          {(dir) => (
+            <Icon
+              path={dir() === "desc" ? shellIcons.sortDesc : icons.arrowUp}
+              size={12}
+              class="self-center text-ink"
+            />
+          )}
         </Show>
         <span class={props.sorted ? "text-label text-ink" : "text-label text-ink-2"}>{props.field.name}</span>
         <span class="font-mono text-data text-ink-3 opacity-70">{typeHint(props.field)}</span>
@@ -125,7 +159,11 @@ export function DataTable(props: {
           <tr>
             <For each={columns()}>
               {(col) => (
-                <HeaderCell field={col} primary={col.name === primary()} sorted={col.name === props.sortField ? props.order : undefined} />
+                <HeaderCell
+                  field={col}
+                  primary={col.name === primary()}
+                  sorted={col.name === props.sortField ? props.order : undefined}
+                />
               )}
             </For>
           </tr>
@@ -152,7 +190,13 @@ export function DataTable(props: {
                               : "h-8 px-2 align-middle whitespace-nowrap first:rounded-s-sm last:rounded-e-sm group-hover/row:bg-tray group-data-selected/row:bg-tray"
                         }
                       >
-                        <GridCell field={col} value={row[col.name]} plugin={props.plugin} primary={col.name === primary()} onOpenRecord={props.onOpenRecord} />
+                        <GridCell
+                          field={col}
+                          value={row[col.name]}
+                          plugin={props.plugin}
+                          primary={col.name === primary()}
+                          onOpenRecord={props.onOpenRecord}
+                        />
                       </td>
                     )}
                   </For>
@@ -181,8 +225,8 @@ export function GridFooter(props: {
           when={props.matched > 0}
           fallback={
             <>
-              <span class="font-mono text-ink-2">0</span> of <span class="font-mono text-ink-2">{props.total}</span> rows
-              match
+              <span class="font-mono text-ink-2">0</span> of{" "}
+              <span class="font-mono text-ink-2">{props.total}</span> rows match
             </>
           }
         >
@@ -191,7 +235,13 @@ export function GridFooter(props: {
         </Show>
       </p>
       <Show when={props.hasMore}>
-        <Button variant="ghost" size="sm" icon={shellIcons.sortDesc} disabled={props.loadingMore} onClick={props.onLoadMore}>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={shellIcons.sortDesc}
+          disabled={props.loadingMore}
+          onClick={props.onLoadMore}
+        >
           {props.loadingMore ? "Loading…" : "Load more"}
         </Button>
       </Show>

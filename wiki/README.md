@@ -15,7 +15,7 @@ moon run wiki:build
 
 Open http://localhost:4321/docs/ in development. To preview the build, run
 `bun run --cwd wiki start`. The workspace scripts use the Node 24 pin in
-`wiki/.prototools`. Publish `wiki/dist/` at the origin root, including the static
+the root `.prototools`. Publish `wiki/dist/` at the origin root, including the static
 `/api/search` index. No Node backend is needed for deployed pages.
 
 ## Editing the guide

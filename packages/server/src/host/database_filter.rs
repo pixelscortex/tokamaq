@@ -138,7 +138,9 @@ fn eval(doc: &Json, expr: &FilterExpr) -> Option<Json> {
         FilterExpr::Lte { left, right } => compare(doc, left, right, Ordering::is_le),
         FilterExpr::Gt { left, right } => compare(doc, left, right, Ordering::is_gt),
         FilterExpr::Gte { left, right } => compare(doc, left, right, Ordering::is_ge),
-        FilterExpr::And { exprs } => Some(Json::Bool(exprs.iter().all(|e| evaluate_filter(doc, e)))),
+        FilterExpr::And { exprs } => {
+            Some(Json::Bool(exprs.iter().all(|e| evaluate_filter(doc, e))))
+        }
         FilterExpr::Or { exprs } => Some(Json::Bool(exprs.iter().any(|e| evaluate_filter(doc, e)))),
         FilterExpr::Not { expr } => Some(Json::Bool(!evaluate_filter(doc, expr))),
     }
@@ -260,13 +262,7 @@ fn token_matches(tokens: &[String], term: &str, allow_prefix: bool) -> bool {
         .any(|tok| tok == term || (allow_prefix && tok.starts_with(term)))
 }
 
-fn doc_bm25(
-    tokens: &[String],
-    terms: &[String],
-    doc_freqs: &[usize],
-    n: f64,
-    avg_dl: f64,
-) -> f64 {
+fn doc_bm25(tokens: &[String], terms: &[String], doc_freqs: &[usize], n: f64, avg_dl: f64) -> f64 {
     let k1 = 1.2_f64;
     let b = 0.75_f64;
     let dl = tokens.len() as f64;

@@ -9,3 +9,7 @@ installDevtoolsBridge();
 installProjectFolderChooser();
 installExternalLinkOpener();
 render(() => <ClientRouter />, document.getElementById("root")!);
+
+window.addEventListener("drop", (event) => {
+  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+});

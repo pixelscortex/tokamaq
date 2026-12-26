@@ -57,7 +57,8 @@ try {
     VITE_TOKAMAQ_HTTP: undefined,
     VITE_TOKAMAQ_TOKEN: undefined,
   });
-  run("proto", build);
+  // Like the desktop build: the preview serves nested routes without a <base>.
+  run("proto", [...build, "--base", "/"]);
   run("proto", [
     "run",
     "bun",

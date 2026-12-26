@@ -85,6 +85,7 @@ runs:
         proto install moon
         proto install bun
         proto install rust
+        proto install node
         # Some developer test drivers run outside the checkout, where proto's
         # shim cannot find .prototools. Give them the pinned executable.
         mkdir -p "$HOME/.bun/bin"
@@ -123,6 +124,8 @@ runs:
         proto install bun
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         proto install rust
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        proto install node
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         if ('${{ inputs.native }}' -eq 'true') {
           cargo fetch --locked --target x86_64-pc-windows-msvc

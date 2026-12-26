@@ -24,7 +24,8 @@ export function recordLabel(id: string, currentPlugin?: string): { prefix: strin
   const { prefix, key } = splitRecordId(id);
   const slash = prefix.indexOf("/");
   const owner = prefix.slice(0, slash);
-  if (slash > 0 && (owner === currentPlugin || owner === "host")) return { prefix: prefix.slice(slash + 1), key };
+  if (slash > 0 && (owner === currentPlugin || owner === "host"))
+    return { prefix: prefix.slice(slash + 1), key };
   return { prefix, key };
 }
 
@@ -173,7 +174,15 @@ export function displayLabel(record: Record<string, unknown> | undefined): strin
   return undefined;
 }
 
-const OP_LABEL: Record<string, string> = { eq: "=", neq: "≠", contains: "contains", gt: ">", gte: "≥", lt: "<", lte: "≤" };
+const OP_LABEL: Record<string, string> = {
+  eq: "=",
+  neq: "≠",
+  contains: "contains",
+  gt: ">",
+  gte: "≥",
+  lt: "<",
+  lte: "≤",
+};
 
 /** A filter operator as the query bar writes it: `=`, `≠`, `contains`, `≥`. */
 export function opLabel(op: string): string {

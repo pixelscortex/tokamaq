@@ -10,13 +10,13 @@ Imagine installing **Issue Watch**. On the first day it is a live list of Linear
 
 The design checkout predates the cloud experiment. I used the sibling cloud workspace at server `e8bbbfb16`, plugins `26bf84c` plus in-progress changes. The prototype observations below are a snapshot, not claims about a release. Paths in this table are relative to the named checkout.
 
-| Existing behavior | Implication |
-| --- | --- |
+| Existing behavior                                                                                                                                                                                                                                                                  | Implication                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Server: `packages/runner/README.md:161`, `packages/sdk/README.md:277`. A headless Runner connects out. A machine owned by a plugin can execute only that plugin's actions. Matching builds must already be installed. A disconnect yields `machineLost`; reconnect doesn't replay. | Preserve outbound attachment. A sandbox plugin cannot just dispatch AI's private actions onto its machine. Either launch an approved standalone executor, or give the owning agent plugin a scoped way to bind the machine. Distribute exact builds separately. |
-| Plugins: `plugins/ai/src/server/turns.ts:257` checks message author, device, active Turn and queue. `finish` at line 780 writes the Chat reply and closes steps. | There is already an owner for conversational work. Count a cloud Turn in the same queue and use the same finalization rules. |
-| Prototype: `plugins/sandbox/src/server/sandbox.ts:33` checks for existing Turns but writes a separate job with a truncated text history. `workers/sandbox/launch.mjs` calls CLIs directly. | Useful proof of remote prompting. A second desktop Turn could start unless both entry points reserve the same writer. A prompt copy is not a transfer of files, tools, or session state. |
-| Prototype: `workers/sandbox/main.mjs:15` awaits execution in the claim loop. `job.mjs:32` destroys before delivering the result. `daytona.mjs:8` already sets a hard TTL. | One slow job holds this coordinator. A lost final callback can lose the result; a delete error can report good work as failed. Use bounded parallel claims. Save the outcome **before** cleanup and track cleanup separately. |
-| Server: `packages/sdk/README.md:482`. Caller grants expire within six hours and are invalidated on restart, plugin reload and revocation. A connected hosted Runner cannot mint them. | A saved schedule needs durable, revocable permission independent of any current grant. A key minted at installation will not run next week's task. |
+| Plugins: `plugins/ai/src/server/turns.ts:257` checks message author, device, active Turn and queue. `finish` at line 780 writes the Chat reply and closes steps.                                                                                                                   | There is already an owner for conversational work. Count a cloud Turn in the same queue and use the same finalization rules.                                                                                                                                    |
+| Prototype: `plugins/sandbox/src/server/sandbox.ts:33` checks for existing Turns but writes a separate job with a truncated text history. `workers/sandbox/launch.mjs` calls CLIs directly.                                                                                         | Useful proof of remote prompting. A second desktop Turn could start unless both entry points reserve the same writer. A prompt copy is not a transfer of files, tools, or session state.                                                                        |
+| Prototype: `workers/sandbox/main.mjs:15` awaits execution in the claim loop. `job.mjs:32` destroys before delivering the result. `daytona.mjs:8` already sets a hard TTL.                                                                                                          | One slow job holds this coordinator. A lost final callback can lose the result; a delete error can report good work as failed. Use bounded parallel claims. Save the outcome **before** cleanup and track cleanup separately.                                   |
+| Server: `packages/sdk/README.md:482`. Caller grants expire within six hours and are invalidated on restart, plugin reload and revocation. A connected hosted Runner cannot mint them.                                                                                              | A saved schedule needs durable, revocable permission independent of any current grant. A key minted at installation will not run next week's task.                                                                                                              |
 
 These are good reasons to separate the **decision to do work** from the **attempt to execute it**. One Turn might take two attempts. One hourly check might produce zero Turns.
 
@@ -43,13 +43,13 @@ These choices can coexist underneath a single Thread. Choose **who owns the agen
 5. **Leave a trail another device can read.** Append ordered progress in batches, save the reply, and upload any patch against the pinned base version. Verify artifact hashes. A window closing only removes its subscription. For Ask first, persist the exact proposed action and native continuation details. Resume only if the executor supports it; otherwise stop at a safe checkpoint or show “needs a new attempt.” Never pretend a process can be reconstituted from chat text.
 6. **Commit success, then release resources.** Publish the final reply, version reference and outcome in one commit for the current attempt. Revoke access and delete the sandbox. A separate cleanup record can be retried by a sweeper. [Daytona's wall-clock TTL](https://www.daytona.io/docs/en/sandboxes/#wall-clock-ttl) is the last line of defense if the coordinator dies. It is not a substitute for saving work.
 
-| What goes wrong | What the member should see |
-| --- | --- |
+| What goes wrong                                                            | What the member should see                                                                                                                                         |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Coordinator crashes after provider creation, before saving the provider ID | “Checking cloud run.” Look up the tagged attempt or use the provider's idempotent create. If its fate is unknown, do not immediately launch a duplicate elsewhere. |
-| Runner loses connectivity after sending an email | “Checking delivery.” Reconcile against a provider receipt or idempotency key. Without either, request a decision before sending again. A lease cannot unsend mail. |
-| Laptop edited files while the sandbox worked | Show a proposed version or a fork against the common base. Never overwrite local edits. |
-| Admin removes the member or a build asks for new permissions | Revoke grants and prevent further dispatch or tool calls. Cancel active work where supported; require new consent before widening access. |
-| Sandbox deletion fails after a good result | Show the finished reply. Retry cleanup and alert on lingering resource cost, never rerun the agent. |
+| Runner loses connectivity after sending an email                           | “Checking delivery.” Reconcile against a provider receipt or idempotency key. Without either, request a decision before sending again. A lease cannot unsend mail. |
+| Laptop edited files while the sandbox worked                               | Show a proposed version or a fork against the common base. Never overwrite local edits.                                                                            |
+| Admin removes the member or a build asks for new permissions               | Revoke grants and prevent further dispatch or tool calls. Cancel active work where supported; require new consent before widening access.                          |
+| Sandbox deletion fails after a good result                                 | Show the finished reply. Retry cleanup and alert on lingering resource cost, never rerun the agent.                                                                |
 
 ### The router's first decision should be whether to provision anything
 
@@ -67,9 +67,9 @@ Try three interfaces on the same feature. These are alternatives, not three sepa
 
 ```ts
 const app = plugin("issues")
-  .get("/inbox", c => c.page("Inbox", { issues: c.models.Issue.mine() }))
-  .post("/issues/:id/draft", c => c.enqueue(draft, c.params.id))
-  .post("/hooks/linear", verifiedLinearWebhook)
+  .get("/inbox", (c) => c.page("Inbox", { issues: c.models.Issue.mine() }))
+  .post("/issues/:id/draft", (c) => c.enqueue(draft, c.params.id))
+  .post("/hooks/linear", verifiedLinearWebhook);
 ```
 
 [Hono RPC](https://hono.dev/docs/guides/rpc) infers inputs from validators and outputs from handlers. This design gives web developers familiar middleware, ordinary requests and a natural home for callbacks. It gets weaker when another plugin must veto a write inside the same transaction, when an agent needs a typed tool, or when a page must update live. HTTP verbs alone prove none of those properties. Use routes at the edge for OAuth, webhooks, downloads and public integrations.
@@ -77,8 +77,8 @@ const app = plugin("issues")
 ### B. Models as the interface
 
 ```tsx
-const issues = useLive(Issue.mine().where({ state: "open" }))
-await Issue.byId(id).requestDraft()
+const issues = useLive(Issue.mine().where({ state: "open" }));
+await Issue.byId(id).requestDraft();
 ```
 
 Best leverage for tables, notes and settings. Generate read-only handles in the Window; authorize the method on the server. An ORM is excellent **inside** a plugin. An unrestricted remote ORM turns the storage layout into a public contract, makes upgrades harder, and forces the runtime to secure and sync arbitrary joins. Limit the exposed scopes; don't export database access. A multi-hour workflow also fits poorly as a model save.
@@ -96,58 +96,56 @@ issue-watch/
 
 ```ts
 // server/issues.ts — framework supplies a scoped model handle.
-export const inbox = live(({ Issue, member }) =>
-  Issue.visibleTo(member).where({ state: "open" }).latest(50))
+export const inbox = live(({ Issue, member }) => Issue.visibleTo(member).where({ state: "open" }).latest(50));
 
 export const draft = command({ id: Issue.id }, async (tx, { id }) => {
-  const issue = await tx.Issue.require(id, "draft")
+  const issue = await tx.Issue.require(id, "draft");
   return tx.ai.enqueue({
     thread: issue.thread,
     prompt: "Draft a fix for " + issue.key,
-    key: [issue.id, issue.sourceRevision, "draft"]
-  })
-})
+    key: [issue.id, issue.sourceRevision, "draft"],
+  });
+});
 ```
 
 ```tsx
 // window/Inbox.tsx — generated references, no server implementation in the bundle.
-export default page("/issues", { issues: api.inbox }, ({ issues }) =>
-  <For each={issues()}>{issue =>
-    <button onClick={() => api.draft({ id: issue.id })}>
-      Draft a fix for {issue.key}
-    </button>
-  }</For>)
+export default page("/issues", { issues: api.inbox }, ({ issues }) => (
+  <For each={issues()}>
+    {(issue) => <button onClick={() => api.draft({ id: issue.id })}>Draft a fix for {issue.key}</button>}
+  </For>
+));
 ```
 
 ```ts
 // server/check.ts — illustrative. One approved connection per rule.
-export const check = job(async ctx => {
-  const batch = await ctx.linear.changesSince(ctx.cursor)
-  await ctx.commit(async tx => {
+export const check = job(async (ctx) => {
+  const batch = await ctx.linear.changesSince(ctx.cursor);
+  await ctx.commit(async (tx) => {
     for (const change of batch.items) {
-      const issue = await tx.Issue.applyIfNewer(change)
-      if (issue?.needsFix) await tx.call(draft, { id: issue.id })
+      const issue = await tx.Issue.applyIfNewer(change);
+      if (issue?.needsFix) await tx.call(draft, { id: issue.id });
     }
-    await tx.advanceCursor(batch.next)
-  })
-})
+    await tx.advanceCursor(batch.next);
+  });
+});
 
 // Expose opt-in entry points. Registration by itself grants nobody access.
-schedule.offer(check, { every: "1h", overlap: "coalesce" })
-tools.offer(draft, { name: "draft_fix" })
-chat.toolbar.offer(draft, { label: "Draft fix", when: hasLinkedIssue, args: linkedIssueId })
+schedule.offer(check, { every: "1h", overlap: "coalesce" });
+tools.offer(draft, { name: "draft_fix" });
+chat.toolbar.offer(draft, { label: "Draft fix", when: hasLinkedIssue, args: linkedIssueId });
 ```
 
 The server validates input and rechecks access whichever entry point invokes the command. The first call gets a receipt; a duplicate for the same installation, actor, connection, issue and revision gets the existing receipt. A deliberate second draft needs a new intent. The command can be called within the importing transaction. `tx.ai.enqueue` is a typed call into the AI plugin, not built-in knowledge of Claude. An app that just shows a page need not learn about jobs.
 
 **What the implementation keeps behind that interface:**
 
-| What the author writes | What the host guarantees |
-| --- | --- |
-| `live` or a page's read-only loader | A query that can be rerun and subscribed to. A page may combine multiple independent reads. Use one read when values must share a snapshot. |
-| `command` or a model method | A validated mutation. Its database changes, compatible hooks and pending work commit together. No network/process effects inside a retryable transaction. |
-| `job` | Durable intent followed by one or more attempts. Each attempt can use existing actions; persistence, retry rules and completion are new. A short immediate action can stay an action. |
-| `route`, `schedule.offer`, `tools.offer` | Different ways to reach the same operation with different caller checks. Exporting a function does not make it public to the internet or every agent. |
+| What the author writes                   | What the host guarantees                                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live` or a page's read-only loader      | A query that can be rerun and subscribed to. A page may combine multiple independent reads. Use one read when values must share a snapshot.                                           |
+| `command` or a model method              | A validated mutation. Its database changes, compatible hooks and pending work commit together. No network/process effects inside a retryable transaction.                             |
+| `job`                                    | Durable intent followed by one or more attempts. Each attempt can use existing actions; persistence, retry rules and completion are new. A short immediate action can stay an action. |
+| `route`, `schedule.offer`, `tools.offer` | Different ways to reach the same operation with different caller checks. Exporting a function does not make it public to the internet or every agent.                                 |
 
 No automatic inference from whether a function happens to call `fetch`. The host must know **before** execution whether it can repeat it. Keep the existing function kinds as the compiled representation and existing plugins working. Generate bound calls so the Window rarely spells `client.mutation` or `client.action`. Keep placement choices in the execution policy except where a feature genuinely depends on a specific machine.
 
@@ -155,13 +153,13 @@ Locality test: swapping Daytona for another executor changes no app code. Adding
 
 ## What WorkOS can take off the table
 
-| Question | Make it somebody's explicit job |
-| --- | --- |
-| Who signed into Tokamak? | [AuthKit](https://workos.com/docs/authkit/users-organizations) for hosted login, invitations and organization membership. Start with one organization per shared workspace if the membership sets coincide. Use a server callback for web or [PKCE for a native public client](https://workos.com/docs/reference/authkit/authentication/get-authorization-url). Verify the [session](https://workos.com/docs/authkit/sessions) at a trusted gateway, map external identity to an internal Member and Device, propagate revocation. Keep the existing local identity path. |
-| May this member connect Linear? | [WorkOS Pipes](https://workos.com/docs/pipes) can manage the consent and refresh lifecycle; there is a [Linear example](https://workos.com/blog/fetch-data-from-linear-with-pipes-tutorial). Use personal connections by default. Organization-shared connections should be an explicit admin choice. A Profile references connection IDs and usage policy. |
-| Who can call which tool? | Tokamak. Authorize a named operation and validated arguments, then call [Pipes Relay](https://workos.com/docs/pipes/relay) from trusted code where supported. The Relay API key is environment-wide. Keep it outside every plugin and sandbox. Derive the user and organization from the active attempt. A raw GraphQL endpoint allows many operations at one URL; a host allowlist alone cannot implement “read issues only.” |
-| Which direction does MCP go? | [WorkOS Connect](https://workos.com/docs/authkit/mcp) can authorize external callers of **our** MCP server. Calling someone else's MCP server is a different problem. For arbitrary servers needing dynamic discovery, evaluate [Nango's generic MCP integration](https://nango.dev/docs/api-integrations/mcp-generic) against the actual servers. A desktop-only stdio tool still needs a reachable Runner. |
-| May an automation act while I am away? | At activation record the member, workspace, installation, allowed operation, Profile, connections, allowed tools, spending/time ceilings, expiry and revocation. On each attempt intersect this with current membership and current policy. A short-lived token represents this decision. [WorkOS Agent Blueprints](https://workos.com/docs/authkit/agent-blueprints) can supply scoped first-party identities if enabled; they do not supply third-party model usage rights. |
+| Question                               | Make it somebody's explicit job                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who signed into Tokamak?               | [AuthKit](https://workos.com/docs/authkit/users-organizations) for hosted login, invitations and organization membership. Start with one organization per shared workspace if the membership sets coincide. Use a server callback for web or [PKCE for a native public client](https://workos.com/docs/reference/authkit/authentication/get-authorization-url). Verify the [session](https://workos.com/docs/authkit/sessions) at a trusted gateway, map external identity to an internal Member and Device, propagate revocation. Keep the existing local identity path. |
+| May this member connect Linear?        | [WorkOS Pipes](https://workos.com/docs/pipes) can manage the consent and refresh lifecycle; there is a [Linear example](https://workos.com/blog/fetch-data-from-linear-with-pipes-tutorial). Use personal connections by default. Organization-shared connections should be an explicit admin choice. A Profile references connection IDs and usage policy.                                                                                                                                                                                                               |
+| Who can call which tool?               | Tokamak. Authorize a named operation and validated arguments, then call [Pipes Relay](https://workos.com/docs/pipes/relay) from trusted code where supported. The Relay API key is environment-wide. Keep it outside every plugin and sandbox. Derive the user and organization from the active attempt. A raw GraphQL endpoint allows many operations at one URL; a host allowlist alone cannot implement “read issues only.”                                                                                                                                            |
+| Which direction does MCP go?           | [WorkOS Connect](https://workos.com/docs/authkit/mcp) can authorize external callers of **our** MCP server. Calling someone else's MCP server is a different problem. For arbitrary servers needing dynamic discovery, evaluate [Nango's generic MCP integration](https://nango.dev/docs/api-integrations/mcp-generic) against the actual servers. A desktop-only stdio tool still needs a reachable Runner.                                                                                                                                                              |
+| May an automation act while I am away? | At activation record the member, workspace, installation, allowed operation, Profile, connections, allowed tools, spending/time ceilings, expiry and revocation. On each attempt intersect this with current membership and current policy. A short-lived token represents this decision. [WorkOS Agent Blueprints](https://workos.com/docs/authkit/agent-blueprints) can supply scoped first-party identities if enabled; they do not supply third-party model usage rights.                                                                                             |
 
 Do not make “Connect Claude” a promise to transport a consumer session. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) distinguish direct sign-in inside unmodified hosted Claude Code under stated conditions from collecting, storing or intermediating credentials. [OpenAI's local plan flow](https://developers.openai.com/siwc/token-sharing-open-source) directs paid or remote apps to separate onboarding. [Antigravity](https://antigravity.google/docs/faq/) permits official headless use but restricts credential extraction and proxying. Keep provider support explicit: native personal sign-in, API-backed cloud work, or an approved hosted integration. If a configuration cannot run unattended, say so when the member enables a rule. Charge for the workspace and execution separately from inference where the provider requires direct billing.
 

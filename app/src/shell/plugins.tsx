@@ -122,8 +122,8 @@ function UpdateBar(props: {
                 {props.pending.length} {props.pending.length === 1 ? "update ready" : "updates ready"}
               </p>
               <p class="text-label text-ink-3">
-                In <span class="text-data">{props.pending[0]?.release}</span> · updating changes them
-                for everyone in {props.workspace}
+                In <span class="text-data">{props.pending[0]?.release}</span> · updating changes them for
+                everyone in {props.workspace}
               </p>
             </div>
             <Button variant="primary" disabled={props.busy} onClick={props.onUpdateAll}>
@@ -215,7 +215,8 @@ function InstalledSection(props: {
                 expanded={props.expanded === plugin().key}
                 local={props.local}
                 showLaptopBadge={
-                  !isTauri() && (() => {
+                  !isTauri() &&
+                  (() => {
                     const p = plugin();
                     return p.state === "loaded" && p.localRunner;
                   })()
@@ -282,7 +283,12 @@ function AvailableSection(props: {
                       <Show
                         when={props.batch?.states.get(plugin().id) === "done"}
                         fallback={
-                          <Button variant="outline" size="sm" disabled={props.busy} onClick={() => props.onInstall(plugin())}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={props.busy}
+                            onClick={() => props.onInstall(plugin())}
+                          >
                             Install
                           </Button>
                         }
@@ -390,7 +396,8 @@ function createBatchRunner(endpoint: Endpoint, signal: AbortSignal, onFinished: 
     const states = new Map<string, RowProgress>(pluginIds.map((id) => [id, "queued"]));
     const errors = new Map<string, string>();
     let done = 0;
-    const publish = () => setBatch({ total: pluginIds.length, done, states: new Map(states), errors: new Map(errors) });
+    const publish = () =>
+      setBatch({ total: pluginIds.length, done, states: new Map(states), errors: new Map(errors) });
     publish();
     try {
       for (const id of pluginIds) {
@@ -500,7 +507,12 @@ export function PluginsList(props: {
           busy={busy()}
           onUpdateAll={() => {
             const list = pendingUpdates();
-            if (list.length) void runner.run(list[0]!.repo, list[0]!.release, list.map((u) => u.plugin.id));
+            if (list.length)
+              void runner.run(
+                list[0]!.repo,
+                list[0]!.release,
+                list.map((u) => u.plugin.id),
+              );
           }}
         />
       </Show>

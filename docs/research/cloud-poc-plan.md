@@ -21,6 +21,7 @@
 ```
 
 **POC scope cut (to ship ASAP):**
+
 - Ignore most existing plugins for now; verify the platform end-to-end with **1–2 minimal plugins** (live query + mutation + file upload + one scheduled/webhook trigger).
 - No public third-party plugin marketplace UI isolation yet (iframe UI sandbox comes after POC).
 - No billing UI yet — just wire the per-workspace isolation + usage hooks (Earth DB, R2 prefix, active time) so metering drops in cleanly later.
@@ -30,6 +31,7 @@
 ## Linear Structure (Project, Milestones & Tickets)
 
 In Linear (team **TKM**):
+
 - **Project:** `Tokamaq Cloud POC`
 - **Project Document:** This step-by-step plan
 - **4 Milestones** with ordered tickets linked via `blockedBy`:
@@ -37,9 +39,10 @@ In Linear (team **TKM**):
 ---
 
 ### Milestone 1 — Cloud Infrastructure & Accounts
-*Unblocks everything. Codex can handle Cloudflare R2 directly; Railway can deploy via MCP.*
 
-- [ ] **M1.1 — Provision Cloudflare R2 bucket & scoped credentials** *(delegate to Codex)*
+_Unblocks everything. Codex can handle Cloudflare R2 directly; Railway can deploy via MCP._
+
+- [ ] **M1.1 — Provision Cloudflare R2 bucket & scoped credentials** _(delegate to Codex)_
   - Create dev R2 bucket (e.g. `tokamaq-cloud-poc`), CORS rules for browser uploads, and API credentials stored outside the repo.
   - Set up a separate download hostname (e.g. `files.<domain>`) so user uploads never share the app origin.
 - [ ] **M1.2 — Provision SurrealDB Earth instance & verify programmatic DB/user creation**
@@ -53,7 +56,8 @@ In Linear (team **TKM**):
 ---
 
 ### Milestone 2 — Cloud-Ready `tokamaq-server` (off fresh `origin/main`)
-*Make the existing single-workspace Rust server stateless, cloud-backed, and hardened — keeping local/self-hosted mode working.*
+
+_Make the existing single-workspace Rust server stateless, cloud-backed, and hardened — keeping local/self-hosted mode working._
 
 - [ ] **M2.1 — Pluggable `AuthProvider` primitive (`packages/server/src/identity.rs`, `websocket/`)**
   - Accept short-lived workspace JWTs signed by the Control Plane (verified via JWKS URL — zero WorkOS lock-in inside `tokamaq-server`).
@@ -75,7 +79,8 @@ In Linear (team **TKM**):
 ---
 
 ### Milestone 3 — Control Plane & Simple Landing Page (Railway)
-*Thin, single service deployed on Railway (reworkable later).*
+
+_Thin, single service deployed on Railway (reworkable later)._
 
 - [ ] **M3.1 — Simple landing page + WorkOS AuthKit sign-up/sign-in**
   - Minimal landing page ("Create your Tokamaq workspace") → WorkOS AuthKit login → workspace dashboard showing status & "Open in App".
@@ -97,7 +102,8 @@ In Linear (team **TKM**):
 ---
 
 ### Milestone 4 — Zero-Config App Connection & End-to-End POC Verification
-*Prove the whole platform loop with 2 isolated test users.*
+
+_Prove the whole platform loop with 2 isolated test users._
 
 - [ ] **M4.1 — Zero-config WorkOS login & workspace auto-discovery in `app/`**
   - Primary flow: "Sign in to Tokamaq" (WorkOS AuthKit / desktop PKCE) → fetches `/me/workspaces` → connects directly to the user's node with zero manual URLs.

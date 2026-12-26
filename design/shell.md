@@ -8,22 +8,22 @@ Paper page: `App 1:1 · Shell`.
 
 ## Screens
 
-| Screen                                                              | Source                                                               | Paper artboard                    |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------- |
-| The frame with every region filled (sidebar, header, panel)         | `app/src/shell/frame.tsx`, `top-strip.tsx`, `rail.tsx`               | `Shell · frame`                   |
-| Welcome: "This Mac is ready", open Chat, join a friend's server     | `welcome.tsx`                                                        | `Shell · welcome`                 |
-| Add a server, step 1 of 4: the address                              | `connect/flow.tsx`, `connect/steps.tsx`, `connect/parts.tsx`         | `Shell · add a server`            |
-| Sign-in dialog over the "needs you to sign in" band                 | `sign-in.tsx`, `credential-fields.tsx`, `states.tsx` (`Unreachable`) | `Shell · sign-in`                 |
-| Members on a shared server                                          | `members.tsx`                                                        | `Shell · members`                 |
-| Devices on a shared server: people's devices, then plugin machines  | `devices.tsx`                                                        | `Shell · devices`                 |
-| Plugins: single-list workspace plugins with updates bar & catalog   | `plugins.tsx`, `plugin-row.tsx`, `installed.ts`                      | `Shell · plugins`                 |
-| Plugins: one failed / expanded row technical details                | `plugins.tsx`, `plugin-row.tsx`                                      | `Shell · plugins, one failed`     |
-| Plugins, owner: local problems and truncated output                 | `plugins.tsx`, `plugin-row.tsx`, `plugin-notices.tsx`                | `Shell · plugins, local problems` |
-| Plugins: an empty plugins folder                                    | `plugins.tsx`                                                        | `Shell · plugins, empty`          |
-| Plugins, owner: Install from GitHub dialog & Remove dialog          | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`            | `Shell · plugins, install`        |
-| Database, owner: read-only table explorer, inspector & schema view  | `database*.tsx` (page, sidebar, controls, grid, parts, inspector, fields, schema) | `Shell · database` |
-| `/kit`: Input and Switch in every state (dark column)               | `packages/ui/src/kit/inputs.tsx`                                     | `Kit · Input, Switch`             |
-| `/kit`: status icons (dark column)                                   | `packages/ui/src/kit/controls.tsx`                                   | `Kit · StatusIcon`                |
+| Screen                                                             | Source                                                                            | Paper artboard                    |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------- |
+| The frame with every region filled (sidebar, header, panel)        | `app/src/shell/frame.tsx`, `top-strip.tsx`, `rail.tsx`                            | `Shell · frame`                   |
+| Welcome: "This Mac is ready", open Chat, join a friend's server    | `welcome.tsx`                                                                     | `Shell · welcome`                 |
+| Add a server, step 1 of 4: the address                             | `connect/flow.tsx`, `connect/steps.tsx`, `connect/parts.tsx`                      | `Shell · add a server`            |
+| Sign-in dialog over the "needs you to sign in" band                | `sign-in.tsx`, `credential-fields.tsx`, `states.tsx` (`Unreachable`)              | `Shell · sign-in`                 |
+| Members on a shared server                                         | `members.tsx`                                                                     | `Shell · members`                 |
+| Devices on a shared server: people's devices, then plugin machines | `devices.tsx`                                                                     | `Shell · devices`                 |
+| Plugins: single-list workspace plugins with updates bar & catalog  | `plugins.tsx`, `plugin-row.tsx`, `installed.ts`                                   | `Shell · plugins`                 |
+| Plugins: one failed / expanded row technical details               | `plugins.tsx`, `plugin-row.tsx`                                                   | `Shell · plugins, one failed`     |
+| Plugins, owner: local problems and truncated output                | `plugins.tsx`, `plugin-row.tsx`, `plugin-notices.tsx`                             | `Shell · plugins, local problems` |
+| Plugins: an empty plugins folder                                   | `plugins.tsx`                                                                     | `Shell · plugins, empty`          |
+| Plugins, owner: Install from GitHub dialog & Remove dialog         | `plugins.tsx`, `plugin-install.tsx`, `plugin-outcome.tsx`                         | `Shell · plugins, install`        |
+| Database, owner: read-only table explorer, inspector & schema view | `database*.tsx` (page, sidebar, controls, grid, parts, inspector, fields, schema) | `Shell · database`                |
+| `/kit`: Input and Switch in every state (dark column)              | `packages/ui/src/kit/inputs.tsx`                                                  | `Kit · Input, Switch`             |
+| `/kit`: status icons (dark column)                                 | `packages/ui/src/kit/controls.tsx`                                                | `Kit · StatusIcon`                |
 
 The welcome copy names Tokamaq, and the add-a-server address field uses
 `tokamaq.example.app` as its placeholder.
@@ -303,10 +303,10 @@ their own. Text: ink `#EDEDED`, ink-2 `#B8B8B8`, ink-3 `#969696` (4.85 on band).
 
 Edges are one inset ring of translucent ink, so a token fits every tone:
 
-| Token         | Ink | Used for                                              |
-| ------------- | --- | ----------------------------------------------------- |
-| `edge-soft`   | 7%  | a resting surface: stage, panel, tray, card, composer |
-| `edge`        | 12% | a floating surface, an input, a divider between rows  |
+| Token         | Ink | Used for                                                                                                   |
+| ------------- | --- | ---------------------------------------------------------------------------------------------------------- |
+| `edge-soft`   | 7%  | a resting surface: stage, panel, tray, card, composer                                                      |
+| `edge`        | 12% | a floating surface, an input, a divider between rows                                                       |
 | `edge-strong` | 40% | active scrollbar/resize handles; outline buttons use `border-edge-strong/50` + `inset-ring-edge-strong/50` |
 
 Floating surfaces (menu, select, dialog, toast, tooltip) add `shadow-float`
