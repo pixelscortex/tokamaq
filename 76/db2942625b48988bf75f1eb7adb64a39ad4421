@@ -1,0 +1,31 @@
+README.md
+  s_d717a4bf14ca77::t_a8979b15fbe865 37-44,53
+"Reinstall Tokamaq.command"
+  s_d717a4bf14ca77::t_39ed7e1e5f1ca5 1-5
+app/src-tauri/src/main.rs
+  s_d717a4bf14ca77::t_ad7d72c8b03252 7-8,32-35
+app/src-tauri/src/quit.rs
+  s_d717a4bf14ca77::t_771cb7e8d0ffb0 180-190
+app/src-tauri/src/reinstall.rs
+  s_d717a4bf14ca77::t_f7d7649ed0e999 1-46
+app/tests/reinstall.sh
+  s_d717a4bf14ca77::t_0c84609393f9e0 1-44
+install.sh
+  s_d717a4bf14ca77::t_720b7d33688578 48-53,62-65,79-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "76db2942625b48988bf75f1eb7adb64a39ad4421",
+  "prompts": {},
+  "sessions": {
+    "s_d717a4bf14ca77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1e9-c637-7bc0-bf69-7796292c7b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
