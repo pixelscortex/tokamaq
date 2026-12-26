@@ -136,10 +136,21 @@ export function discoverProviders(root, files, program, checker) {
       const declaration = target.valueDeclaration;
       if (!declaration || declaration.getSourceFile() !== source) continue;
       const call = ts.isExportAssignment(declaration) ? declaration.expression : declaration.initializer;
-      if (!call || !ts.isCallExpression(call) || ![2, 3].includes(call.arguments.length))
-        throw new Error(`${path}: export the result of provide(contract, implementation) directly`);
+      // contract.register(implementation) is provide(contract, implementation).
+      const registered =
+        call &&
+        ts.isCallExpression(call) &&
+        ts.isPropertyAccessExpression(call.expression) &&
+        call.expression.name.text === "register" &&
+        call.arguments.length === 1;
+      if (!registered && (!call || !ts.isCallExpression(call) || ![2, 3].includes(call.arguments.length)))
+        throw new Error(
+          `${path}: export the result of provide(contract, implementation) or contract.register(implementation) directly`,
+        );
       seen.add(target);
-      const [key, implementation, options] = call.arguments;
+      const [key, implementation, options] = registered
+        ? [call.expression.expression, call.arguments[0]]
+        : call.arguments;
       const keySymbol = unalias(
         checker,
         checker.getSymbolAtLocation(ts.isPropertyAccessExpression(key) ? key.name : key),

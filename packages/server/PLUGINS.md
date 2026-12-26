@@ -355,6 +355,9 @@ must declare the target in `depends` or `optional`. Re-export callable
 definitions from `src/server/api.ts` to publish those references to dependent
 plugins. For an extension point where the owner discovers implementations,
 declare a typed `contract` and use `provide` in the implementing plugin.
+`contract.register(implementation)` is shorthand for `provide(contract, implementation)`.
+Data in a server contract may hold references from the generated `api`; the
+owner reads each one as its qualified name.
 
 Use `internalQuery`, `internalMutation`, or `internalAction` for a function
 that only the owning plugin's server code can call. Import its reference from
