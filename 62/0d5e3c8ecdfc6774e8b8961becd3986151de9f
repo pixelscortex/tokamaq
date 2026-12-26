@@ -1,0 +1,64 @@
+README.md
+  h_51b7a781d7f2c3 37-44,53
+"Reinstall Tokamaq.command"
+  h_51b7a781d7f2c3 1-5
+app/src-tauri/src/main.rs
+  h_51b7a781d7f2c3 7-8,32-35
+app/src-tauri/src/quit.rs
+  h_51b7a781d7f2c3 180-190
+app/src-tauri/src/reinstall.rs
+  h_51b7a781d7f2c3 1-46
+app/src-tauri/tauri.conf.json
+  h_51b7a781d7f2c3 16
+app/src-tauri/tauri.windows.conf.json
+  h_51b7a781d7f2c3 7
+app/src/main.tsx
+  h_51b7a781d7f2c3 12-15
+app/src/plugins/web-host.ts
+  h_51b7a781d7f2c3 21,28-34,80,110-111,114,119,122,124-125,128
+app/src/shell/frame.tsx
+  h_51b7a781d7f2c3 5,47,125-130,160-165,179-183,185
+app/src/shell/rail-order.ts
+  h_51b7a781d7f2c3 1-98
+app/src/shell/rail.tsx
+  h_51b7a781d7f2c3 8,21,24-30,38,47,51,55
+app/src/styles.css
+  h_51b7a781d7f2c3 25-39
+app/tests/plugins.test.tsx
+  h_51b7a781d7f2c3 171-221
+app/tests/reinstall.sh
+  h_51b7a781d7f2c3 1-44
+app/tests/shell.test.tsx
+  h_51b7a781d7f2c3 1,4,160-197
+design/shell.md
+  h_51b7a781d7f2c3 9-10,284,287-296,310-314,320-321,348-353
+docs/research/code-orchestration.md
+  h_51b7a781d7f2c3 1-52
+docs/research/delta-projects.md
+  h_51b7a781d7f2c3 1-48
+docs/research/delta.md
+  h_51b7a781d7f2c3 1-19
+docs/research/t3-image-attachments.md
+  h_51b7a781d7f2c3 1-11
+docs/research/workspace-context-compaction.md
+  h_51b7a781d7f2c3 1-28
+install.sh
+  h_51b7a781d7f2c3 48-53,62-65,79-81
+packages/ui/src/theme.css
+  h_51b7a781d7f2c3 16-17,19,21-23,25,27-30,45,51-53
+packages/ui/tests/lint.test.ts
+  h_51b7a781d7f2c3 20
+wiki/content/docs/design/index.mdx
+  h_51b7a781d7f2c3 139-146,153,176-177,179,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "620d5e3c8ecdfc6774e8b8961becd3986151de9f",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
