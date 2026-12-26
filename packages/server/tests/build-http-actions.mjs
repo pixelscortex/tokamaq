@@ -1,4 +1,4 @@
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -319,12 +319,22 @@ import { internal } from "./_generated/internal";
     );
   }
   if (id === "http-peer") {
-    await writeFile(
-      join(path, "src/server/mcp.ts"),
+    // Registration works from any server module: beside the functions, or in a nested file.
+    await appendFile(
+      join(path, "src/server/ops.ts"),
       `
 import { mcp } from "@tokamaq/sdk";
 import { api } from "./_generated/api";
-export const tools = mcp.register({ save: api.ops.record, whoami: api.ops.caller });
+export const agentTools = mcp.register({ save: api.ops.record });
+`,
+    );
+    await mkdir(join(path, "src/server/people"));
+    await writeFile(
+      join(path, "src/server/people/identity.ts"),
+      `
+import { mcp } from "@tokamaq/sdk";
+import { api } from "../_generated/api";
+export const offered = mcp.register({ whoami: api.ops.caller });
 `,
     );
   }

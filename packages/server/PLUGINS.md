@@ -421,7 +421,8 @@ marketplace, signing, Wasm or untrusted sandbox ships here.
 
 ### Agent tools
 
-Offer agent tools explicitly in `src/server/mcp.ts`. Give each public query,
+Offer agent tools by exporting `mcp.register` from any server module, next to the
+functions or in a file of its own. No file name or folder is special. Give each public query,
 mutation or action a nonblank `description` on its definition.
 
 ```ts

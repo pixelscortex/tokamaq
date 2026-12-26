@@ -29,7 +29,8 @@ public query exported as `list` from `abc/src/server/threads.ts` is
 `abc/threads:list`. The starter window reads `abc/threads:list`,
 `abc/checkouts:forThread`, and `published(api.replies.local, api.replies.shared)`.
 
-Offer agent tools explicitly in `src/server/mcp.ts`. Give each public query,
+Offer agent tools by exporting `mcp.register` from any server module, next to the
+functions or in a file of its own. No file name or folder is special. Give each public query,
 mutation or action a nonblank `description` on its definition.
 
 ```ts
