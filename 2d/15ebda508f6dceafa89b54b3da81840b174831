@@ -1,0 +1,23 @@
+.ci/setup/action.yml
+  s_9aa5f8b143dfcd::t_2269469e792f8e 88,128-129
+.prototools
+  s_9aa5f8b143dfcd::t_4d0e9665f0bc9a 5-6
+wiki/README.md
+  s_9aa5f8b143dfcd::t_897c28b412fbae 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d15ebda508f6dceafa89b54b3da81840b174831",
+  "prompts": {},
+  "sessions": {
+    "s_9aa5f8b143dfcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_9aa5f8b143dfcd",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
