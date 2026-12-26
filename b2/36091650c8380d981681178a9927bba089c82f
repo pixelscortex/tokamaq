@@ -1,0 +1,30 @@
+.ci/README.md
+  h_51b7a781d7f2c3 155-156,159-161,168-169,173-174,176
+.github/workflows/windows-live.yml
+  h_51b7a781d7f2c3 19,107,113,116
+docs/research/plugin-architecture-audit/README.md
+  h_51b7a781d7f2c3 1-40
+docs/research/plugin-architecture-audit/astra.md
+  h_51b7a781d7f2c3 1-223
+docs/research/plugin-architecture-audit/brief.md
+  h_51b7a781d7f2c3 1-41
+docs/research/plugin-architecture-audit/opus.md
+  h_51b7a781d7f2c3 1-535
+docs/research/plugin-architecture-audit/queue-model.mjs
+  h_51b7a781d7f2c3 1-99
+docs/research/plugin-architecture-audit/queue-replay.mjs
+  h_51b7a781d7f2c3 1-117
+packages/runner/tests/live-check.mjs
+  h_51b7a781d7f2c3 3-4,11,66,111,139,168,187,199,203,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b236091650c8380d981681178a9927bba089c82f",
+  "prompts": {},
+  "humans": {
+    "h_51b7a781d7f2c3": {
+      "author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
