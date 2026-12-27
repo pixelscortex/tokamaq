@@ -1,0 +1,59 @@
+Cargo.lock
+  s_0fa82b070db3c0::t_ee40ad0fae6c7a 5487,7960
+app/scripts/analytics.ts
+  s_0fa82b070db3c0::t_c6865682713537 1-43
+app/scripts/dev-app.ts
+  s_0fa82b070db3c0::t_920e2db3ec1aa6 3,6-8,10,23
+app/src-tauri/src/devtools.rs
+  s_0fa82b070db3c0::t_4b1c5435db3df5 57-60,85-88,621-630,663-664
+app/src/devtools/bridge.ts
+  s_0fa82b070db3c0::t_82af182a58f04b 5,112,114,123,127-129,139-140
+app/src/devtools/recorder.ts
+  s_0fa82b070db3c0::t_e1b8d8f4741e65 11-13,26,143-152,156-157
+app/src/plugins/views.tsx
+  s_0fa82b070db3c0::t_743e6c031e74f0 27,177-186
+app/tests/plugins.test.tsx
+  s_0fa82b070db3c0::t_9d146a201a4bef 24,319-322
+package.json
+  s_0fa82b070db3c0::t_65418b00ac4661 21
+packages/devtools/SKILL.md
+  s_0fa82b070db3c0::t_87478aa30ec70a 43-67
+packages/runner/src/local/quickjs/session.rs
+  s_0fa82b070db3c0::t_16c4a63d57950a 15,861-862,864-913
+packages/sdk/worker/quickjs.ts
+  s_0fa82b070db3c0::t_a082d98c4c796d 78-79
+packages/server/src/host.rs
+  s_0fa82b070db3c0::t_739d020ff05a95 12,26-28,47-48,65-74,86,198,204-241,273,325-329,340,369,408-409,433,468,484,504,537-543,555,559-560,566,575
+packages/server/src/host/action_process/mod.rs
+  s_0fa82b070db3c0::t_f941cfc9343539 20,384-411
+packages/server/src/host/hooks.rs
+  s_0fa82b070db3c0::t_2bd80640818a95 450
+packages/telemetry/Cargo.toml
+  s_0fa82b070db3c0::t_86778f2e94ad2d 13,19-24
+packages/telemetry/examples/emit.rs
+  s_0fa82b070db3c0::t_6ace27ab2f0ce6 1-20
+packages/telemetry/src/errors.rs
+  s_0fa82b070db3c0::t_ff1d3991ffd88f 1-152
+packages/telemetry/src/lib.rs
+  s_0fa82b070db3c0::t_815c0025db0e6d 4,6,9,12,83-85,113,223-272
+packages/telemetry/src/plugin.rs
+  s_0fa82b070db3c0::t_9803a31f9337f9 1-44
+packages/telemetry/src/ring.rs
+  s_0fa82b070db3c0::t_fe4f278afab8d7 16-18,185-186,194,198-201,208-209,212,318-323,389-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b130266d919f286c8383911655d5d3a62a41967f",
+  "prompts": {},
+  "sessions": {
+    "s_0fa82b070db3c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29bd52bc-ab2f-4103-8e4c-186403b2f158",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
