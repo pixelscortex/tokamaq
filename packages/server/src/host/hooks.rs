@@ -447,6 +447,7 @@ pub(super) async fn execute_stage(
             note: stage.note,
             scope: scope.clone(),
             qualified: None,
+            span: tx.span.clone(),
         },
     );
 

@@ -13,6 +13,9 @@ use tracing_subscriber::{Layer, layer::Context, registry::LookupSpan};
 
 const DEFAULT_CAPACITY: usize = 2_000;
 const MAX_FIELD_LEN: usize = 256;
+const MAX_STACK_LEN: usize = 4 * 1024;
+/// Quick plugin calls that succeed would push everything else out.
+const SLOW_CALL_MS: f64 = 100.0;
 
 /// Redact any field whose key looks like a credential or secret material.
 fn is_sensitive_key(key: &str) -> bool {
@@ -179,7 +182,8 @@ impl FieldCollector {
     }
 
     fn record_value(&mut self, name: &str, value: Value) {
-        if is_sensitive_key(name) {
+        // A number under such a name is a count, e.g. `input_tokens`.
+        if is_sensitive_key(name) && !value.is_number() {
             self.fields
                 .insert(name.to_owned(), Value::String("[redacted]".into()));
             return;
@@ -187,22 +191,25 @@ impl FieldCollector {
         if name == "message"
             && let Value::String(text) = value
         {
-            self.message = Some(truncate_str(&text));
+            self.message = Some(truncate_str(&text, MAX_FIELD_LEN));
             return;
         }
         let cleaned = match value {
-            Value::String(text) => Value::String(truncate_str(&text)),
+            Value::String(text) if name == "exception.stacktrace" => {
+                Value::String(truncate_str(&text, MAX_STACK_LEN))
+            }
+            Value::String(text) => Value::String(truncate_str(&text, MAX_FIELD_LEN)),
             other => other,
         };
         self.fields.insert(name.to_owned(), cleaned);
     }
 }
 
-fn truncate_str(input: &str) -> String {
-    if input.len() <= MAX_FIELD_LEN {
+fn truncate_str(input: &str, limit: usize) -> String {
+    if input.len() <= limit {
         return input.to_owned();
     }
-    let mut end = MAX_FIELD_LEN;
+    let mut end = limit;
     while end > 0 && !input.is_char_boundary(end) {
         end -= 1;
     }
@@ -308,6 +315,12 @@ where
                 )
             })
             .unwrap_or((None, Map::new()));
+        if target == crate::plugin::TARGET
+            && fields.get("plugin.outcome").is_some_and(|v| v == "ok")
+            && duration_ms.is_some_and(|ms| ms < SLOW_CALL_MS)
+        {
+            return;
+        }
         let (trace_id, span_id) = active_trace_ids();
         store.push(TelemetryEvent {
             seq: 0,
@@ -373,5 +386,7 @@ mod tests {
         assert_eq!(collector.fields["authorization"], "[redacted]");
         assert_eq!(collector.fields["access_token"], "[redacted]");
         assert_eq!(collector.fields["table"], "threads");
+        collector.record_value("input_tokens", Value::from(1200));
+        assert_eq!(collector.fields["input_tokens"], 1200);
     }
 }

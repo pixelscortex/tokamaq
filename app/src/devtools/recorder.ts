@@ -8,6 +8,9 @@ export interface UiEventPayload {
   status?: number;
   durationMs?: number;
   detail?: Record<string, unknown>;
+  stack?: string;
+  /** The plugin a failure belongs to, when known. */
+  plugin?: string;
 }
 
 export interface UiContextSummary {
@@ -20,6 +23,7 @@ export interface UiContextSummary {
 type Sink = (events: UiEventPayload[], context?: UiContextSummary) => void;
 
 const MAX_LOCAL_EVENTS = 500;
+const MAX_STACK = 16_000;
 const queue: UiEventPayload[] = [];
 const recent: Array<UiEventPayload & { timestampMs: number }> = [];
 let sink: Sink | undefined;
@@ -136,10 +140,21 @@ export function getRecentUiEvents(): ReadonlyArray<UiEventPayload & { timestampM
   return recent;
 }
 
+/** WebKit stacks omit the message; V8 stacks start with it. */
+export function errorFields(cause: unknown): Pick<UiEventPayload, "name" | "message" | "stack"> {
+  if (!(cause instanceof Error)) return { message: String(cause) };
+  return { name: cause.name, message: cause.message, stack: cause.stack };
+}
+
+function redact(text: string | undefined, limit: number) {
+  return text?.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, limit);
+}
+
 function sanitizeEvent(event: UiEventPayload): UiEventPayload {
   return {
     ...event,
-    message: event.message?.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 400),
+    message: redact(event.message, 400),
+    stack: redact(event.stack, MAX_STACK),
     detail: event.detail ? sanitizeRecord(event.detail) : undefined,
   };
 }

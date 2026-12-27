@@ -18,6 +18,7 @@
     "e2e": "moon run :e2e",
     "app": "moon run app:run",
     "app:dev": "moon run app:run",
+    "app:analytics": "moon run app:run -- --analytics",
     "plugin:build": "proto run bun -- packages/build/src/build.ts",
     "server:start": "moon run app:server",
     "server:stop": "proto run bun -- packages/runtime/tools/run-app.ts stop debug",

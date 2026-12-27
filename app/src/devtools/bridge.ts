@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { createAgent, type AgentStep } from "@ui-sdk/solid/agent";
 import { untrack } from "solid-js";
 import {
+  errorFields,
   flushDevtoolsHeartbeat,
   recordUiEvent,
   setDevtoolsContextGetter,
@@ -108,8 +109,9 @@ function installGlobalErrorProbes(): void {
     recordUiEvent({
       kind: "window.error",
       level: "error",
-      name: "uncaught_error",
+      name: event.error instanceof Error ? event.error.name : "uncaught_error",
       message: event.message || "Uncaught error",
+      stack: event.error instanceof Error ? event.error.stack : undefined,
       detail: {
         filename: event.filename,
         lineno: event.lineno,
@@ -118,12 +120,13 @@ function installGlobalErrorProbes(): void {
     });
   });
   window.addEventListener("unhandledrejection", (event) => {
-    const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
+    const reason = errorFields(event.reason);
     recordUiEvent({
       kind: "window.unhandledrejection",
       level: "error",
-      name: "unhandled_rejection",
-      message: reason || "Unhandled promise rejection",
+      name: reason.name ?? "unhandled_rejection",
+      message: reason.message || "Unhandled promise rejection",
+      stack: reason.stack,
     });
   });
   // Forward the original call unchanged. Never serialize arbitrary console objects.
@@ -133,7 +136,8 @@ function installGlobalErrorProbes(): void {
     const first = args[0];
     const message =
       first instanceof Error ? first.message : typeof first === "string" ? first : "Console error";
-    recordUiEvent({ kind: "console.error", level: "error", message });
+    const cause = args.find((arg) => arg instanceof Error);
+    recordUiEvent({ kind: "console.error", level: "error", name: cause?.name, message, stack: cause?.stack });
   };
 }
 

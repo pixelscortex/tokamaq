@@ -21,6 +21,7 @@ import {
   type PluginModuleHost,
 } from "../../packages/runtime/js/plugins";
 import { adaptCatalog, assetURL } from "../src/plugins/adapter";
+import { getRecentUiEvents } from "../src/devtools/recorder";
 import { createPluginShell } from "../src/plugins/views";
 import { WebPluginHost } from "../src/plugins/web-host";
 import { createMemoryRouter, matchRoute } from "../src/plugins/router";
@@ -315,6 +316,10 @@ test("runtime routes mount, retire query owners, swap revision, contain throws, 
       expect(target.querySelector('[role="alert"]')?.textContent).toContain("fixture exploded"),
     );
     expect(target.querySelector("button")?.textContent).toBe("Reload");
+    const failures = getRecentUiEvents().filter((event) => event.kind === "plugin.view");
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ plugin: "fixture", name: "Error", message: "fixture exploded" });
+    expect(failures[0].stack).toContain("plugins.test.tsx");
     await router.navigate({ to: "/" });
     await waitFor(() => expect(target.textContent).toContain("Host survived"));
     notify({ plugins: ["fixture"], catalog: { revision: "removed", plugins: [] } });

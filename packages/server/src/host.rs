@@ -9,6 +9,7 @@ use crate::storage::{Folder, RecordTables, Removed};
 use engine::{Bundle, Determinism, ModuleCall, OpRegistry, Pool};
 use serde_json::{Value as Json, json};
 use std::sync::Arc;
+use tokamaq_telemetry::tracing::{Instrument as _, Span};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 pub(crate) use crate::data::ReadSet;
@@ -22,6 +23,9 @@ struct TransactionContext {
     shared: SharedTransaction,
     observations: Arc<Mutex<Observations>>,
     failure: Failure,
+    /// The innermost called function that failed, e.g. the tool behind MCP's relay.
+    failed_in: Arc<std::sync::Mutex<Option<String>>>,
+    span: Span,
     trigger_failure: Failure,
     active_stages: Arc<std::sync::Mutex<Vec<TimeoutLabel>>>,
     reads: Arc<Mutex<ReadSet>>,
@@ -40,6 +44,8 @@ impl TransactionContext {
             shared: Arc::new(Mutex::new(Some(tx))),
             observations: Arc::default(),
             failure: Arc::default(),
+            failed_in: Arc::default(),
+            span: Span::current(),
             trigger_failure: Arc::default(),
             active_stages: Arc::default(),
             reads: Arc::default(),
@@ -56,6 +62,16 @@ impl TransactionContext {
             .get_or_insert(error);
     }
 
+    fn function_failed(&self, span: &Span, name: &str, error: engine::CallError) {
+        tokamaq_telemetry::plugin_outcome(span, "error");
+        // Inner calls fail first, so the first name is where it threw.
+        self.failed_in
+            .lock()
+            .expect("failed function lock")
+            .get_or_insert_with(|| name.to_owned());
+        self.poison(error);
+    }
+
     fn trigger_failed(&self) -> Option<engine::CallError> {
         self.trigger_failure
             .lock()
@@ -67,6 +83,7 @@ impl TransactionContext {
         Self {
             observations: Arc::default(),
             failure: Arc::default(),
+            failed_in: Arc::default(),
             ..self.clone()
         }
     }
@@ -178,13 +195,50 @@ pub(crate) async fn invoke(db: &data::Database, pool: &Pool, invocation: Invocat
     }
 }
 
-/// Publication stages a projection and a writer receipt before running its
-/// private authorization/summary hook. Both commit only if the hook succeeds.
+/// Time one query or mutation, and report it with its stack when it throws.
 pub(crate) async fn invoke_transaction(
     tx: Transaction,
     pool: &Pool,
     invocation: Invocation<'_>,
 ) -> (Call, bool) {
+    let kind = if invocation.mutation {
+        "mutation"
+    } else {
+        "query"
+    };
+    let (plugin, function) = invocation
+        .name
+        .split_once('/')
+        .unwrap_or(("", invocation.name));
+    let span = tokamaq_telemetry::plugin_span(kind, plugin, function);
+    let (call, rejected, failed_in) = run_transaction(tx, pool, invocation)
+        .instrument(span.clone())
+        .await;
+    match &call.result {
+        // The caller retries a conflict, so it is not a failure.
+        Err(_) if call.conflict => tokamaq_telemetry::plugin_outcome(&span, "conflict"),
+        Err(error) => {
+            let (plugin, function) = failed_in
+                .as_deref()
+                .and_then(|name| name.split_once('/'))
+                .unwrap_or((plugin, function));
+            tokamaq_telemetry::plugin_failure(&span, kind, plugin, function, &error.to_string());
+        }
+        Ok(value) if failure_kind(value).is_some() => {
+            tokamaq_telemetry::plugin_outcome(&span, "rejected");
+        }
+        Ok(_) => tokamaq_telemetry::plugin_outcome(&span, "ok"),
+    }
+    (call, rejected)
+}
+
+/// Publication stages a projection and a writer receipt before running its
+/// private authorization/summary hook. Both commit only if the hook succeeds.
+async fn run_transaction(
+    tx: Transaction,
+    pool: &Pool,
+    invocation: Invocation<'_>,
+) -> (Call, bool, Option<String>) {
     let Invocation {
         bundle,
         name,
@@ -216,6 +270,7 @@ pub(crate) async fn invoke_transaction(
             note,
             scope: CallScope::default(),
             qualified: Some(target_name.to_owned()),
+            span: context.span.clone(),
         },
     );
     let result = match pool.submit(bundle, "invoke", json!({"name":name,"args":args}), ops) {
@@ -267,6 +322,11 @@ pub(crate) async fn invoke_transaction(
             conflict: observed.conflict,
         },
         rejected,
+        context
+            .failed_in
+            .lock()
+            .expect("failed function lock")
+            .take(),
     )
 }
 
@@ -277,6 +337,7 @@ struct CallContext {
     note: CallNote,
     scope: CallScope,
     qualified: Option<String>,
+    span: Span,
 }
 
 // A child holds its parent's gate, so siblings and parent DB operations cannot
@@ -305,6 +366,7 @@ impl CallScope {
         transaction: TransactionContext,
         mutation: bool,
         call: ModuleCall,
+        span: Span,
     ) -> ModuleCall {
         let opening = transaction.clone();
         call.with_scope(
@@ -343,6 +405,8 @@ impl CallScope {
                             .truncate(removed_count);
                     }
                 }
+                let outcome = failure_kind(&value).map_or("ok", |_| "rejected");
+                tokamaq_telemetry::plugin_outcome(&span, outcome);
                 Ok(value)
             },
         )
@@ -366,6 +430,7 @@ fn operations(
         determinism,
         scope,
         qualified,
+        span,
     } = context;
     if let Some(inputs) = determinism {
         ops.set_determinism(inputs);
@@ -400,6 +465,7 @@ fn operations(
                 owner: owner.clone(),
                 note: note.clone(),
                 scope: scope.clone(),
+                span: span.clone(),
                 writable,
             };
             ops.register_module_call(operation, move |payload| nested.call(payload, public))
@@ -415,6 +481,7 @@ struct TransactionCalls {
     owner: String,
     note: crate::identity::CallNote,
     scope: CallScope,
+    span: Span,
     writable: bool,
 }
 
@@ -434,6 +501,7 @@ impl TransactionCalls {
             owner,
             note,
             scope,
+            span,
             writable,
         } = self;
         if tx.failure.lock().expect("failure lock").is_some() {
@@ -466,6 +534,13 @@ impl TransactionCalls {
         }
         let child_note = note.enter(name, Some(&target.args), &args)?;
 
+        let kind = if target.mutation {
+            "mutation"
+        } else {
+            "query"
+        };
+        let (plugin, function) = name.split_once('/').unwrap_or((owner, name));
+        let child_span = span.in_scope(|| tokamaq_telemetry::plugin_span(kind, plugin, function));
         let child_scope = CallScope::default();
         let ops = operations(
             tx.clone(),
@@ -477,15 +552,18 @@ impl TransactionCalls {
                 note: child_note,
                 scope: child_scope.clone(),
                 qualified: Some(name.to_owned()),
+                span: child_span.clone(),
             },
         );
         let failed = tx.clone();
+        let failed_name = format!("{plugin}/{function}");
+        let failed_span = child_span.clone();
         let call = ModuleCall::new(
             target.bundle,
             "invoke",
             json!({"name":target.local_name,"args":args}),
             ops,
-            move |error| failed.poison(error),
+            move |error| failed.function_failed(&failed_span, &failed_name, error),
         );
         let call = if target.mutation {
             call
@@ -494,7 +572,7 @@ impl TransactionCalls {
         };
         Ok(scope
             .clone()
-            .nest(child_scope, tx.clone(), target.mutation, call))
+            .nest(child_scope, tx.clone(), target.mutation, call, child_span))
     }
 }
 
