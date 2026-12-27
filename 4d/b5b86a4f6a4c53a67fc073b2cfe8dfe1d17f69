@@ -1,0 +1,35 @@
+.ci/README.md
+  s_5342ceaecdb9a7::t_4a6631b12a4a89 155-156,159-161,168-169,173-174,176
+.github/workflows/windows-live.yml
+  s_5342ceaecdb9a7::t_e49e0861d32824 19,107,113,116
+docs/research/plugin-architecture-audit/README.md
+  s_5342ceaecdb9a7::t_bdc8cc67b4465f 1-40
+docs/research/plugin-architecture-audit/astra.md
+  s_5342ceaecdb9a7::t_0a3e998671ce17 1-223
+docs/research/plugin-architecture-audit/brief.md
+  s_5342ceaecdb9a7::t_ef8cb98d0a6f62 1-41
+docs/research/plugin-architecture-audit/opus.md
+  s_5342ceaecdb9a7::t_a25adaed778193 1-535
+docs/research/plugin-architecture-audit/queue-model.mjs
+  s_5342ceaecdb9a7::t_959e7c8d190164 1-99
+docs/research/plugin-architecture-audit/queue-replay.mjs
+  s_5342ceaecdb9a7::t_785e126cce189f 1-117
+packages/runner/tests/live-check.mjs
+  s_5342ceaecdb9a7::t_a995cb74ca26a0 3-4,11,66,111,139,168,187,199,203,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4db5b86a4f6a4c53a67fc073b2cfe8dfe1d17f69",
+  "prompts": {},
+  "sessions": {
+    "s_5342ceaecdb9a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_5342ceaecdb9a7",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
