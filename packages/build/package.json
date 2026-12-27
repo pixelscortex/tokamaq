@@ -27,6 +27,9 @@
     "src/part-props.ts",
     "src/plugin-boundary.ts",
     "src/plugin.ts",
+    "src/problem-headline.ts",
+    "src/test-plugins.ts",
+    "src/testing.ts",
     "src/ui-build-config.ts",
     "src/vite.ts",
     "src/window-state.ts",
@@ -37,7 +40,8 @@
     "./vite": "./src/vite.ts",
     "./css": "./src/css.ts",
     "./window-test-config": "./src/window-test-config.ts",
-    "./client-surface": "./src/client-surface.ts"
+    "./client-surface": "./src/client-surface.ts",
+    "./testing": "./src/testing.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -60,6 +64,7 @@
     "vitest": "5.1.0"
   },
   "peerDependencies": {
+    "@tokamaq/runtime": "workspace:*",
     "@tokamaq/sdk": "workspace:*",
     "@tokamaq/ui": "workspace:*",
     "solid-js": "2.0.0"

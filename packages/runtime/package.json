@@ -9,15 +9,20 @@
     "directory": "packages/runtime"
   },
   "files": [
+    "js/local-db.ts",
+    "js/local.ts",
     "js/plugins.ts",
     "js/router.ts",
+    "js/runner.ts",
     "js/subscriptions.ts"
   ],
   "type": "module",
   "exports": {
     "./plugins": "./js/plugins.ts",
     "./subscriptions": "./js/subscriptions.ts",
-    "./router": "./js/router.ts"
+    "./router": "./js/router.ts",
+    "./local": "./js/local.ts",
+    "./runner": "./js/runner.ts"
   },
   "publishConfig": {
     "access": "public",
