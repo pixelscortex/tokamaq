@@ -1,0 +1,39 @@
+.github/workflows/publish-dev.yml
+  s_6d1e84e0d3e255::t_1f61d67666a945 41,60
+bun.lock
+  s_6d1e84e0d3e255::t_634ee8d392e45b 68
+packages/build/README.md
+  s_6d1e84e0d3e255::t_288ab39aa17414 47-90
+packages/build/package.json
+  s_6d1e84e0d3e255::t_1638e8b7630697 30-32,43-44,67
+packages/build/src/plugin.ts
+  s_6d1e84e0d3e255::t_d35b8e423f4a46 2,416-473,479
+packages/build/src/test-plugins.ts
+  s_6d1e84e0d3e255::t_b5b01e1c3e3ae0 1-228
+packages/build/src/testing.ts
+  s_6d1e84e0d3e255::t_da1ccb161021e8 1-279
+packages/build/tests/run.sh
+  s_6d1e84e0d3e255::t_f230874352eadd 7
+packages/build/tests/test-plugins.test.ts
+  s_6d1e84e0d3e255::t_3db7ac9d845017 1-63
+packages/runtime/package.json
+  s_6d1e84e0d3e255::t_d26619f608974a 12-13,16,23-25
+skills/develop-tokamaq-plugin/SKILL.md
+  s_6d1e84e0d3e255::t_bbc3453a2a00f1 72-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "add514e3595d59480b42c838c2854dae404f1c5a",
+  "prompts": {},
+  "sessions": {
+    "s_6d1e84e0d3e255": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_6d1e84e0d3e255",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
