@@ -7,10 +7,6 @@ on:
         description: Windows runner label
         type: string
         default: depot-windows-2025
-      mac_runner:
-        description: Apple silicon macOS runner label
-        type: string
-        default: depot-macos-latest
       swap_member_secrets:
         description: Use the MEMBER_B secret on Windows when it holds the ChatGPT profile
         type: boolean
@@ -20,7 +16,7 @@ on:
         type: string
         default: ""
       tag:
-        description: Desktop release with both platform builds
+        description: Desktop release with a Windows build
         type: string
         default: desktop-v0.1.0-dev.4
 
@@ -108,49 +104,16 @@ jobs:
           & $codex.FullName --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $codex.DirectoryName >> $env:GITHUB_PATH
-      - name: Run Codex and publish code as member A
+      - name: Run Codex as member A
         shell: pwsh
         env:
           TOKAMAQ_LIVE_ORIGIN: ${{ secrets.TOKAMAQ_LIVE_ORIGIN }}
           TOKAMAQ_LIVE_MEMBER: ${{ secrets[inputs.swap_member_secrets && 'TOKAMAQ_LIVE_MEMBER_B' || 'TOKAMAQ_LIVE_MEMBER_A'] }}
           TOKAMAQ_LIVE_PASSWORD: ${{ secrets.TOKAMAQ_LIVE_PASSWORD }}
-        run: proto run bun -- packages/runner/tests/live-check.mjs windows "$env:TOKAMAQ_LIVE_RUNNER"
-
-  mac:
-    needs: seed
-    runs-on: ${{ inputs.mac_runner }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
-        with:
-          persist-credentials: false
-      - uses: ./.ci/setup
-        with:
-          native: "false"
-      - name: Extract the desktop sidecars
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          dir="$(mktemp -d)"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'Tokamaq-macos-arm64.zip' --dir "$dir"
-          ditto -x -k "$dir/Tokamaq-macos-arm64.zip" "$dir"
-          sidecars="$dir/Tokamaq.app/Contents/MacOS"
-          test -x "$sidecars/tokamaq-runner"
-          test -x "$sidecars/tokamaq-plugin-host"
-          echo "TOKAMAQ_LIVE_RUNNER=$sidecars/tokamaq-runner" >> "$GITHUB_ENV"
-      - name: Make and update a copy as member B
-        shell: bash
-        env:
-          TOKAMAQ_LIVE_ORIGIN: ${{ secrets.TOKAMAQ_LIVE_ORIGIN }}
-          TOKAMAQ_LIVE_MEMBER: ${{ secrets[inputs.swap_member_secrets && 'TOKAMAQ_LIVE_MEMBER_A' || 'TOKAMAQ_LIVE_MEMBER_B'] }}
-          TOKAMAQ_LIVE_PASSWORD: ${{ secrets.TOKAMAQ_LIVE_PASSWORD }}
-        run: proto run bun -- packages/runner/tests/live-check.mjs mac "$TOKAMAQ_LIVE_RUNNER"
+        run: proto run bun -- packages/runner/tests/live-check.mjs "$env:TOKAMAQ_LIVE_RUNNER"
 
   cleanup:
-    needs: [seed, windows, mac]
+    needs: [seed, windows]
     if: always() && needs.seed.result == 'success'
     runs-on: ${{ vars.RUNNER_LINUX || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
