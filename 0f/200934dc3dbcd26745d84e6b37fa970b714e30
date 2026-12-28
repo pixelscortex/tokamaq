@@ -1,0 +1,25 @@
+app/src/shell/plugin-install.tsx
+  s_7f1d16c7ad0b49::t_daf1597304d17a 24-53,115
+app/src/shell/plugins.tsx
+  s_7f1d16c7ad0b49::t_fd66ea91abc234 20,482
+app/tests/plugin-install.test.tsx
+  s_7f1d16c7ad0b49::t_b2b86b19f5412a 10,486-544
+design/shell.md
+  s_7f1d16c7ad0b49::t_fded37c7b87439 115-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f200934dc3dbcd26745d84e6b37fa970b714e30",
+  "prompts": {},
+  "sessions": {
+    "s_7f1d16c7ad0b49": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_7f1d16c7ad0b49",
+        "model": "unknown"
+      },
+      "human_author": "JustKira <shighgamerhg@gmail.com>"
+    }
+  }
+}
