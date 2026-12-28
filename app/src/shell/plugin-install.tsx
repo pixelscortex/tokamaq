@@ -21,6 +21,36 @@ import { Outcome } from "./plugin-outcome";
  * app/src/host/plugin-releases.ts.
  */
 
+/** Whether semver `a` is newer than `b`. Build metadata (`+desktop`) never counts. */
+export function isNewer(a: string, b: string): boolean {
+  const parse = (version: string) => {
+    const [, core = "", pre] = /^([^-+]*)(?:-([^+]*))?/.exec(version) ?? [];
+    return { core: core.split("."), pre: pre?.split(".") };
+  };
+  const compare = (x: string, y: string) => {
+    const [xNumber, yNumber] = [/^\d+$/.test(x), /^\d+$/.test(y)];
+    if (xNumber && yNumber) return Number(x) - Number(y);
+    if (xNumber !== yNumber) return xNumber ? -1 : 1;
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  const [left, right] = [parse(a), parse(b)];
+  for (let i = 0; i < 3; i++) {
+    const order = compare(left.core[i] ?? "0", right.core[i] ?? "0");
+    if (order) return order > 0;
+  }
+  // A release is newer than its own pre-releases.
+  if (!left.pre || !right.pre) return !left.pre && right.pre !== undefined;
+  for (let i = 0; i < Math.min(left.pre.length, right.pre.length); i++) {
+    const order = compare(left.pre[i]!, right.pre[i]!);
+    if (order) return order > 0;
+  }
+  return left.pre.length > right.pre.length;
+}
+
+/** An offered build that is newer than the installed one. Older builds are never updates. */
+export const isUpdate = (plugin: AvailablePlugin): boolean =>
+  plugin.installed !== null && isNewer(plugin.version, plugin.installed.version);
+
 /** How an offered build compares with what the server has. */
 export function offerState(
   plugin: AvailablePlugin,
@@ -80,12 +110,9 @@ export function createInstaller(endpoint: Endpoint, changed: () => void) {
         return;
       }
       setOffer({ repo: name, release: found.value });
-      const release = found.value.release;
       setSelected(
         new Set(
-          found.value.plugins
-            .filter((plugin) => !offerState(plugin, release, name).current)
-            .map(({ id }) => id),
+          found.value.plugins.filter((plugin) => !plugin.installed || isUpdate(plugin)).map(({ id }) => id),
         ),
       );
     } catch {
