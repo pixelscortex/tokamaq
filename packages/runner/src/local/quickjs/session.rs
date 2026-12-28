@@ -12,6 +12,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use tokamaq_telemetry::tracing::Instrument as _;
 use tokamaq_worker::{
     CHAT_THREAD_ID_PREFIX, MAX_CALL_DEPTH, WORKER_CAPACITY, WORKER_FRAME_BYTES, next_call_depth,
 };
@@ -857,7 +858,59 @@ impl WindowActionOps {
     }
 }
 
+/// Time one action. A linked call is an open channel, so it lasts as long as
+/// the conversation it carries, e.g. an agent turn.
 async fn run(
+    pool: &Pool,
+    bridge: &Bridge,
+    root: u64,
+    host: &Arc<Host>,
+    frame: Value,
+    ancestors: &[String],
+    invocation: Invocation<'_>,
+) -> Result<Value, String> {
+    let kind = match &invocation {
+        Invocation::Linked { .. } => "channel",
+        _ => "action",
+    };
+    let plugin = host.build.id.clone();
+    // A contract call names its target instead of a function.
+    let contract = &frame["contract"];
+    let function = [&contract["method"], &contract["name"], &frame["fn"]]
+        .into_iter()
+        .find_map(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let span = tokamaq_telemetry::plugin_span(kind, &plugin, &function);
+    let mut result = Box::pin(
+        run_call(pool, bridge, root, host, frame, ancestors, invocation).instrument(span.clone()),
+    )
+    .await;
+    let failure = match &mut result {
+        Err(error) => Some(error.clone()),
+        Ok(frame) => {
+            // Callers get the message only.
+            let stack = frame
+                .as_object_mut()
+                .and_then(|frame| frame.remove("stack"));
+            frame["error"]
+                .as_str()
+                .map(|error| match stack.as_ref().and_then(Value::as_str) {
+                    Some(stack) => format!("{error}\n{stack}"),
+                    None => error.to_owned(),
+                })
+        }
+    };
+    match failure {
+        Some(error) => {
+            tokamaq_telemetry::plugin_failure(&span, kind, &plugin, &function, &error);
+        }
+        None => tokamaq_telemetry::plugin_outcome(&span, "ok"),
+    }
+    result
+}
+
+async fn run_call(
     pool: &Pool,
     bridge: &Bridge,
     root: u64,

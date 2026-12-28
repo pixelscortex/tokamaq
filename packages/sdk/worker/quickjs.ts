@@ -75,6 +75,8 @@ export async function initialize(
       }
     },
     errorMessage,
+    // The Runner reports the stack and drops it before replying.
+    errorStack: (error) => (error instanceof Error ? error.stack?.slice(0, 16384) : undefined),
   });
   return (frame) => {
     const message = parse(frame) as WorkerMessage | PeerMessage;

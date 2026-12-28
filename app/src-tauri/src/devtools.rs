@@ -54,6 +54,10 @@ pub struct UiEventInput {
     pub duration_ms: Option<f64>,
     #[serde(default)]
     pub detail: Option<Value>,
+    #[serde(default)]
+    pub stack: Option<String>,
+    #[serde(default)]
+    pub plugin: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -78,6 +82,10 @@ pub struct StoredUiEvent {
     pub duration_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -610,6 +618,16 @@ pub fn devtools_set_enabled(state: tauri::State<'_, Devtools>, enabled: bool) ->
 }
 
 fn record_ui_event(shared: &Shared, input: UiEventInput, now: u64) {
+    if input.level.as_deref() == Some("error") {
+        tokamaq_telemetry::report_error(&tokamaq_telemetry::ErrorReport {
+            source: &input.kind,
+            kind: input.name.as_deref().unwrap_or("error"),
+            message: input.message.as_deref().unwrap_or_default(),
+            stack: input.stack.as_deref(),
+            plugin: input.plugin.as_deref(),
+            function: None,
+        });
+    }
     if let Some(op_id) = input.op_id.as_ref()
         && let Ok(mut pending) = shared.pending_ops.write()
     {
@@ -642,6 +660,8 @@ fn record_ui_event(shared: &Shared, input: UiEventInput, now: u64) {
         status: input.status,
         duration_ms: input.duration_ms,
         detail: input.detail,
+        stack: input.stack,
+        plugin: input.plugin,
     };
     if let Ok(mut guard) = shared.events.write() {
         while guard.len() >= MAX_UI_EVENTS {

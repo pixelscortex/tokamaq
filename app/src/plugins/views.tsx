@@ -24,6 +24,7 @@ import {
   type ModuleExports,
 } from "../../../packages/runtime/js/plugins";
 import { Button, StatusIcon } from "@tokamaq/ui";
+import { errorFields, recordUiEvent } from "../devtools/recorder";
 import { serverAssets, type CatalogSource, type ServerEndpoint } from "./adapter";
 import { WebPluginHost } from "./web-host";
 import { RouterContext, routerFacade, type MemoryRouter } from "./router";
@@ -173,6 +174,16 @@ export function PluginViews(props: { shell: PluginShell; view: PluginView }) {
   );
 }
 function ViewFailure(props: { view: PluginView; cause: unknown; reload(): void }) {
+  // The boundary caught it, so window.onerror never sees it.
+  untrack(() =>
+    recordUiEvent({
+      kind: "plugin.view",
+      level: "error",
+      region: props.view.id,
+      plugin: props.view.plugin,
+      ...errorFields(props.cause),
+    }),
+  );
   return (
     <div
       role="alert"

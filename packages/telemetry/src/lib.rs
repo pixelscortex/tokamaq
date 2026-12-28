@@ -1,11 +1,15 @@
 //! Shared OpenTelemetry + tracing initialization and bounded local event ring
 //! for Tokamaq Rust executables (`tokamaq-server`, `tokamaq-runner`, `tokamaq-app`).
 
+mod errors;
 mod file_sink;
+mod plugin;
 mod ring;
 
+pub use errors::{ErrorReport, report_error, split_stack};
 pub use file_sink::{EXPORT_BYTES, export_jsonl, recent_jsonl, set_dir};
 pub use opentelemetry::Context as OtelContext;
+pub use plugin::{plugin_failure, plugin_outcome, plugin_span};
 pub use ring::{EventsPage, TelemetryEvent, query_events};
 pub use tracing;
 pub use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -76,7 +80,9 @@ pub fn init_with_dir(service_name: &'static str, dir: Option<PathBuf>) -> Teleme
 
     let env_filter = EnvFilter::try_from_env("TOKAMAQ_LOG")
         .or_else(|_| EnvFilter::try_from_default_env())
-        .unwrap_or_else(|_| EnvFilter::new("warn,server=info,tokamaq=info,engine=info"));
+        .unwrap_or_else(|_| {
+            EnvFilter::new("warn,server=info,tokamaq=info,engine=info,tokamaq::error=off")
+        });
 
     let stderr_layer = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
@@ -104,6 +110,7 @@ pub fn init_with_dir(service_name: &'static str, dir: Option<PathBuf>) -> Teleme
         .with(otel_trace_layer)
         .with(otel_log_layer)
         .try_init();
+    errors::install_panic_hook();
 
     TelemetryGuard {
         tracer_provider,
@@ -212,5 +219,55 @@ mod tests {
 
         let invalid = extract_traceparent("not-a-traceparent");
         assert!(!invalid.span().span_context().is_valid());
+    }
+
+    // The batch threads have no Tokio runtime, so an async HTTP client panics
+    // there and nothing is ever sent.
+    #[test]
+    fn otlp_providers_deliver_traces_and_logs() {
+        use opentelemetry::{
+            logs::{LogRecord as _, Logger as _, LoggerProvider as _},
+            trace::Tracer as _,
+        };
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut head = [0; 14];
+                stream.read_exact(&mut head).unwrap();
+                sent.send(String::from_utf8_lossy(&head).into_owned())
+                    .unwrap();
+                let _ = stream.read(&mut [0; 16 * 1024]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+
+        let (tracer_provider, logger_provider) = build_otlp_providers("test", &endpoint);
+        let guard = TelemetryGuard {
+            tracer_provider,
+            logger_provider,
+        };
+        let tracer = guard.tracer_provider.as_ref().unwrap().tracer("test");
+        drop(tracer.start("span"));
+        let logger = guard.logger_provider.as_ref().unwrap().logger("test");
+        let mut record = logger.create_log_record();
+        record.set_body("log".into());
+        logger.emit(record);
+        drop(guard);
+
+        let wait = std::time::Duration::from_secs(5);
+        let mut paths = [
+            received.recv_timeout(wait).unwrap(),
+            received.recv_timeout(wait).unwrap(),
+        ];
+        paths.sort();
+        assert!(paths[0].starts_with("POST /v1/logs"), "{paths:?}");
+        assert!(paths[1].starts_with("POST /v1/trace"), "{paths:?}");
     }
 }

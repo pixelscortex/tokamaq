@@ -10,12 +10,18 @@ opentelemetry = { version = "0.33.1", default-features = false, features = ["tra
 opentelemetry-appender-tracing = { version = "0.33.1", default-features = false }
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
   "http-proto",
-  "reqwest-client",
+  "reqwest-blocking-client",
   "reqwest-rustls",
   "trace",
   "logs",
 ] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace", "logs", "rt-tokio"] }
+regex = { version = "1.13.1", default-features = false, features = [
+  "std",
+  "perf",
+  "unicode-case",
+  "unicode-perl",
+] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.154"
 tracing = "0.1.44"

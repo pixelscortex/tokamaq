@@ -17,6 +17,7 @@ use std::{
 use arc_swap::ArcSwapOption;
 use engine::{Bundle, OpRegistry};
 use serde_json::{Value, json};
+use tokamaq_telemetry::tracing::Instrument as _;
 use tokamaq_worker::{HEALTHY_UPTIME, RestartBackoff as Restart, WORKER_CAPACITY};
 use tokio::{
     runtime::Handle,
@@ -376,6 +377,34 @@ impl Supervisor {
     }
 
     async fn invoke_typed_with(
+        &self,
+        source: Arc<Source>,
+        name: String,
+        args: Value,
+        ops: Arc<OpRegistry>,
+        options: InvocationOptions,
+    ) -> Result<Value, engine::CallError> {
+        let plugin = source.name.clone();
+        let function = name.clone();
+        let span = tokamaq_telemetry::plugin_span("action", &plugin, &function);
+        let result = self
+            .run_action(source, name, args, ops, options)
+            .instrument(span.clone())
+            .await;
+        match &result {
+            Ok(_) => tokamaq_telemetry::plugin_outcome(&span, "ok"),
+            Err(error) => tokamaq_telemetry::plugin_failure(
+                &span,
+                "action",
+                &plugin,
+                &function,
+                &error.message,
+            ),
+        }
+        result
+    }
+
+    async fn run_action(
         &self,
         source: Arc<Source>,
         name: String,
