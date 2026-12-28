@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** Build source and ask the loopback Runner to publish it. */
+/** Build source and ask the loopback Runner to publish it, or check it in an isolated one. */
 import { spawn, type ChildProcess } from "node:child_process";
 import { watch } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, rmdir, symlink, unlink } from "node:fs/promises";
@@ -413,13 +413,70 @@ export function watchSource(root: string, runLoad = load) {
   return stop;
 }
 
-if (import.meta.main) {
+/** Builds and starts a plugin with only the named ones beside it, and prints what loaded. */
+async function check(plugins: readonly string[], keep: boolean) {
+  // Only this command needs the test client.
+  const { startTokamaq } = await import("./testing.ts");
+  const app = await startTokamaq({ plugins, keep });
+  try {
+    console.log(`Runner: ${app.runner}`);
+    for (const { id, from, folder } of app.found) {
+      const loaded = app.plugins.find((plugin) => plugin.id === id);
+      const outcome = loaded ? `ok      ${id} ${loaded.version}` : `FAILED  ${id}`;
+      const why = loaded ? "" : `: ${app.skipped[id] ?? "the Runner did not load it"}`;
+      console.log(`${outcome} (${from === "source" ? "built from" : "existing build in"} ${folder})${why}`);
+    }
+    await app.window();
+    const hooks = app.log.filter((line) => line.startsWith("Skipping hook"));
+    for (const line of hooks) console.log(`FAILED  ${line}`);
+    for (const { plugin, file, line, calls } of app.missing)
+      console.log(`FAILED  ${plugin} calls ${calls}, which does not exist (${file}:${line})`);
+    if (keep) console.log(`Kept: ${app.scratch}`);
+    return (
+      hooks.length + app.missing.length === 0 &&
+      app.found.every(({ id }) => app.plugins.some((plugin) => plugin.id === id))
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+const usage = `Usage: tokamaq-plugin load <folder> [--watch]
+       tokamaq-plugin check <folder> [--with <plugin>]... [--keep]`;
+
+function checkArguments(args: readonly string[]) {
+  const plugins: string[] = [];
+  let keep = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (arg === "--keep") keep = true;
+    else if (arg === "--with" && args[index + 1] && !args[index + 1]!.startsWith("--"))
+      plugins.push(args[++index]!);
+    // The checked plugin is a folder, even when it is written as a bare name.
+    else if (!arg.startsWith("--") && index === 0) plugins.push(resolve(arg));
+    else return;
+  }
+  return args[0] && !args[0].startsWith("--") ? { plugins, keep } : undefined;
+}
+
+if (import.meta.main && process.argv[2] === "check") {
+  const args = checkArguments(process.argv.slice(3));
+  if (!args) console.error(usage);
+  process.exitCode =
+    args &&
+    (await check(args.plugins, args.keep).catch((error: unknown) => {
+      console.error(reason(error));
+      return false;
+    }))
+      ? 0
+      : 1;
+} else if (import.meta.main) {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => stopCompiler(signal));
   }
   const [command, folder, flag, ...rest] = process.argv.slice(2);
   if (command !== "load" || !folder || (flag !== undefined && flag !== "--watch") || rest.length > 0) {
-    console.error("Usage: tokamaq-plugin load <folder> [--watch]");
+    console.error(usage);
     process.exitCode = 1;
   } else if (flag === "--watch") {
     watchSource(resolve(folder));

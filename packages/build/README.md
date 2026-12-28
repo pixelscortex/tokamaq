@@ -44,6 +44,50 @@ Run the CLI integration against a disposable Runner with
 `moon run build:test-local-load`. It builds the Runner and scaffolder first
 unless `TOKAMAQ_LOCAL_LOAD_TEST_BIN_DIR` points to matching binaries.
 
+## Check plugins together
+
+`check` answers "does my plugin still work beside these?". It builds the plugin,
+starts a Runner with only the plugins you name, and exits nonzero if one does
+not build, is left out, hooks a function that is gone, or names a function in
+`createApi` that the other plugin no longer has:
+
+```sh
+tokamaq-plugin check ./my-plugin --with chat --with ../other/code
+```
+
+A path is a plugin's source or build folder. A bare id is looked for beside
+your plugin, then among the plugins installed in the app. Importing
+`plugin:<id>/server` or `plugin:<id>/client` needs that plugin's source: it is
+what the types are checked against. `--keep` leaves the temporary folder.
+
+The Runner comes from the installed Tokamaq app, so no checkout or Rust build is
+needed. Set `TOKAMAQ_RUNNER_BIN` to use another one. It runs on a temporary home,
+data and plugins folder, and builds copies of the sources. Your app, its data and
+your folders do not change.
+
+To test behavior, start the same thing from a test and call functions as the app
+would:
+
+```ts
+import { expect, test } from "bun:test";
+import { startTokamaq } from "@tokamaq/build/testing";
+import { api } from "./my-plugin/src/server/_generated/api";
+
+test("a saved note is listed", async () => {
+  await using app = await startTokamaq({ plugins: ["./my-plugin", "chat"] });
+  const window = await app.window();
+  await window.mutation(api.notes.save, { text: "Hello" });
+  await app.until(window, api.notes.list, {}, (notes) => notes.length === 1);
+}, 60_000);
+```
+
+`app.window()` opens another window, `app.folder(name)` makes a folder in the
+temporary home, and `app.log` holds what the Runner and plugins printed. A
+package's `prebuild` script runs before its build.
+
+This covers a plugin's server, Runner and local code. It does not draw the
+window, sign in members on a shared server, or start a real agent.
+
 ## Building outside the checkout
 
 Install the development packages with Bun:

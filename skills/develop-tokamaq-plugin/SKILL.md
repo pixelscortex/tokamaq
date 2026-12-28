@@ -69,6 +69,19 @@ after a failed build or load; stop it with Ctrl+C. Loading `ai`, `claude`,
 `codex`, `chat`, or `code` can interrupt the current turn. Wait for that turn
 to finish before loading one of those plugins.
 
+## Check it beside other plugins
+
+Before saying a change works, start the plugin with the ones it uses and nothing
+else. This needs the installed app but never touches it:
+
+```sh
+tokamaq-plugin check /absolute/path/to/abc --with chat
+```
+
+It fails when a plugin no longer builds, loads or finds a function it calls. To
+test behavior, use `startTokamaq` from `@tokamaq/build/testing` in a `bun test`
+file. Both are described in `packages/build/README.md`.
+
 ## Set up
 
 - Clone Tokamaq next to `tokamaq-plugins` as `../tokamaq`, or anywhere and set

@@ -38,7 +38,7 @@ jobs:
           current="$(npm view @tokamaq/sdk@dev version 2>/dev/null || echo 0.1.0-dev.0)"
           version="$(npx --yes semver@7.7.3 --increment prerelease "$current")"
           # Dependencies first: Bun packs each workspace link as the exact version.
-          for package in sdk ui build runtime; do
+          for package in sdk ui runtime build; do
             cd "$GITHUB_WORKSPACE/packages/$package"
             proto run bun -- pm version "$version" --no-git-tag-version
             proto run bun -- pm pack --destination "$RUNNER_TEMP/npm-dev"
@@ -57,7 +57,7 @@ jobs:
           VERSION: ${{ steps.pack.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          for package in sdk ui build runtime; do
+          for package in sdk ui runtime build; do
             npm publish "$RUNNER_TEMP/npm-dev/tokamaq-$package-$VERSION.tgz" --tag dev --access public
           done
           gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --generate-notes
