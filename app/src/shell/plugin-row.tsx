@@ -22,7 +22,6 @@ function markFor(id: string): string {
     case "chat":
       return shellIcons.chatNew;
     case "code":
-    case "code-sync":
       return shellIcons.view;
     case "ai":
     case "claude":
