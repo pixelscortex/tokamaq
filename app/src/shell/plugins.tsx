@@ -17,7 +17,7 @@ import { useShell } from "./context";
 import { readInstalled, type InstalledPlugins, type LoadedPlugin } from "./installed";
 import { ownPluginEdit } from "./plugin-edits";
 import { createPluginSettings } from "./plugin-settings";
-import { createInstaller, InstallSection, offerState } from "./plugin-install";
+import { createInstaller, InstallSection, isUpdate } from "./plugin-install";
 import { RemoveDialog } from "./plugin-outcome";
 import { PluginMark, PluginRow, ProblemOnlyRow, type PendingUpdate, type RowProgress } from "./plugin-row";
 import { Unreachable } from "./states";
@@ -479,7 +479,7 @@ export function PluginsList(props: {
     const current = state.catalog();
     if (!current) return map;
     for (const plugin of current.release.plugins) {
-      if (plugin.installed && !offerState(plugin, current.release.release, current.repo).current) {
+      if (isUpdate(plugin)) {
         map.set(plugin.id, { plugin, repo: current.repo, release: current.release.release });
       }
     }

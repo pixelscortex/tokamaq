@@ -7,7 +7,7 @@ import type { TokamaqClient } from "@tokamaq/sdk";
 import type { Endpoint } from "../src/host/endpoint";
 import { normalizeRepo } from "../src/host/plugin-releases";
 import type { PluginShell } from "../src/plugins/views";
-import { offerState } from "../src/shell/plugin-install";
+import { isNewer, offerState } from "../src/shell/plugin-install";
 import { createPluginSettings } from "../src/shell/plugin-settings";
 import { PluginsList } from "../src/shell/plugins";
 
@@ -481,6 +481,65 @@ test("the owner sees available updates, Update all, and catalog plugins ready to
   } finally {
     dispose();
   }
+});
+
+test("an older release is not an update, and the GitHub dialog leaves it unselected", async () => {
+  const release = {
+    ...offered,
+    plugins: [
+      {
+        ...offered.plugins[0],
+        id: "chat",
+        name: "Chat",
+        version: "0.3.1",
+        installed: { version: "0.3.2", source: null },
+      },
+      {
+        ...offered.plugins[0],
+        id: "mcp",
+        name: "MCP",
+        version: "0.1.2",
+        installed: { version: "0.1.2+desktop", source: null },
+      },
+    ],
+  };
+  stubServer({
+    "GET https://server.test/account": () => json({ role: "owner" }),
+    "GET https://server.test/plugins": () =>
+      json(
+        catalog([
+          { id: "chat", name: "Chat", version: "0.3.2" },
+          { id: "mcp", name: "MCP", version: "0.1.2+desktop" },
+        ]),
+      ),
+    "GET https://server.test/plugins/available": () => json(release),
+  });
+  const dispose = show();
+  try {
+    const user = userEvent.setup();
+    expect(await screen.findByText("Up to date")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update all" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Installed plugins" }).textContent).not.toContain("→");
+
+    await user.click(screen.getByRole("button", { name: "Install from GitHub" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "GitHub repository" }), repo);
+    await user.click(within(dialog).getByRole("button", { name: "Load" }));
+    const chat = await within(dialog).findByRole("switch", { name: "Select Chat" });
+    expect(chat.getAttribute("aria-checked")).toBe("false");
+  } finally {
+    dispose();
+  }
+});
+
+test("versions compare as numbers, and build metadata does not count", () => {
+  expect(isNewer("0.10.0", "0.9.0")).toBe(true);
+  expect(isNewer("0.3.1", "0.3.2")).toBe(false);
+  expect(isNewer("0.2.0", "0.1.2+desktop")).toBe(true);
+  expect(isNewer("0.2.0", "0.2.0+desktop")).toBe(false);
+  expect(isNewer("1.0.0", "1.0.0-dev.2")).toBe(true);
+  expect(isNewer("1.0.0-dev.2", "1.0.0")).toBe(false);
+  expect(isNewer("1.0.0-dev.10", "1.0.0-dev.9")).toBe(true);
 });
 
 test("repository input accepts owner/repo or a GitHub link, and states compare the recorded build", () => {
